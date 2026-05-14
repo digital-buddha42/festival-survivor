@@ -240,8 +240,9 @@ const WOOK_ENCOUNTERS = [
   {text:"🧟 Wook bear hugs you for 3 minutes. You lose track of time.",effect:{steps:-8}},
   {text:"🧟 A wook offers unsolicited life advice. -10 vibe.",effect:{vibe:-10}},
   {text:"🧟 Wook asks for a sip of your water... and finishes it.",effect:{hydration:-20}},
-  {text:"🧟 You spot the wook early and duck behind a tent. Escaped!",effect:{}},
-  {text:"🧟 Wook tries to sell you a 'vintage' crystal for $40. You decline.",effect:{}},
+  {text:"🧟 You spot the wook first and slip past. Found $6 they dropped.",effect:{cash:6}},
+  {text:"🧟 Wook tries to trade you a crystal. You flip it to the next guy for $15.",effect:{cash:15,vibe:5}},
+  {text:"🧟 You out-weird the wook. They back off, dropping a $10 bill.",effect:{cash:10}},
 ];
 
 const pf = `@import url('https://fonts.googleapis.com/css2?family=Press+Start+2P&display=swap');`;
@@ -263,7 +264,9 @@ type Modal =
   | { type: "dealer"; dealer: Dealer }
   | { type: "stage"; text: string }
   | { type: "homie"; homie: string; options: HomieOption[] }
-  | { type: "accident" };
+  | { type: "accident" }
+  | { type: "pause" }
+  | { type: "vibemilestone"; threshold: number; bonus: number };
 type VenueKey = keyof typeof VENUES;
 type VenueData = typeof VENUES[VenueKey] & { key: VenueKey };
 type AvatarData = typeof AVATARS[number];
@@ -326,6 +329,7 @@ function getTileActions(tile: number): string[] {
   if(tile===T.TENT) return ["rest","never_mind"];
   if(tile===T.PORTA) return ["use","never_mind"];
   if(tile===T.CROWD) return ["push","never_mind"];
+  if(tile===T.PATH) return ["work_lot","never_mind"];
   return ["never_mind"];
 }
 
@@ -482,6 +486,7 @@ export default function FestivalSurvivor() {
   const [modalCursor, setModalCursor] = useState(0);
   const [bladder, setBladder] = useState(0);
   const gameRef = useRef<HTMLDivElement>(null);
+  const vibeMilestonesRef = useRef<Set<number>>(new Set());
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const rafRef = useRef<number>(0);
   const animRef = useRef<AnimState>({walkTick:0,walkFrame:0,lastDir:"down",wookBob:0,guardBob:0,particles:[]});
@@ -577,6 +582,7 @@ export default function FestivalSurvivor() {
     setHomieCooldown(0);
     setCrewShield(false);
     setBladder(0);
+    vibeMilestonesRef.current=new Set();
     setModal(null);
     setShowInventory(false);
     setLog([`🎪 Welcome to ${v.name}!`,`Space/Enter near tiles to interact. I = inventory.`]);
@@ -729,8 +735,9 @@ export default function FestivalSurvivor() {
 
   const handleKey = useCallback((e:{key:string;preventDefault:()=>void})=>{
     if(e.key==="i"||e.key==="I"){ setShowInventory(p=>!p); return; }
+    if(e.key==="p"||e.key==="P"){ if(!modal) setModal({type:"pause"}); return; }
     if(e.key==="Escape"){
-      if(modal&&(modal.type==="tile"||modal.type==="dealer"||modal.type==="homie")){ setModal(null); return; }
+      if(modal&&(modal.type==="tile"||modal.type==="dealer"||modal.type==="homie"||modal.type==="pause")){ setModal(null); return; }
       if(showInventory){ setShowInventory(false); return; }
       return;
     }
@@ -743,9 +750,10 @@ export default function FestivalSurvivor() {
           if(action==="never_mind") setModal(null);
           else handleTileInteract(action);
         } else if(modal.type==="dealer"&&venue){
-          const items=VENUE_ITEMS[venue.key as keyof typeof VENUE_ITEMS]||[];
-          if(modalCursor>=items.length) setModal(null);
-          else handleBuyItem(items[modalCursor]);
+          const buyItems=VENUE_ITEMS[venue.key as keyof typeof VENUE_ITEMS]||[];
+          if(modalCursor<buyItems.length) handleBuyItem(buyItems[modalCursor]);
+          else if(modalCursor<buyItems.length+inventory.length) handleSellItem(inventory[modalCursor-buyItems.length]);
+          else setModal(null);
         } else if(modal.type==="homie"){
           if(modalCursor>=modal.options.length) setModal(null);
           else resolveHomie(modal.options[modalCursor]);
@@ -771,7 +779,7 @@ export default function FestivalSurvivor() {
         e.preventDefault();
         let max=0;
         if(modal.type==="tile") max=getTileActions(modal.tile).length-1;
-        else if(modal.type==="dealer"&&venue) max=(VENUE_ITEMS[venue.key as keyof typeof VENUE_ITEMS]||[]).length;
+        else if(modal.type==="dealer"&&venue) max=(VENUE_ITEMS[venue.key as keyof typeof VENUE_ITEMS]||[]).length+inventory.length;
         else if(modal.type==="homie") max=modal.options.length;
         setModalCursor(c=>Math.min(max,c+1)); return;
       }
@@ -816,9 +824,15 @@ export default function FestivalSurvivor() {
         setModal({type:"stage",text:sm});
         setStats(p=>({...p,vibe:Math.min(100,p.vibe+15)}));
       }
+      // Grass cash find — ~2.5% chance per step on grass
+      if(venue.map[newY][newX]===T.GRASS&&Math.random()<0.025){
+        const found=1+Math.floor(Math.random()*5);
+        setStats(p=>({...p,cash:p.cash+found}));
+        addLog(`💵 Found $${found} crumpled in the grass!`);
+      }
       return {x:newX,y:newY};
     });
-  },[modal,showInventory,venue,dealers,avatar,modalCursor]);
+  },[modal,showInventory,venue,dealers,avatar,modalCursor,inventory]);
 
   const resolveModal = () => {
     if(!modal) return;
@@ -891,6 +905,14 @@ export default function FestivalSurvivor() {
       setStats(p=>({...p,vibe:Math.min(100,p.vibe+10)}));
       addLog("🎸 Soaked in the set. +10 vibe.");
     }
+    if(tile===T.PATH&&action==="work_lot"){
+      const earned=10+Math.floor(Math.random()*11);
+      const timeCost=6+Math.floor(Math.random()*5);
+      setStats(p=>({...p,energy:Math.max(0,p.energy-12),cash:p.cash+earned}));
+      stepRef.current+=timeCost;
+      setSteps(s=>s+timeCost);
+      addLog(`🎸 Worked the lot! Sold a miracle — +$${earned}, -12 energy`);
+    }
     setModal(null);
   };
 
@@ -912,6 +934,14 @@ export default function FestivalSurvivor() {
     const bd=ITEM_BLADDER[item.id]??0;
     if(bd) setBladder(b=>Math.max(0,Math.min(100,b+bd)));
     addLog(`${item.emoji} Bought ${item.name} for $${price}`);
+  };
+
+  const handleSellItem = (item: Item) => {
+    const mult=avatar?.id==="dreads"?0.6:0.5;
+    const earned=Math.max(1,Math.round(item.price*mult));
+    setInventory(p=>p.filter(i=>i.uid!==item.uid));
+    setStats(p=>({...p,cash:p.cash+earned}));
+    addLog(`${item.emoji} Sold ${item.name} to dealer — +$${earned}`);
   };
 
   const handleWin = () => {
@@ -936,6 +966,18 @@ export default function FestivalSurvivor() {
         setBladder(0);
         setStats(p=>({...p,vibe:Math.max(0,p.vibe-40),cash:Math.max(0,p.cash-15)}));
         setModal({type:"accident"});
+      }
+      // Vibe milestones — one-time cash rewards per run
+      if(!modal){
+        const milestones=[{t:50,b:8},{t:75,b:15},{t:90,b:25},{t:100,b:40}];
+        for(const {t,b} of milestones){
+          if(stats.vibe>=t&&!vibeMilestonesRef.current.has(t)){
+            vibeMilestonesRef.current.add(t);
+            setStats(p=>({...p,cash:p.cash+b}));
+            setModal({type:"vibemilestone",threshold:t,bonus:b});
+            break;
+          }
+        }
       }
     }
   },[stats,steps,bladder]);
@@ -1230,10 +1272,10 @@ export default function FestivalSurvivor() {
           <div style={{position:"fixed",inset:0,background:"rgba(0,0,0,0.85)",display:"flex",alignItems:"center",justifyContent:"center",zIndex:100}}>
             <div style={{background:"#111",border:"2px solid #00ff88",padding:28,maxWidth:340,textAlign:"center",boxShadow:"0 0 40px #00ff8833"}}>
               <div style={{fontSize:32,marginBottom:12}}>
-                {modal.tile===T.STAGE?"🎸":modal.tile===T.VENDOR?"🌮":modal.tile===T.WATER?"💧":modal.tile===T.TENT?"⛺":modal.tile===T.PORTA?"🚽":"🤘"}
+                {modal.tile===T.STAGE?"🎸":modal.tile===T.VENDOR?"🌮":modal.tile===T.WATER?"💧":modal.tile===T.TENT?"⛺":modal.tile===T.PORTA?"🚽":modal.tile===T.PATH?"🎸":"🤘"}
               </div>
               <div style={{color:"#00ff88",fontSize:9,marginBottom:20}}>
-                {modal.tile===T.STAGE?"MAIN STAGE":modal.tile===T.VENDOR?"VENDOR":modal.tile===T.WATER?"WATER STATION":modal.tile===T.TENT?"YOUR TENT":modal.tile===T.PORTA?"PORTA-POTTIES":"CROWD ZONE"}
+                {modal.tile===T.STAGE?"MAIN STAGE":modal.tile===T.VENDOR?"VENDOR":modal.tile===T.WATER?"WATER STATION":modal.tile===T.TENT?"YOUR TENT":modal.tile===T.PORTA?"PORTA-POTTIES":modal.tile===T.PATH?"THE LOT":"CROWD ZONE"}
               </div>
               <div style={{display:"flex",flexDirection:"column",gap:8}}>
                 {getTileActions(modal.tile).map((action,i)=>{
@@ -1247,6 +1289,7 @@ export default function FestivalSurvivor() {
                     action==="rest"?["⛺ REST (+25 energy)","#9933ff"]:
                     action==="use"?["🚽 USE IT (+5 energy)","#888"]:
                     action==="push"?["🤘 PUSH TO RAIL (+20 vibe, -10 energy)","#00ff88"]:
+                    action==="work_lot"?["🎸 WORK THE LOT ($10-20, -energy)","#ff6b35"]:
                     ["NEVER MIND [ESC]","#333"];
                   return (
                     <button key={action} onClick={()=>{setModalCursor(i);if(isNM) setModal(null); else handleTileInteract(action);}}
@@ -1288,7 +1331,29 @@ export default function FestivalSurvivor() {
                   </div>
                 );
               })}
-              {(()=>{const wai=(VENUE_ITEMS[venue.key as keyof typeof VENUE_ITEMS]||[]).length; const active=modalCursor===wai; return <button onClick={()=>setModal(null)} style={{...btnStyle("#333","#555"),marginTop:8,outline:active?"2px solid #555":"none",outlineOffset:3}}>{active?"▶ ":""}WALK AWAY [ESC]</button>;})()}
+              {inventory.length>0&&(
+                <>
+                  <div style={{color:"#9933ff",fontSize:6,letterSpacing:2,marginTop:14,marginBottom:6,borderTop:"1px solid #2a0044",paddingTop:10}}>── SELL YOUR STUFF ──</div>
+                  {inventory.map((item,idx)=>{
+                    const mult=avatar?.id==="dreads"?0.6:0.5;
+                    const earned=Math.max(1,Math.round(item.price*mult));
+                    const buyLen=(VENUE_ITEMS[venue.key as keyof typeof VENUE_ITEMS]||[]).length;
+                    const active=modalCursor===buyLen+idx;
+                    return (
+                      <div key={item.uid||idx} style={{display:"flex",alignItems:"center",gap:10,marginBottom:6,padding:"6px 8px",background:active?"#1a0a1a":"#0d000d",border:`1px solid ${active?"#9933ff":"#1a0022"}`,cursor:"pointer"}} onClick={()=>{setModalCursor(buyLen+idx);handleSellItem(item);}}>
+                        {active&&<span style={{color:"#9933ff",fontSize:12}}>▶</span>}
+                        <span style={{fontSize:16}}>{item.emoji}</span>
+                        <div style={{flex:1}}>
+                          <div style={{color:"#aaa",fontSize:7}}>{item.name}</div>
+                        </div>
+                        <div style={{color:"#00ff88",fontSize:8}}>+${earned}</div>
+                        <div style={{fontSize:9}}>{item.riskLabel}</div>
+                      </div>
+                    );
+                  })}
+                </>
+              )}
+              {(()=>{const wai=(VENUE_ITEMS[venue.key as keyof typeof VENUE_ITEMS]||[]).length+inventory.length; const active=modalCursor===wai; return <button onClick={()=>setModal(null)} style={{...btnStyle("#333","#555"),marginTop:8,outline:active?"2px solid #555":"none",outlineOffset:3}}>{active?"▶ ":""}WALK AWAY [ESC]</button>;})()}
             </div>
           </div>
         )}
@@ -1370,6 +1435,39 @@ export default function FestivalSurvivor() {
             </div>
           </div>
         )}
+
+        {/* VIBE MILESTONE MODAL */}
+        {modal?.type==="vibemilestone"&&(
+          <div style={{position:"fixed",inset:0,background:"rgba(0,0,0,0.85)",display:"flex",alignItems:"center",justifyContent:"center",zIndex:100}}>
+            <div style={{background:"#0a1a0a",border:"2px solid #00ff88",padding:28,maxWidth:340,textAlign:"center",boxShadow:"0 0 40px #00ff8833"}}>
+              <div style={{fontSize:36,marginBottom:12}}>🎵</div>
+              <div style={{color:"#00ff88",fontSize:9,marginBottom:12,letterSpacing:2}}>VIBE MILESTONE</div>
+              <div style={{color:"#fff",fontSize:8,lineHeight:2,marginBottom:8}}>{modal.threshold}% VIBE ACHIEVED</div>
+              <div style={{color:"#ff6b35",fontSize:9,marginBottom:20}}>+${modal.bonus} VIBES PAY THE BILLS</div>
+              <button onClick={resolveModal} style={btnStyle("#00ff88")}>🤘 LET'S GO [ENTER]</button>
+            </div>
+          </div>
+        )}
+
+        {/* PAUSE MODAL */}
+        {modal?.type==="pause"&&(
+          <div style={{position:"fixed",inset:0,background:"rgba(0,0,0,0.75)",display:"flex",alignItems:"center",justifyContent:"center",zIndex:200}}>
+            <div style={{background:"#111",border:"2px solid #555",padding:32,maxWidth:280,textAlign:"center"}}>
+              <div style={{fontSize:32,marginBottom:16}}>⏸</div>
+              <div style={{color:"#aaa",fontSize:12,marginBottom:8,letterSpacing:4}}>PAUSED</div>
+              <div style={{color:"#555",fontSize:7,lineHeight:2,marginBottom:20}}>P or ESC to resume</div>
+              <button onClick={()=>setModal(null)} style={btnStyle("#555","#999")}>▶ RESUME</button>
+            </div>
+          </div>
+        )}
+
+        {/* HUD HINTS */}
+        <div style={{width:"100%",maxWidth:900,marginTop:4,display:"flex",justifyContent:"center",gap:16,color:"#2a2a2a",fontSize:6,fontFamily:"'Press Start 2P',monospace",letterSpacing:1}}>
+          <span>[↑↓←→] MOVE</span>
+          <span>[SPC] INTERACT</span>
+          <span>[I] INVENTORY</span>
+          <span>[P] PAUSE</span>
+        </div>
       </div>
     );
   }
