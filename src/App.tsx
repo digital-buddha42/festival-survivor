@@ -314,6 +314,16 @@ function isAdjacentToDealer(px: number, py: number, dealers: Dealer[]) {
   return null;
 }
 
+function getTileActions(tile: number): string[] {
+  if(tile===T.STAGE) return ["watch","never_mind"];
+  if(tile===T.VENDOR) return ["burrito","beer","never_mind"];
+  if(tile===T.WATER) return ["drink","never_mind"];
+  if(tile===T.TENT) return ["rest","never_mind"];
+  if(tile===T.PORTA) return ["use","never_mind"];
+  if(tile===T.CROWD) return ["push","never_mind"];
+  return ["never_mind"];
+}
+
 export default function FestivalSurvivor() {
   const [screen, setScreen] = useState("title");
   const [avatar, setAvatar] = useState<AvatarData | null>(null);
@@ -335,6 +345,8 @@ export default function FestivalSurvivor() {
   const [modal, setModal] = useState<Modal | null>(null);
   const [showInventory, setShowInventory] = useState(false);
   const [log, setLog] = useState<string[]>([]);
+  const [cursor, setCursor] = useState(0);
+  const [modalCursor, setModalCursor] = useState(0);
   const gameRef = useRef<HTMLDivElement>(null);
   const stepRef = useRef(0);
   const posRef = useRef({x:10,y:8});
@@ -342,6 +354,42 @@ export default function FestivalSurvivor() {
 
   useEffect(()=>{ statsRef.current=stats; },[stats]);
   useEffect(()=>{ posRef.current=playerPos; },[playerPos]);
+  useEffect(()=>{ setCursor(0); },[screen]);
+  useEffect(()=>{ setModalCursor(0); },[modal]);
+
+  useEffect(()=>{
+    if(screen==="game") return;
+    const allVenues=(Object.entries(VENUES) as [VenueKey,typeof VENUES[VenueKey]][]);
+    const handleMenuKey=(e:KeyboardEvent)=>{
+      if(e.target instanceof HTMLInputElement) return;
+      if(screen==="title"){
+        if(e.key==="Enter"||e.key===" "){ e.preventDefault(); setScreen("avatar"); }
+      } else if(screen==="avatar"){
+        if(e.key==="ArrowRight"||e.key==="d"){ e.preventDefault(); setCursor(c=>Math.min(AVATARS.length-1,c+1)); }
+        else if(e.key==="ArrowLeft"||e.key==="a"){ e.preventDefault(); setCursor(c=>Math.max(0,c-1)); }
+        else if(e.key==="Enter"||e.key===" "){ e.preventDefault(); setAvatar(AVATARS[cursor]); setScreen("crew"); }
+        else if(e.key==="Escape"){ setScreen("title"); }
+      } else if(screen==="crew"){
+        if(e.key==="Escape") setScreen("avatar");
+      } else if(screen==="select"){
+        const n=allVenues.length;
+        if(e.key==="ArrowDown"||e.key==="s"){ e.preventDefault(); setCursor(c=>Math.min(n-1,c+1)); }
+        else if(e.key==="ArrowUp"||e.key==="w"){ e.preventDefault(); setCursor(c=>Math.max(0,c-1)); }
+        else if(e.key==="ArrowRight"||e.key==="d"){ e.preventDefault(); setCursor(c=>{ const t=allVenues[c][1].tier; const nx=allVenues.findIndex((v,i)=>i>c&&v[1].tier===t); return nx>=0?nx:Math.min(n-1,c+1); }); }
+        else if(e.key==="ArrowLeft"||e.key==="a"){ e.preventDefault(); setCursor(c=>{ const t=allVenues[c][1].tier; for(let i=c-1;i>=0;i--){ if(allVenues[i][1].tier===t) return i; } return Math.max(0,c-1); }); }
+        else if(e.key==="Enter"||e.key===" "){ e.preventDefault(); const[key,v]=allVenues[cursor]; if(rep>=TIER_REQ[v.tier]) initVenue(key); }
+        else if(e.key==="Escape") setScreen("crew");
+      } else if(screen==="busted"||screen==="gameover"){
+        if(e.key==="ArrowLeft"||e.key==="ArrowRight"){ e.preventDefault(); setCursor(c=>c===0?1:0); }
+        else if(e.key==="Enter"||e.key===" "){ e.preventDefault(); if(cursor===0){ if(venue) initVenue(venue.key); } else setScreen("select"); }
+        else if(e.key==="Escape") setScreen("select");
+      } else if(screen==="win"){
+        if(e.key==="Enter"||e.key===" "||e.key==="Escape"){ e.preventDefault(); setScreen("select"); }
+      }
+    };
+    window.addEventListener("keydown",handleMenuKey);
+    return ()=>window.removeEventListener("keydown",handleMenuKey);
+  },[screen,cursor,rep,venue]);
 
   const addLog = (msg: string) => setLog(p=>[msg,...p].slice(0,5));
 
@@ -512,9 +560,31 @@ export default function FestivalSurvivor() {
 
   const handleKey = useCallback((e:{key:string;preventDefault:()=>void})=>{
     if(e.key==="i"||e.key==="I"){ setShowInventory(p=>!p); return; }
+    if(e.key==="Escape"){
+      if(modal&&(modal.type==="tile"||modal.type==="dealer"||modal.type==="homie")){ setModal(null); return; }
+      if(showInventory){ setShowInventory(false); return; }
+      return;
+    }
     if(e.key==="Enter"||e.key===" "){
       e.preventDefault();
-      if(modal){ resolveModal(); return; }
+      if(modal){
+        if(modal.type==="tile"){
+          const actions=getTileActions(modal.tile);
+          const action=actions[modalCursor]||"never_mind";
+          if(action==="never_mind") setModal(null);
+          else handleTileInteract(action);
+        } else if(modal.type==="dealer"&&venue){
+          const items=VENUE_ITEMS[venue.key as keyof typeof VENUE_ITEMS]||[];
+          if(modalCursor>=items.length) setModal(null);
+          else handleBuyItem(items[modalCursor]);
+        } else if(modal.type==="homie"){
+          if(modalCursor>=modal.options.length) setModal(null);
+          else resolveHomie(modal.options[modalCursor]);
+        } else {
+          resolveModal();
+        }
+        return;
+      }
       if(showInventory){ setShowInventory(false); return; }
       if(venue){
         const adj=getAdjacentTile(venue.map,posRef.current.x,posRef.current.y);
@@ -524,7 +594,21 @@ export default function FestivalSurvivor() {
       }
       return;
     }
-    if(modal||showInventory) return;
+    if(modal){
+      if(e.key==="ArrowUp"||e.key==="w"){
+        e.preventDefault(); setModalCursor(c=>Math.max(0,c-1)); return;
+      }
+      if(e.key==="ArrowDown"||e.key==="s"){
+        e.preventDefault();
+        let max=0;
+        if(modal.type==="tile") max=getTileActions(modal.tile).length-1;
+        else if(modal.type==="dealer"&&venue) max=(VENUE_ITEMS[venue.key as keyof typeof VENUE_ITEMS]||[]).length;
+        else if(modal.type==="homie") max=modal.options.length;
+        setModalCursor(c=>Math.min(max,c+1)); return;
+      }
+      return;
+    }
+    if(showInventory) return;
     const dirs={
       ArrowUp:{dx:0,dy:-1},ArrowDown:{dx:0,dy:1},ArrowLeft:{dx:-1,dy:0},ArrowRight:{dx:1,dy:0},
       w:{dx:0,dy:-1},s:{dx:0,dy:1},a:{dx:-1,dy:0},d:{dx:1,dy:0},
@@ -563,7 +647,7 @@ export default function FestivalSurvivor() {
       }
       return {x:newX,y:newY};
     });
-  },[modal,showInventory,venue,dealers,avatar]);
+  },[modal,showInventory,venue,dealers,avatar,modalCursor]);
 
   const resolveModal = () => {
     if(!modal) return;
@@ -704,10 +788,10 @@ export default function FestivalSurvivor() {
       <h2 style={{color:"#00ff88",fontSize:14,marginBottom:8,textShadow:"0 0 10px #00ff88"}}>PICK YOUR CHARACTER</h2>
       <p style={{color:"#444",fontSize:8,marginBottom:32}}>EACH HAS A UNIQUE PERK</p>
       <div style={{display:"flex",gap:12,flexWrap:"wrap",justifyContent:"center"}}>
-        {AVATARS.map(av=>(
-          <div key={av.id} className="av" onClick={()=>{setAvatar(av);setScreen("crew");}} style={{background:"#111",border:`2px solid ${avatar?.id===av.id?"#00ff88":"#333"}`,padding:20,width:160,cursor:"pointer",transition:"all 0.2s",textAlign:"center"}}>
+        {AVATARS.map((av,i)=>(
+          <div key={av.id} className="av" onClick={()=>{setCursor(i);setAvatar(av);setScreen("crew");}} style={{background:cursor===i?"#0d1f0d":"#111",border:`2px solid ${cursor===i?"#00ff88":avatar?.id===av.id?"#3a5e3a":"#333"}`,padding:20,width:160,cursor:"pointer",transition:"all 0.2s",textAlign:"center"}}>
             <div style={{fontSize:40,marginBottom:12}}>{av.emoji}</div>
-            <div style={{color:"#fff",fontSize:9,marginBottom:8}}>{av.name}</div>
+            <div style={{color:cursor===i?"#00ff88":"#fff",fontSize:9,marginBottom:8}}>{cursor===i?"▶ ":""}{av.name}</div>
             <div style={{color:"#888",fontSize:7,marginBottom:12,lineHeight:1.8}}>{av.desc}</div>
             <div style={{color:"#00ff88",fontSize:6,lineHeight:1.8,borderTop:"1px solid #222",paddingTop:8}}>✦ {av.perk}</div>
           </div>
@@ -753,18 +837,21 @@ export default function FestivalSurvivor() {
           <div style={{color:"#ff6b35",fontSize:8}}>REP: {rep} pts</div>
         </div>
       </div>
-      {[1,2,3,4].map(tier=>{
+      {(()=>{ const allVenueKeys=Object.keys(VENUES) as VenueKey[]; return [1,2,3,4].map(tier=>{
         const locked=rep<TIER_REQ[tier];
         const tierVenues=Object.entries(VENUES).filter(([,v])=>v.tier===tier);
         return (
           <div key={tier} style={{width:"100%",maxWidth:800,marginBottom:24}}>
             <div style={{color:locked?"#333":tierColor[tier],fontSize:9,marginBottom:10,letterSpacing:2}}>{TIER_NAMES[tier]}{locked?` — UNLOCK AT ${TIER_REQ[tier]} REP`:""}</div>
             <div style={{display:"flex",gap:12,flexWrap:"wrap"}}>
-              {tierVenues.map(([key,v])=>(
-                <div key={key} className={`vc${locked?" locked":""}`} onClick={()=>!locked&&initVenue(key as VenueKey)}
-                  style={{background:"#111",border:"2px solid #333",padding:16,width:175,cursor:"pointer",transition:"all 0.2s"}}>
+              {tierVenues.map(([key,v])=>{
+                const flatIdx=allVenueKeys.indexOf(key as VenueKey);
+                const isSelected=cursor===flatIdx;
+                return (
+                <div key={key} className={`vc${locked?" locked":""}`} onClick={()=>{ if(!locked){ setCursor(flatIdx); initVenue(key as VenueKey); } }}
+                  style={{background:isSelected?"#0d1a0d":"#111",border:`2px solid ${isSelected?"#00ff88":"#333"}`,padding:16,width:175,cursor:"pointer",transition:"all 0.2s"}}>
                   <div style={{fontSize:28,marginBottom:8}}>{v.emoji}</div>
-                  <div style={{color:"#fff",fontSize:9,marginBottom:4}}>{v.name}</div>
+                  <div style={{color:isSelected?"#00ff88":"#fff",fontSize:9,marginBottom:4}}>{isSelected?"▶ ":""}{v.name}</div>
                   <div style={{color:"#888",fontSize:7,marginBottom:8}}>{v.location}</div>
                   <div style={{color:"#aaa",fontSize:6,lineHeight:1.8,marginBottom:8}}>{v.desc}</div>
                   <div style={{display:"flex",gap:2,marginBottom:8}}>
@@ -772,11 +859,12 @@ export default function FestivalSurvivor() {
                   </div>
                   <div style={{color:"#00ff88",fontSize:6}}>+{v.repReward} rep on win</div>
                 </div>
-              ))}
+                );
+              })}
             </div>
           </div>
         );
-      })}
+      }); })()}
       <button onClick={()=>setScreen("crew")} style={{marginTop:8,background:"transparent",border:"1px solid #333",color:"#555",padding:"8px 20px",fontSize:8,fontFamily:"'Press Start 2P',monospace",cursor:"pointer"}}>← BACK</button>
     </div>
   );
@@ -789,8 +877,8 @@ export default function FestivalSurvivor() {
       <p style={{color:"#666",fontSize:9,marginBottom:8}}>3 strikes. Security escorted you out.</p>
       <p style={{color:"#444",fontSize:8,marginBottom:40}}>You lasted {steps} steps.</p>
       <div style={{display:"flex",gap:16}}>
-        <button onClick={()=>venue&&initVenue(venue.key)} style={{background:"transparent",border:"2px solid #ff4444",color:"#ff4444",padding:"10px 24px",fontSize:9,fontFamily:"'Press Start 2P',monospace",cursor:"pointer"}}>↺ TRY AGAIN</button>
-        <button onClick={()=>setScreen("select")} style={{background:"transparent",border:"2px solid #333",color:"#555",padding:"10px 24px",fontSize:9,fontFamily:"'Press Start 2P',monospace",cursor:"pointer"}}>⇐ SELECT</button>
+        <button onClick={()=>{setCursor(0);if(venue) initVenue(venue.key);}} style={{background:"transparent",border:`2px solid ${cursor===0?"#ff4444":"#333"}`,color:cursor===0?"#ff4444":"#555",padding:"10px 24px",fontSize:9,fontFamily:"'Press Start 2P',monospace",cursor:"pointer"}}>{cursor===0?"▶ ":""}↺ TRY AGAIN</button>
+        <button onClick={()=>{setCursor(1);setScreen("select");}} style={{background:"transparent",border:`2px solid ${cursor===1?"#aaa":"#333"}`,color:cursor===1?"#aaa":"#555",padding:"10px 24px",fontSize:9,fontFamily:"'Press Start 2P',monospace",cursor:"pointer"}}>{cursor===1?"▶ ":""}⇐ SELECT</button>
       </div>
     </div>
   );
@@ -803,8 +891,8 @@ export default function FestivalSurvivor() {
       <p style={{color:"#666",fontSize:9,marginBottom:8}}>{stats.hydration<=0?"Dehydration got you.":"Exhaustion took you down."}</p>
       <p style={{color:"#444",fontSize:8,marginBottom:40}}>Steps: {steps}</p>
       <div style={{display:"flex",gap:16}}>
-        <button onClick={()=>venue&&initVenue(venue.key)} style={{background:"transparent",border:"2px solid #ff4444",color:"#ff4444",padding:"10px 24px",fontSize:9,fontFamily:"'Press Start 2P',monospace",cursor:"pointer"}}>↺ TRY AGAIN</button>
-        <button onClick={()=>setScreen("select")} style={{background:"transparent",border:"2px solid #333",color:"#555",padding:"10px 24px",fontSize:9,fontFamily:"'Press Start 2P',monospace",cursor:"pointer"}}>⇐ SELECT</button>
+        <button onClick={()=>{setCursor(0);if(venue) initVenue(venue.key);}} style={{background:"transparent",border:`2px solid ${cursor===0?"#ff4444":"#333"}`,color:cursor===0?"#ff4444":"#555",padding:"10px 24px",fontSize:9,fontFamily:"'Press Start 2P',monospace",cursor:"pointer"}}>{cursor===0?"▶ ":""}↺ TRY AGAIN</button>
+        <button onClick={()=>{setCursor(1);setScreen("select");}} style={{background:"transparent",border:`2px solid ${cursor===1?"#aaa":"#333"}`,color:cursor===1?"#aaa":"#555",padding:"10px 24px",fontSize:9,fontFamily:"'Press Start 2P',monospace",cursor:"pointer"}}>{cursor===1?"▶ ":""}⇐ SELECT</button>
       </div>
     </div>
   );
@@ -817,7 +905,7 @@ export default function FestivalSurvivor() {
       <p style={{color:"#00ff88",fontSize:9,marginBottom:8}}>{venue?.name} — COMPLETE</p>
       <p style={{color:"#666",fontSize:8,marginBottom:4}}>Vibe: {Math.round(stats.vibe)}% | Cash: ${stats.cash} | Strikes: {strikes}</p>
       <p style={{color:"#ff6b35",fontSize:9,marginBottom:32}}>REP: {rep} pts</p>
-      <button onClick={()=>setScreen("select")} style={{background:"transparent",border:"2px solid #00ff88",color:"#00ff88",padding:"12px 28px",fontSize:9,fontFamily:"'Press Start 2P',monospace",cursor:"pointer",textShadow:"0 0 10px #00ff88"}}>PLAY AGAIN</button>
+      <button onClick={()=>setScreen("select")} style={{background:"transparent",border:"2px solid #00ff88",color:"#00ff88",padding:"12px 28px",fontSize:9,fontFamily:"'Press Start 2P',monospace",cursor:"pointer",textShadow:"0 0 10px #00ff88"}}>▶ PLAY AGAIN</button>
     </div>
   );
 
@@ -978,13 +1066,25 @@ export default function FestivalSurvivor() {
                 {modal.tile===T.STAGE?"MAIN STAGE":modal.tile===T.VENDOR?"VENDOR":modal.tile===T.WATER?"WATER STATION":modal.tile===T.TENT?"YOUR TENT":modal.tile===T.PORTA?"PORTA-POTTIES":"CROWD ZONE"}
               </div>
               <div style={{display:"flex",flexDirection:"column",gap:8}}>
-                {modal.tile===T.STAGE&&<button onClick={()=>handleTileInteract("watch")} style={btnStyle("#00ff88")}>🎸 WATCH THE SET (+10 vibe)</button>}
-                {modal.tile===T.VENDOR&&<><button onClick={()=>handleTileInteract("burrito")} style={btnStyle("#ff6b35")}>🌮 BURRITO ($8, +20 energy)</button><button onClick={()=>handleTileInteract("beer")} style={btnStyle("#ffcc00")}>🍺 BEER ($14, +10 vibe)</button></>}
-                {modal.tile===T.WATER&&<button onClick={()=>handleTileInteract("drink")} style={btnStyle("#00aaff")}>💧 DRINK UP (+40 hydration)</button>}
-                {modal.tile===T.TENT&&<button onClick={()=>handleTileInteract("rest")} style={btnStyle("#9933ff")}>⛺ REST (+25 energy)</button>}
-                {modal.tile===T.PORTA&&<button onClick={()=>handleTileInteract("use")} style={btnStyle("#888")}>🚽 USE IT (+5 energy)</button>}
-                {modal.tile===T.CROWD&&<button onClick={()=>handleTileInteract("push")} style={btnStyle("#00ff88")}>🤘 PUSH TO RAIL (+20 vibe, -10 energy)</button>}
-                <button onClick={()=>setModal(null)} style={btnStyle("#333","#555")}>NEVER MIND [ESC]</button>
+                {getTileActions(modal.tile).map((action,i)=>{
+                  const active=modalCursor===i;
+                  const isNM=action==="never_mind";
+                  const [label,color]:(string[])=
+                    action==="watch"?["🎸 WATCH THE SET (+10 vibe)","#00ff88"]:
+                    action==="burrito"?["🌮 BURRITO ($8, +20 energy)","#ff6b35"]:
+                    action==="beer"?["🍺 BEER ($14, +10 vibe)","#ffcc00"]:
+                    action==="drink"?["💧 DRINK UP (+40 hydration)","#00aaff"]:
+                    action==="rest"?["⛺ REST (+25 energy)","#9933ff"]:
+                    action==="use"?["🚽 USE IT (+5 energy)","#888"]:
+                    action==="push"?["🤘 PUSH TO RAIL (+20 vibe, -10 energy)","#00ff88"]:
+                    ["NEVER MIND [ESC]","#333"];
+                  return (
+                    <button key={action} onClick={()=>{setModalCursor(i);if(isNM) setModal(null); else handleTileInteract(action);}}
+                      style={{...btnStyle(color,isNM?"#555":undefined),outline:active?`2px solid ${color}`:"none",outlineOffset:3}}>
+                      {active?"▶ ":""}{label}
+                    </button>
+                  );
+                })}
               </div>
             </div>
           </div>
@@ -997,13 +1097,15 @@ export default function FestivalSurvivor() {
               <div style={{fontSize:32,marginBottom:8,textAlign:"center"}}>🤫</div>
               <div style={{color:"#9933ff",fontSize:9,marginBottom:4,textAlign:"center",letterSpacing:2}}>DEALER</div>
               <div style={{color:"#555",fontSize:7,marginBottom:16,textAlign:"center"}}>"I got what you need..."</div>
-              {VENUE_ITEMS[venue.key]?.map(id=>{
+              {(VENUE_ITEMS[venue.key as keyof typeof VENUE_ITEMS]||[]).map((id,idx)=>{
                 const item=ITEMS.find(i=>i.id===id);
                 if(!item) return null;
                 const disc=(avatar?.id==="dreads"&&item.risk>0)||(avatar?.id==="cowboy"&&item.risk===0)?0.9:1;
                 const price=Math.round(item.price*disc);
+                const active=modalCursor===idx;
                 return (
-                  <div key={id} style={{display:"flex",alignItems:"center",gap:10,marginBottom:8,padding:8,background:"#111",border:"1px solid #222",cursor:"pointer"}} onClick={()=>handleBuyItem(id)}>
+                  <div key={id} style={{display:"flex",alignItems:"center",gap:10,marginBottom:8,padding:8,background:active?"#191919":"#111",border:`1px solid ${active?"#9933ff":"#222"}`,cursor:"pointer"}} onClick={()=>{setModalCursor(idx);handleBuyItem(id);}}>
+                    {active&&<span style={{color:"#9933ff",fontSize:12}}>▶</span>}
                     <span style={{fontSize:18}}>{item.emoji}</span>
                     <div style={{flex:1}}>
                       <div style={{color:"#ccc",fontSize:7}}>{item.name}</div>
@@ -1016,7 +1118,7 @@ export default function FestivalSurvivor() {
                   </div>
                 );
               })}
-              <button onClick={()=>setModal(null)} style={{...btnStyle("#333","#555"),marginTop:8}}>WALK AWAY [ESC]</button>
+              {(()=>{const wai=(VENUE_ITEMS[venue.key as keyof typeof VENUE_ITEMS]||[]).length; const active=modalCursor===wai; return <button onClick={()=>setModal(null)} style={{...btnStyle("#333","#555"),marginTop:8,outline:active?"2px solid #555":"none",outlineOffset:3}}>{active?"▶ ":""}WALK AWAY [ESC]</button>;})()}
             </div>
           </div>
         )}
@@ -1069,13 +1171,16 @@ export default function FestivalSurvivor() {
               <div style={{color:"#00ff88",fontSize:9,marginBottom:4,textAlign:"center",letterSpacing:2}}>{modal.homie?.toUpperCase()} PICKED UP</div>
               <div style={{color:"#555",fontSize:7,marginBottom:20,textAlign:"center"}}>"Say less, I'm already moving."</div>
               <div style={{display:"flex",flexDirection:"column",gap:8}}>
-                {modal.options.map((opt,i)=>(
-                  <button key={i} onClick={()=>resolveHomie(opt)} style={{background:"#111",border:"1px solid #333",color:"#ccc",padding:"10px 12px",fontSize:7,fontFamily:"'Press Start 2P',monospace",cursor:"pointer",textAlign:"left",lineHeight:2}}>
-                    <div>{opt.label}</div>
-                    <div style={{color:"#555",fontSize:6}}>{opt.desc}</div>
-                  </button>
-                ))}
-                <button onClick={()=>setModal(null)} style={{...btnStyle("#333","#555"),marginTop:4}}>NEVER MIND</button>
+                {modal.options.map((opt,i)=>{
+                  const active=modalCursor===i;
+                  return (
+                    <button key={i} onClick={()=>{setModalCursor(i);resolveHomie(opt);}} style={{background:active?"#0d1a0d":"#111",border:`1px solid ${active?"#00ff88":"#333"}`,color:active?"#00ff88":"#ccc",padding:"10px 12px",fontSize:7,fontFamily:"'Press Start 2P',monospace",cursor:"pointer",textAlign:"left",lineHeight:2}}>
+                      <div>{active?"▶ ":""}{opt.label}</div>
+                      <div style={{color:active?"#558855":"#555",fontSize:6}}>{opt.desc}</div>
+                    </button>
+                  );
+                })}
+                {(()=>{const active=modalCursor===modal.options.length; return <button onClick={()=>setModal(null)} style={{...btnStyle("#333","#555"),marginTop:4,outline:active?"2px solid #555":"none",outlineOffset:3}}>{active?"▶ ":""}NEVER MIND</button>;})()}
               </div>
             </div>
           </div>
