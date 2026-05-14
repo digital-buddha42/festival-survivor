@@ -329,6 +329,134 @@ function getTileActions(tile: number): string[] {
   return ["never_mind"];
 }
 
+// ---- CANVAS RENDERING ----
+
+interface Particle { x:number; y:number; vx:number; vy:number; life:number; color:string; size:number; }
+interface AnimState { walkTick:number; walkFrame:number; lastDir:Dir; wookBob:number; guardBob:number; particles:Particle[]; }
+interface RenderData { venue:VenueData|null; playerPos:{x:number,y:number}; guards:Guard[]; wooks:Wook[]; dealers:Dealer[]; avatar:AvatarData|null; coneSet:Set<string>; }
+
+function drawTileCanvas(ctx:CanvasRenderingContext2D, tile:number, x:number, y:number, inCone:boolean, hasEntity:boolean){
+  const px=x*TS, py=y*TS;
+  ctx.fillStyle=TC[tile]; ctx.fillRect(px,py,TS,TS);
+  if(inCone){ ctx.fillStyle="rgba(255,50,50,0.18)"; ctx.fillRect(px,py,TS,TS); }
+  if(tile!==T.WALL){ ctx.strokeStyle="rgba(255,255,255,0.03)"; ctx.lineWidth=1; ctx.strokeRect(px+0.5,py+0.5,TS-1,TS-1); }
+  if(!hasEntity){ const e=TE[tile]; if(e){ ctx.font="14px serif"; ctx.textAlign="center"; ctx.textBaseline="middle"; ctx.fillText(e,px+TS/2,py+TS/2); } }
+}
+
+function drawPlayerCanvas(ctx:CanvasRenderingContext2D, pos:{x:number,y:number}, av:AvatarData|null, anim:AnimState){
+  const S=2, cx=pos.x*TS+TS/2, cy=pos.y*TS+TS/2;
+  const ox=Math.floor(cx-4*S), oy=Math.floor(cy-7*S);
+  const id=av?.id||"dreads";
+  const bodyC=id==="dreads"?"#cc6600":id==="hippie"?"#dd7799":id==="raver"?"#003388":id==="deadhead"?"#333344":id==="cowboy"?"#664411":"#cc6600";
+  const hairC=id==="dreads"?"#553300":id==="hippie"?"#228822":id==="raver"?"#cc00ff":id==="deadhead"?"#111":id==="cowboy"?"#3a2200":"#553300";
+  ctx.save();
+  ctx.shadowColor="#00ff88"; ctx.shadowBlur=10;
+  ctx.fillStyle=hairC;
+  if(id==="cowboy"){ ctx.fillRect(ox-S,oy+S,10*S,S); ctx.fillRect(ox+S,oy-S,6*S,2*S); }
+  else { ctx.fillRect(ox,oy,8*S,2*S); }
+  ctx.fillStyle="#f0c070"; ctx.fillRect(ox+S,oy+2*S,6*S,4*S);
+  ctx.fillStyle="#222"; ctx.fillRect(ox+2*S,oy+3*S,S,S); ctx.fillRect(ox+5*S,oy+3*S,S,S);
+  ctx.fillStyle=bodyC; ctx.fillRect(ox,oy+6*S,8*S,4*S);
+  ctx.fillStyle="#1a1a2e";
+  if(anim.walkFrame===0){ ctx.fillRect(ox+S,oy+10*S,2*S,4*S); ctx.fillRect(ox+5*S,oy+10*S,2*S,4*S); }
+  else { ctx.fillRect(ox+S,oy+10*S,2*S,5*S); ctx.fillRect(ox+5*S,oy+11*S,2*S,3*S); }
+  ctx.fillStyle="#111"; ctx.fillRect(ox+S,oy+14*S,3*S,S); ctx.fillRect(ox+4*S,oy+14*S,3*S,S);
+  ctx.restore();
+}
+
+function drawGuardCanvas(ctx:CanvasRenderingContext2D, g:Guard, anim:AnimState){
+  const S=2, cx=g.x*TS+TS/2, cy=g.y*TS+TS/2;
+  const ox=Math.floor(cx-4*S), oy=Math.floor(cy-7*S);
+  ctx.save();
+  ctx.shadowColor="#ff4444"; ctx.shadowBlur=6;
+  ctx.fillStyle="#1a1a4e"; ctx.fillRect(ox-S,oy+S,10*S,S); ctx.fillRect(ox+S,oy-S,6*S,2*S);
+  ctx.fillStyle="#ffcc00"; ctx.fillRect(ox+3*S,oy,2*S,S);
+  ctx.fillStyle="#f0c070"; ctx.fillRect(ox+S,oy+2*S,6*S,4*S);
+  ctx.fillStyle="#222"; ctx.fillRect(ox+2*S,oy+3*S,S,S); ctx.fillRect(ox+5*S,oy+3*S,S,S);
+  ctx.fillStyle="#1a1a4e"; ctx.fillRect(ox,oy+6*S,8*S,4*S);
+  ctx.fillStyle="rgba(255,255,255,0.15)"; ctx.fillRect(ox,oy+7*S,8*S,S);
+  ctx.fillStyle="#111";
+  if(anim.walkFrame===0){ ctx.fillRect(ox+S,oy+10*S,2*S,4*S); ctx.fillRect(ox+5*S,oy+10*S,2*S,4*S); }
+  else { ctx.fillRect(ox+S,oy+10*S,2*S,5*S); ctx.fillRect(ox+5*S,oy+11*S,2*S,3*S); }
+  ctx.restore();
+}
+
+function drawWookCanvas(ctx:CanvasRenderingContext2D, w:Wook, anim:AnimState){
+  const S=2, cx=w.x*TS+TS/2;
+  const bob=Math.sin(anim.wookBob*0.05*Math.PI)*2;
+  const cy=w.y*TS+TS/2+bob;
+  const ox=Math.floor(cx-4*S), oy=Math.floor(cy-7*S);
+  ctx.save();
+  ctx.fillStyle="#5c3d00";
+  ctx.fillRect(ox,oy-2*S,S,3*S); ctx.fillRect(ox+2*S,oy-3*S,S,4*S);
+  ctx.fillRect(ox+4*S,oy-2*S,S,3*S); ctx.fillRect(ox+6*S,oy-3*S,S,4*S);
+  ctx.fillRect(ox,oy,8*S,S);
+  ctx.fillStyle="#b8c880"; ctx.fillRect(ox+S,oy+2*S,6*S,4*S);
+  ctx.fillStyle="#222"; ctx.fillRect(ox+2*S,oy+3*S,S,S); ctx.fillRect(ox+5*S,oy+3*S,S,S);
+  ctx.fillStyle="#443322"; ctx.fillRect(ox+3*S,oy+5*S,2*S,S);
+  ctx.fillStyle="#664400"; ctx.fillRect(ox,oy+6*S,8*S,4*S);
+  ctx.fillStyle="#3d2900"; ctx.fillRect(ox+S,oy+10*S,2*S,4*S); ctx.fillRect(ox+5*S,oy+10*S,2*S,4*S);
+  ctx.restore();
+}
+
+function drawDealerCanvas(ctx:CanvasRenderingContext2D, d:Dealer, anim:AnimState){
+  const S=2, cx=d.x*TS+TS/2, cy=d.y*TS+TS/2;
+  const ox=Math.floor(cx-4*S), oy=Math.floor(cy-7*S);
+  const pulse=0.4+0.3*Math.sin(anim.guardBob*0.03*Math.PI);
+  ctx.save();
+  ctx.shadowColor="#9933ff"; ctx.shadowBlur=12+pulse*8;
+  ctx.fillStyle="#2a0044"; ctx.fillRect(ox-S,oy+S,10*S,S); ctx.fillRect(ox,oy-S,8*S,2*S);
+  ctx.fillStyle="#1a0a2e"; ctx.fillRect(ox+S,oy+2*S,6*S,4*S);
+  ctx.fillStyle=`rgba(153,51,255,${(0.7+pulse*0.3).toFixed(2)})`;
+  ctx.fillRect(ox+2*S,oy+3*S,S,S); ctx.fillRect(ox+5*S,oy+3*S,S,S);
+  ctx.fillStyle="#1a0033"; ctx.fillRect(ox-S,oy+6*S,10*S,5*S); ctx.fillRect(ox,oy+11*S,8*S,3*S);
+  ctx.restore();
+}
+
+function spawnStageParticle(px:number, py:number, particles:Particle[]){
+  if(particles.length>80) return;
+  const colors=["#9933ff","#ff6b35","#00ff88","#00aaff","#ffcc00","#ff4488"];
+  particles.push({ x:px*TS+Math.random()*TS, y:py*TS+Math.random()*TS, vx:(Math.random()-0.5)*1.5, vy:-Math.random()*2-0.5, life:1, color:colors[Math.floor(Math.random()*colors.length)], size:1+Math.random()*2 });
+}
+
+function updateParticles(particles:Particle[]){
+  for(let i=particles.length-1;i>=0;i--){
+    const p=particles[i];
+    p.x+=p.vx; p.y+=p.vy; p.vy+=0.06; p.life-=0.018;
+    if(p.life<=0) particles.splice(i,1);
+  }
+}
+
+function drawParticles(ctx:CanvasRenderingContext2D, particles:Particle[]){
+  for(const p of particles){
+    ctx.save();
+    ctx.globalAlpha=Math.max(0,p.life);
+    ctx.fillStyle=p.color; ctx.shadowColor=p.color; ctx.shadowBlur=4;
+    ctx.fillRect(p.x-p.size/2,p.y-p.size/2,p.size,p.size);
+    ctx.restore();
+  }
+}
+
+function drawGame(ctx:CanvasRenderingContext2D, data:RenderData, anim:AnimState){
+  const {venue,playerPos,guards,wooks,dealers,avatar,coneSet}=data;
+  if(!venue) return;
+  const guardSet=new Set(guards.map(g=>`${g.x},${g.y}`));
+  const wookSet=new Set(wooks.map(w=>`${w.x},${w.y}`));
+  const dealerSet=new Set(dealers.map(d=>`${d.x},${d.y}`));
+  const playerKey=`${playerPos.x},${playerPos.y}`;
+  for(let y=0;y<ROWS;y++) for(let x=0;x<COLS;x++){
+    const inCone=coneSet.has(`${x},${y}`);
+    const k=`${x},${y}`;
+    const hasEnt=playerKey===k||guardSet.has(k)||wookSet.has(k)||dealerSet.has(k);
+    drawTileCanvas(ctx,venue.map[y][x],x,y,inCone,hasEnt);
+  }
+  drawParticles(ctx,anim.particles);
+  for(const d of dealers) drawDealerCanvas(ctx,d,anim);
+  for(const w of wooks) drawWookCanvas(ctx,w,anim);
+  for(const g of guards) drawGuardCanvas(ctx,g,anim);
+  drawPlayerCanvas(ctx,playerPos,avatar,anim);
+}
+
 export default function FestivalSurvivor() {
   const [screen, setScreen] = useState("title");
   const [avatar, setAvatar] = useState<AvatarData | null>(null);
@@ -354,6 +482,10 @@ export default function FestivalSurvivor() {
   const [modalCursor, setModalCursor] = useState(0);
   const [bladder, setBladder] = useState(0);
   const gameRef = useRef<HTMLDivElement>(null);
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const rafRef = useRef<number>(0);
+  const animRef = useRef<AnimState>({walkTick:0,walkFrame:0,lastDir:"down",wookBob:0,guardBob:0,particles:[]});
+  const renderDataRef = useRef<RenderData>({venue:null,playerPos:{x:10,y:8},guards:[],wooks:[],dealers:[],avatar:null,coneSet:new Set()});
   const stepRef = useRef(0);
   const posRef = useRef({x:10,y:8});
   const statsRef = useRef(stats);
@@ -362,6 +494,36 @@ export default function FestivalSurvivor() {
   useEffect(()=>{ posRef.current=playerPos; },[playerPos]);
   useEffect(()=>{ setCursor(0); },[screen]);
   useEffect(()=>{ setModalCursor(0); },[modal]);
+
+  useEffect(()=>{
+    const cs=venue?new Set(guards.flatMap(g=>getConePositions(g,venue.map)).map(c=>`${c.x},${c.y}`)):new Set<string>();
+    renderDataRef.current={venue,playerPos,guards,wooks,dealers,avatar,coneSet:cs};
+  },[venue,playerPos,guards,wooks,dealers,avatar]);
+
+  useEffect(()=>{
+    if(screen!=="game"){ cancelAnimationFrame(rafRef.current); return; }
+    const canvas=canvasRef.current; if(!canvas) return;
+    const ctx=canvas.getContext("2d"); if(!ctx) return;
+    let tick=0;
+    const loop=()=>{
+      tick++;
+      const anim=animRef.current;
+      anim.walkTick++; if(anim.walkTick%8===0) anim.walkFrame=(anim.walkFrame+1)%2;
+      anim.wookBob++; anim.guardBob++;
+      const data=renderDataRef.current;
+      if(data.venue&&tick%3===0){
+        for(let y=0;y<ROWS;y++) for(let x=0;x<COLS;x++){
+          if(data.venue.map[y][x]===T.STAGE&&Math.abs(x-data.playerPos.x)<=7&&Math.abs(y-data.playerPos.y)<=7&&Math.random()<0.25)
+            spawnStageParticle(x,y,anim.particles);
+        }
+      }
+      updateParticles(anim.particles);
+      drawGame(ctx,data,anim);
+      rafRef.current=requestAnimationFrame(loop);
+    };
+    rafRef.current=requestAnimationFrame(loop);
+    return()=>cancelAnimationFrame(rafRef.current);
+  },[screen]);
 
   useEffect(()=>{
     if(screen==="game") return;
@@ -623,6 +785,8 @@ export default function FestivalSurvivor() {
     const dir=dirs[e.key as keyof typeof dirs];
     if(!dir) return;
     e.preventDefault();
+    const dn:{[k:string]:Dir}={ArrowUp:"up",ArrowDown:"down",ArrowLeft:"left",ArrowRight:"right",w:"up",s:"down",a:"left",d:"right"};
+    if(dn[e.key]) animRef.current.lastDir=dn[e.key];
     setPlayerPos(prev=>{
       const newX=prev.x+dir.dx, newY=prev.y+dir.dy;
       if(newX<0||newX>=COLS||newY<0||newY>=ROWS) return prev;
@@ -795,8 +959,8 @@ export default function FestivalSurvivor() {
   // ---- SCREENS ----
 
   if(screen==="title") return (
-    <div style={{width:"100%",minHeight:"100vh",background:"#0a0a0a",display:"flex",flexDirection:"column",alignItems:"center",justifyContent:"center",fontFamily:"'Press Start 2P',monospace"}}>
-      <style>{`${pf} @keyframes flicker{0%,100%{opacity:1}92%{opacity:1}93%{opacity:.4}95%{opacity:1}97%{opacity:.7}} @keyframes pulse{0%,100%{transform:scale(1)}50%{transform:scale(1.05)}}`}</style>
+    <div style={{width:"100%",minHeight:"100vh",background:"#0a0a0a",display:"flex",flexDirection:"column",alignItems:"center",justifyContent:"center",fontFamily:"'Press Start 2P',monospace",animation:"fadeIn 0.3s ease"}}>
+      <style>{`${pf} @keyframes flicker{0%,100%{opacity:1}92%{opacity:1}93%{opacity:.4}95%{opacity:1}97%{opacity:.7}} @keyframes pulse{0%,100%{transform:scale(1)}50%{transform:scale(1.05)}} @keyframes fadeIn{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:translateY(0)}}`}</style>
       <div style={{textAlign:"center",padding:40}}>
         <div style={{fontSize:56,marginBottom:16,animation:"pulse 2s infinite"}}>🎪</div>
         <h1 style={{color:"#00ff88",fontSize:20,letterSpacing:2,animation:"flicker 4s infinite",marginBottom:8,textShadow:"0 0 20px #00ff88"}}>FESTIVAL</h1>
@@ -809,8 +973,8 @@ export default function FestivalSurvivor() {
   );
 
   if(screen==="avatar") return (
-    <div style={{width:"100%",minHeight:"100vh",background:"#0a0a0a",display:"flex",flexDirection:"column",alignItems:"center",justifyContent:"center",fontFamily:"'Press Start 2P',monospace",padding:20}}>
-      <style>{`${pf} .av:hover{border-color:#00ff88!important;transform:scale(1.04);}`}</style>
+    <div style={{width:"100%",minHeight:"100vh",background:"#0a0a0a",display:"flex",flexDirection:"column",alignItems:"center",justifyContent:"center",fontFamily:"'Press Start 2P',monospace",padding:20,animation:"fadeIn 0.3s ease"}}>
+      <style>{`${pf} .av:hover{border-color:#00ff88!important;transform:scale(1.04);} @keyframes fadeIn{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:translateY(0)}}`}</style>
       <h2 style={{color:"#00ff88",fontSize:14,marginBottom:8,textShadow:"0 0 10px #00ff88"}}>PICK YOUR CHARACTER</h2>
       <p style={{color:"#444",fontSize:8,marginBottom:32}}>EACH HAS A UNIQUE PERK</p>
       <div style={{display:"flex",gap:12,flexWrap:"wrap",justifyContent:"center"}}>
@@ -827,8 +991,8 @@ export default function FestivalSurvivor() {
   );
 
   if(screen==="crew") return (
-    <div style={{width:"100%",minHeight:"100vh",background:"#0a0a0a",display:"flex",flexDirection:"column",alignItems:"center",justifyContent:"center",fontFamily:"'Press Start 2P',monospace",padding:20}}>
-      <style>{pf}</style>
+    <div style={{width:"100%",minHeight:"100vh",background:"#0a0a0a",display:"flex",flexDirection:"column",alignItems:"center",justifyContent:"center",fontFamily:"'Press Start 2P',monospace",padding:20,animation:"fadeIn 0.3s ease"}}>
+      <style>{`${pf} @keyframes fadeIn{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:translateY(0)}}`}</style>
       <div style={{fontSize:40,marginBottom:16}}>👥</div>
       <h2 style={{color:"#00ff88",fontSize:12,marginBottom:8,textShadow:"0 0 10px #00ff88"}}>BUILD YOUR CREW</h2>
       <p style={{color:"#444",fontSize:7,marginBottom:32,textAlign:"center",lineHeight:2}}>WHO'S ON TOUR WITH YOU?<br/>THEY'LL HAVE YOUR BACK OUT THERE.</p>
@@ -854,8 +1018,8 @@ export default function FestivalSurvivor() {
   );
 
   if(screen==="select") return (
-    <div style={{width:"100%",minHeight:"100vh",background:"#0a0a0a",display:"flex",flexDirection:"column",alignItems:"center",justifyContent:"center",fontFamily:"'Press Start 2P',monospace",padding:20}}>
-      <style>{`${pf} .vc:hover{border-color:#00ff88!important;transform:scale(1.02);} .vc.locked{opacity:0.35;cursor:not-allowed;pointer-events:none;}`}</style>
+    <div style={{width:"100%",minHeight:"100vh",background:"#0a0a0a",display:"flex",flexDirection:"column",alignItems:"center",justifyContent:"center",fontFamily:"'Press Start 2P',monospace",padding:20,animation:"fadeIn 0.3s ease"}}>
+      <style>{`${pf} .vc:hover{border-color:#00ff88!important;transform:scale(1.02);} .vc.locked{opacity:0.35;cursor:not-allowed;pointer-events:none;} @keyframes fadeIn{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:translateY(0)}}`}</style>
       <div style={{display:"flex",alignItems:"center",gap:16,marginBottom:24}}>
         <div style={{fontSize:28}}>{avatar?.emoji}</div>
         <div>
@@ -896,8 +1060,8 @@ export default function FestivalSurvivor() {
   );
 
   if(screen==="busted") return (
-    <div style={{width:"100%",minHeight:"100vh",background:"#0a0a0a",display:"flex",flexDirection:"column",alignItems:"center",justifyContent:"center",fontFamily:"'Press Start 2P',monospace"}}>
-      <style>{pf}</style>
+    <div style={{width:"100%",minHeight:"100vh",background:"#0a0a0a",display:"flex",flexDirection:"column",alignItems:"center",justifyContent:"center",fontFamily:"'Press Start 2P',monospace",animation:"fadeIn 0.3s ease"}}>
+      <style>{`${pf} @keyframes fadeIn{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:translateY(0)}}`}</style>
       <div style={{fontSize:64,marginBottom:24}}>🚔</div>
       <h1 style={{color:"#ff4444",fontSize:16,marginBottom:16,textShadow:"0 0 20px #ff4444"}}>BUSTED</h1>
       <p style={{color:"#666",fontSize:9,marginBottom:8}}>3 strikes. Security escorted you out.</p>
@@ -910,8 +1074,8 @@ export default function FestivalSurvivor() {
   );
 
   if(screen==="gameover") return (
-    <div style={{width:"100%",minHeight:"100vh",background:"#0a0a0a",display:"flex",flexDirection:"column",alignItems:"center",justifyContent:"center",fontFamily:"'Press Start 2P',monospace"}}>
-      <style>{pf}</style>
+    <div style={{width:"100%",minHeight:"100vh",background:"#0a0a0a",display:"flex",flexDirection:"column",alignItems:"center",justifyContent:"center",fontFamily:"'Press Start 2P',monospace",animation:"fadeIn 0.3s ease"}}>
+      <style>{`${pf} @keyframes fadeIn{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:translateY(0)}}`}</style>
       <div style={{fontSize:64,marginBottom:24}}>💀</div>
       <h1 style={{color:"#ff4444",fontSize:18,marginBottom:16,textShadow:"0 0 20px #ff4444"}}>YOU DIDN'T SURVIVE</h1>
       <p style={{color:"#666",fontSize:9,marginBottom:8}}>{stats.hydration<=0?"Dehydration got you.":"Exhaustion took you down."}</p>
@@ -924,8 +1088,8 @@ export default function FestivalSurvivor() {
   );
 
   if(screen==="win") return (
-    <div style={{width:"100%",minHeight:"100vh",background:"#0a0a0a",display:"flex",flexDirection:"column",alignItems:"center",justifyContent:"center",fontFamily:"'Press Start 2P',monospace"}}>
-      <style>{`${pf} @keyframes rainbow{0%{color:#ff6b35}33%{color:#00ff88}66%{color:#00aaff}100%{color:#ff6b35}}`}</style>
+    <div style={{width:"100%",minHeight:"100vh",background:"#0a0a0a",display:"flex",flexDirection:"column",alignItems:"center",justifyContent:"center",fontFamily:"'Press Start 2P',monospace",animation:"fadeIn 0.3s ease"}}>
+      <style>{`${pf} @keyframes rainbow{0%{color:#ff6b35}33%{color:#00ff88}66%{color:#00aaff}100%{color:#ff6b35}} @keyframes fadeIn{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:translateY(0)}}`}</style>
       <div style={{fontSize:64,marginBottom:24}}>🎉</div>
       <h1 style={{fontSize:16,marginBottom:16,animation:"rainbow 2s infinite"}}>YOU SURVIVED!</h1>
       <p style={{color:"#00ff88",fontSize:9,marginBottom:8}}>{venue?.name} — COMPLETE</p>
@@ -936,14 +1100,12 @@ export default function FestivalSurvivor() {
   );
 
   if(screen==="game"&&venue){
-    const coneCells=guards.flatMap(g=>getConePositions(g,venue.map));
-    const coneSet=new Set(coneCells.map(c=>`${c.x},${c.y}`));
     const streakMult=Math.min(5,1+Math.floor(setStreak/4));
 
     return (
       <div style={{width:"100%",minHeight:"100vh",background:"#0a0a0a",display:"flex",flexDirection:"column",alignItems:"center",padding:10,fontFamily:"'Press Start 2P',monospace"}}
         tabIndex={0} ref={gameRef} onKeyDown={handleKey}>
-        <style>{`${pf} @keyframes blink{0%,100%{opacity:1}50%{opacity:.3}} @keyframes wookbob{0%,100%{transform:translateY(0)}50%{transform:translateY(-3px)}}`}</style>
+        <style>{`${pf} @keyframes blink{0%,100%{opacity:1}50%{opacity:.3}} @keyframes fadeIn{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:translateY(0)}}`}</style>
 
         {/* Header */}
         <div style={{width:"100%",maxWidth:900,display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:6}}>
@@ -967,29 +1129,7 @@ export default function FestivalSurvivor() {
         <div style={{display:"flex",gap:10,width:"100%",maxWidth:900}}>
           {/* Map */}
           <div style={{flex:"0 0 auto"}}>
-            <div style={{border:"2px solid #222",background:"#0d0d0d",display:"inline-block"}}>
-              {venue.map.map((row,y)=>(
-                <div key={y} style={{display:"flex"}}>
-                  {row.map((tile,x)=>{
-                    const isPlayer=playerPos.x===x&&playerPos.y===y;
-                    const isGuard=guards.some(g=>g.x===x&&g.y===y);
-                    const isWook=wooks.some(w=>w.x===x&&w.y===y);
-                    const isDealer=dealers.some(d=>d.x===x&&d.y===y);
-                    const inCone=coneSet.has(`${x},${y}`);
-                    const bg=inCone?"rgba(255,50,50,0.18)":TC[tile];
-                    return (
-                      <div key={x} style={{width:TS,height:TS,background:isPlayer?"#0d0d0d":bg,display:"flex",alignItems:"center",justifyContent:"center",fontSize:14,border:tile===T.WALL?"none":"1px solid rgba(255,255,255,0.03)"}}>
-                        {isPlayer&&<span style={{filter:"drop-shadow(0 0 6px #00ff88)",fontSize:20}}>{avatar?.emoji||"🧑‍🎤"}</span>}
-                        {!isPlayer&&isGuard&&<span style={{fontSize:18}}>👮</span>}
-                        {!isPlayer&&!isGuard&&isWook&&<span style={{fontSize:16,animation:"wookbob 1s infinite"}}>🧟</span>}
-                        {!isPlayer&&!isGuard&&!isWook&&isDealer&&<span style={{fontSize:14,opacity:0.7}}>🤫</span>}
-                        {!isPlayer&&!isGuard&&!isWook&&!isDealer&&TE[tile]}
-                      </div>
-                    );
-                  })}
-                </div>
-              ))}
-            </div>
+            <canvas ref={canvasRef} width={COLS*TS} height={ROWS*TS} style={{display:"block",border:"2px solid #222"}}/>
             {/* Mobile controls */}
             <div style={{marginTop:6,display:"flex",flexDirection:"column",alignItems:"center",gap:3}}>
               <button onPointerDown={e=>{e.preventDefault();handleKey({key:"ArrowUp",preventDefault:()=>{}});}} style={{width:40,height:32,background:"#111",border:"1px solid #333",color:"#fff",cursor:"pointer",fontFamily:"'Press Start 2P',monospace",fontSize:11}}>▲</button>
