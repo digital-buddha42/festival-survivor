@@ -1,26 +1,1088 @@
-import React from 'react';
-import logo from './logo.svg';
-import './App.css';
+import { useState, useEffect, useCallback, useRef } from "react";
 
-function App() {
-  return (
-    <div className="App">
-      <header className="App-header">
-        <img src={logo} className="App-logo" alt="logo" />
-        <p>
-          Edit <code>src/App.tsx</code> and save to reload.
-        </p>
-        <a
-          className="App-link"
-          href="https://reactjs.org"
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          Learn React
-        </a>
-      </header>
-    </div>
-  );
+const COLS = 20, ROWS = 15, TS = 36;
+const T = { GRASS:0,STAGE:1,CROWD:2,VENDOR:3,WALL:4,TENT:5,WATER:6,PATH:7,PORTA:8 };
+const TC: Record<number,string> = {0:"#1a2e1a",1:"#2d1b4e",2:"#1e3a1e",3:"#3d2b00",4:"#111",5:"#1a1a3e",6:"#0a1a2e",7:"#2a2218",8:"#1a3a1a"};
+const TE: Record<number,string> = {0:"",1:"🎸",2:"",3:"🌮",4:"",5:"⛺",6:"💧",7:"",8:"🚽"};
+
+const AVATARS = [
+  {id:"dreads",emoji:"🧑‍🎤",name:"Dreadhead",desc:"Veteran tour rat",perk:"Dealers trust you — 10% discount"},
+  {id:"hippie",emoji:"🌸",name:"Hippie",desc:"Free spirit, been doing this since '97",perk:"Wooks leave you alone 20% more"},
+  {id:"raver",emoji:"🕺",name:"Raver",desc:"Runs on bass and energy drinks",perk:"Energy drains 25% slower"},
+  {id:"deadhead",emoji:"\u2620\uFE0F",name:"Deadhead",desc:"Has seen it all. Twice.",perk:"Security suspicion slightly lower"},
+  {id:"cowboy",emoji:"🤠",name:"Cowboy",desc:"Showed up from a country show next door",perk:"Vendors charge you less for food"},
+];
+
+const ITEMS = [
+  {id:"water",name:"Water Bottle",emoji:"💧",risk:0,riskLabel:"🟢",weight:1,effect:{hydration:40},price:5,desc:"Stay hydrated out there"},
+  {id:"granola",name:"Granola Bar",emoji:"🍫",risk:0,riskLabel:"🟢",weight:1,effect:{energy:20},price:4,desc:"Trail mix energy"},
+  {id:"earplugs",name:"Earplugs",emoji:"🎧",risk:0,riskLabel:"🟢",weight:1,effect:{vibe:5},price:3,desc:"Your future self thanks you"},
+  {id:"flask",name:"Flask",emoji:"🥃",risk:1,riskLabel:"🟡",weight:1,effect:{vibe:20,hydration:-10},price:12,desc:"Pre-gamed, nice"},
+  {id:"herbs",name:"Herbal Supplements",emoji:"🌿",risk:1,riskLabel:"🟡",weight:1,effect:{vibe:25,energy:10},price:20,desc:"All natural, obviously"},
+  {id:"shrooms",name:"Magic Mushrooms",emoji:"🍄",risk:2,riskLabel:"🔴",weight:1,effect:{vibe:50,energy:-10},price:40,desc:"For the journey"},
+  {id:"molly",name:"Mysterious Powder",emoji:"✨",risk:2,riskLabel:"🔴",weight:1,effect:{vibe:60,energy:20,hydration:-20},price:50,desc:"Pure vibes"},
+];
+
+const VENUE_ITEMS = {
+  diveBar:["water","granola","earplugs","flask","herbs"],
+  theater:["water","granola","earplugs","flask","herbs"],
+  amphitheater:["water","granola","earplugs","flask","herbs","shrooms"],
+  smallFest:["water","granola","earplugs","flask","herbs","shrooms"],
+  bonnaroo:["water","granola","earplugs","flask","herbs","shrooms","molly"],
+  dicks:["water","granola","earplugs","flask","herbs","shrooms","molly"],
+  roskilde:["water","granola","earplugs","flask","herbs","shrooms","molly"],
+};
+
+const VENUES = {
+  diveBar:{
+    name:"The Rusty Nail",tier:1,location:"Your Town, USA",emoji:"🍺",
+    difficulty:1,heat:70,repReward:25,stepGoal:80,
+    desc:"Local dive. Sticky floors, great sound.",
+    bands:["Local opener","Headliner"],
+    map:[
+      [4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4],
+      [4,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,4],
+      [4,0,4,4,4,4,4,4,0,0,0,0,4,4,4,4,4,4,0,4],
+      [4,0,4,1,1,1,1,4,0,3,0,0,4,0,0,0,0,4,0,4],
+      [4,0,4,1,1,1,1,4,0,0,0,0,4,0,0,0,0,4,0,4],
+      [4,0,4,4,4,4,4,4,0,0,0,0,4,4,4,0,4,4,0,4],
+      [4,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,4],
+      [4,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,4],
+      [4,0,0,0,2,2,2,2,2,2,2,2,2,0,0,0,0,0,0,4],
+      [4,0,0,0,2,2,2,2,2,2,2,2,2,0,0,8,0,0,0,4],
+      [4,0,3,0,0,0,0,0,0,0,0,0,0,0,0,0,0,3,0,4],
+      [4,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,4],
+      [4,0,6,0,0,0,0,0,0,0,0,0,0,0,0,0,6,0,0,4],
+      [4,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,4],
+      [4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4],
+    ],
+    startPos:{x:10,y:9},
+    securityPaths:[[[2,7],[17,7],[17,7],[2,7]]],
+    wookCount:1,dealerPos:[{x:15,y:3}],
+  },
+  theater:{
+    name:"The Paramount",tier:1,location:"Downtown",emoji:"🎶",
+    difficulty:1,heat:68,repReward:30,stepGoal:90,
+    desc:"Seated venue. Someone's always in your spot.",
+    bands:["Opening Act","Main Event"],
+    map:[
+      [4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4],
+      [4,0,0,0,0,0,7,7,7,7,7,7,7,0,0,0,0,0,0,4],
+      [4,0,5,0,0,0,7,1,1,1,1,1,7,0,0,3,0,0,0,4],
+      [4,0,0,0,0,0,7,1,1,1,1,1,7,0,0,0,0,0,0,4],
+      [4,0,0,0,0,0,7,7,7,7,7,7,7,0,0,0,5,0,0,4],
+      [4,0,3,0,0,0,0,0,0,0,0,0,0,0,0,0,0,3,0,4],
+      [4,0,0,0,2,2,2,2,0,0,2,2,2,2,0,0,0,0,0,4],
+      [4,0,0,0,2,2,2,2,0,0,2,2,2,2,0,0,0,0,0,4],
+      [4,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,4],
+      [4,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,4],
+      [4,0,8,0,0,0,6,6,0,0,0,6,6,0,0,8,0,0,0,4],
+      [4,0,0,0,0,0,0,0,0,3,0,0,0,0,0,0,0,0,0,4],
+      [4,0,0,5,0,0,0,0,0,0,0,0,0,0,5,0,0,0,0,4],
+      [4,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,4],
+      [4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4],
+    ],
+    startPos:{x:10,y:9},
+    securityPaths:[[[1,8],[18,8],[18,8],[1,8]]],
+    wookCount:1,dealerPos:[{x:17,y:12}],
+  },
+  amphitheater:{
+    name:"Fiddler's Green",tier:2,location:"Greenwood Village, CO",emoji:"🏟️",
+    difficulty:2,heat:80,repReward:50,stepGoal:110,
+    desc:"Lawn rats vs pavilion snobs. You're lawn.",
+    bands:["Opener","String Cheese Incident"],
+    map:[
+      [4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4],
+      [4,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,4],
+      [4,0,0,0,0,7,1,1,1,1,1,1,1,7,0,0,0,0,0,4],
+      [4,0,3,0,0,7,1,1,1,1,1,1,1,7,0,0,3,0,0,4],
+      [4,0,0,0,0,7,7,7,7,7,7,7,7,7,0,0,0,0,0,4],
+      [4,0,0,2,2,2,2,0,0,0,0,2,2,2,2,0,0,0,0,4],
+      [4,0,0,2,2,2,2,0,0,0,0,2,2,2,2,0,0,5,0,4],
+      [4,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,4],
+      [4,0,0,0,0,0,0,0,2,2,2,2,0,0,0,0,0,0,0,4],
+      [4,0,5,0,0,0,0,0,2,2,2,2,0,0,0,5,0,0,0,4],
+      [4,0,0,0,3,0,0,0,0,0,0,0,0,3,0,0,0,0,0,4],
+      [4,0,0,0,0,0,6,6,0,0,6,6,0,0,0,0,8,0,0,4],
+      [4,0,0,5,0,0,0,0,0,0,0,0,0,0,5,0,0,0,0,4],
+      [4,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,4],
+      [4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4],
+    ],
+    startPos:{x:10,y:9},
+    securityPaths:[[[1,7],[18,7],[18,7],[1,7]],[[5,4],[14,4],[14,4],[5,4]]],
+    wookCount:2,dealerPos:[{x:2,y:12},{x:17,y:5}],
+  },
+  smallFest:{
+    name:"High Sierra Music Fest",tier:2,location:"Quincy, CA",emoji:"🎪",
+    difficulty:2,heat:85,repReward:60,stepGoal:120,
+    desc:"First real camping fest. You're not ready.",
+    bands:["moe.","Leftover Salmon","Trey Anastasio Band"],
+    map:[
+      [4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4],
+      [4,0,5,5,0,0,0,0,0,1,1,1,0,0,0,5,5,0,0,4],
+      [4,0,5,0,0,3,0,0,0,1,1,1,0,0,3,0,5,0,0,4],
+      [4,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,4],
+      [4,0,0,0,7,7,7,7,7,7,7,7,7,7,7,0,0,0,0,4],
+      [4,0,3,0,7,2,2,2,2,2,2,2,2,2,7,0,3,0,0,4],
+      [4,0,0,0,7,2,2,2,2,2,2,2,2,2,7,0,0,0,0,4],
+      [4,0,0,0,7,7,7,7,7,7,7,7,7,7,7,0,0,0,0,4],
+      [4,0,5,0,0,0,0,0,0,0,0,0,0,0,0,0,5,0,0,4],
+      [4,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,4],
+      [4,0,0,0,0,8,0,0,0,0,0,0,0,8,0,0,0,0,0,4],
+      [4,0,0,0,6,6,6,0,0,0,0,6,6,6,0,0,0,0,0,4],
+      [4,0,5,0,0,0,0,0,3,0,0,0,0,0,0,5,0,0,0,4],
+      [4,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,4],
+      [4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4],
+    ],
+    startPos:{x:10,y:6},
+    securityPaths:[[[1,9],[18,9],[18,9],[1,9]],[[4,4],[14,4],[14,4],[4,4]]],
+    wookCount:3,dealerPos:[{x:18,y:12},{x:1,y:3}],
+  },
+  bonnaroo:{
+    name:"Bonnaroo",tier:3,location:"Manchester, TN",emoji:"🌻",
+    difficulty:3,heat:95,repReward:80,stepGoal:150,
+    desc:"4 days of music in the Tennessee heat.",
+    bands:["Phish","String Cheese","moe.","Widespread Panic"],
+    map:[
+      [4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4],
+      [4,0,0,0,7,7,7,7,7,0,0,0,0,0,0,5,5,0,0,4],
+      [4,0,5,0,7,1,1,1,7,0,3,0,0,5,0,5,0,0,0,4],
+      [4,0,0,0,7,1,1,1,7,0,0,0,0,0,0,0,0,3,0,4],
+      [4,0,3,0,7,7,7,7,7,0,0,5,0,0,0,0,0,0,0,4],
+      [4,0,0,0,0,0,0,0,0,0,0,0,0,3,0,0,5,0,0,4],
+      [4,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,4],
+      [4,0,0,0,0,0,8,0,0,2,2,2,0,0,8,0,0,0,0,4],
+      [4,0,5,0,0,2,2,2,2,2,2,2,2,0,0,0,5,0,0,4],
+      [4,0,0,0,0,2,2,2,2,2,2,2,2,0,0,0,0,0,0,4],
+      [4,3,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,3,0,4],
+      [4,0,0,5,0,0,1,1,1,1,0,0,5,0,0,0,0,0,0,4],
+      [4,0,0,0,0,0,1,1,1,1,0,0,0,0,0,3,0,0,0,4],
+      [4,0,6,6,6,0,0,0,0,0,0,0,0,0,0,0,5,0,0,4],
+      [4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4],
+    ],
+    startPos:{x:10,y:8},
+    securityPaths:[[[1,6],[18,6],[18,6],[1,6]],[[4,3],[8,3],[8,3],[4,3]]],
+    wookCount:4,dealerPos:[{x:17,y:10},{x:1,y:5},{x:10,y:13}],
+  },
+  dicks:{
+    name:"Phish @ Dicks",tier:3,location:"Commerce City, CO",emoji:"🐟",
+    difficulty:3,heat:75,repReward:80,stepGoal:150,
+    desc:"3 nights of Phish under Colorado stars.",
+    bands:["Phish"],
+    map:[
+      [4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4],
+      [4,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,4],
+      [4,0,5,5,5,0,0,0,1,1,1,1,1,0,0,5,5,5,0,4],
+      [4,0,5,0,5,0,0,0,1,1,1,1,1,0,0,5,0,5,0,4],
+      [4,0,5,5,5,0,3,0,0,0,0,0,0,0,3,5,5,5,0,4],
+      [4,0,0,0,0,7,7,7,7,7,7,7,7,7,0,0,0,0,0,4],
+      [4,0,3,0,0,7,2,2,2,2,2,2,2,7,0,0,3,0,0,4],
+      [4,0,0,0,0,7,2,2,2,2,2,2,2,7,0,0,0,0,0,4],
+      [4,0,0,0,0,7,2,2,2,2,2,2,2,7,0,0,0,0,0,4],
+      [4,0,8,0,0,7,7,7,7,7,7,7,7,7,0,0,8,0,0,4],
+      [4,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,4],
+      [4,0,0,6,6,6,0,0,0,0,0,0,6,6,6,0,0,0,0,4],
+      [4,0,3,0,0,0,0,0,0,3,0,0,0,0,0,0,3,0,0,4],
+      [4,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,4],
+      [4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4],
+    ],
+    startPos:{x:10,y:8},
+    securityPaths:[[[1,5],[18,5],[18,5],[1,5]],[[5,3],[13,3],[13,3],[5,3]]],
+    wookCount:3,dealerPos:[{x:18,y:3},{x:1,y:12},{x:11,y:13}],
+  },
+  roskilde:{
+    name:"Roskilde Festival",tier:4,location:"Roskilde, Denmark",emoji:"🇩🇰",
+    difficulty:4,heat:65,repReward:100,stepGoal:180,
+    desc:"8 days in Denmark — survive the mud!",
+    bands:["Radiohead","The National","Nick Cave"],
+    map:[
+      [4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4],
+      [4,0,0,5,0,0,0,0,0,0,0,0,0,0,5,0,0,0,0,4],
+      [4,0,1,1,1,0,3,0,0,1,1,1,0,0,1,1,0,3,0,4],
+      [4,0,1,1,1,0,0,0,0,1,1,1,0,0,1,1,0,0,0,4],
+      [4,0,0,0,0,0,0,5,0,0,0,0,0,0,0,0,5,0,0,4],
+      [4,0,0,2,2,2,2,2,2,2,2,0,0,0,0,0,0,0,0,4],
+      [4,0,0,2,2,2,2,2,2,2,2,0,0,3,0,0,0,0,0,4],
+      [4,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,4],
+      [4,0,0,0,0,8,0,0,0,0,0,0,0,8,0,0,0,0,0,4],
+      [4,0,5,0,0,0,0,0,3,0,0,0,0,0,0,5,0,0,0,4],
+      [4,0,0,0,6,6,6,6,6,0,0,5,0,0,0,0,0,3,0,4],
+      [4,0,3,0,6,0,0,0,6,0,0,0,0,0,0,0,0,0,0,4],
+      [4,0,0,0,6,6,6,6,6,0,0,0,3,0,0,5,0,0,0,4],
+      [4,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,4],
+      [4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4],
+    ],
+    startPos:{x:10,y:9},
+    securityPaths:[[[1,7],[18,7],[18,7],[1,7]],[[2,2],[6,2],[6,2],[2,2]],[[9,2],[12,2],[12,2],[9,2]]],
+    wookCount:5,dealerPos:[{x:18,y:9},{x:1,y:4},{x:15,y:1},{x:6,y:13}],
+  },
+};
+
+const TIER_NAMES: Record<number,string> = {1:"🍺 LOCAL",2:"🎪 REGIONAL",3:"🌻 NATIONAL",4:"🇩🇰 INTERNATIONAL"};
+const TIER_REQ: Record<number,number> = {1:0,2:50,3:150,4:300};
+
+const STAGE_MOMENTS = [
+  "🎸 45-minute second set opener. You're locked in.",
+  "🌀 Type II territory. The crowd goes silent.",
+  "🥁 Drum solo into full band reprise. Old heads losing it.",
+  "🎹 Piano ballad. Lighters everywhere. You tear up.",
+  "⚡ Lightning bolt jam. Peak festival moment.",
+  "🎺 Horn section in the encore. Unexpected perfection.",
+];
+
+const WOOK_ENCOUNTERS = [
+  {text:"🧟 A wook asks to 'borrow' $10. You hesitate... they already have it.",effect:{cash:-10}},
+  {text:"🧟 Wook grabs your lighter and vanishes into the crowd.",effect:{}},
+  {text:"🧟 Wook bear hugs you for 3 minutes. You lose track of time.",effect:{steps:-8}},
+  {text:"🧟 A wook offers unsolicited life advice. -10 vibe.",effect:{vibe:-10}},
+  {text:"🧟 Wook asks for a sip of your water... and finishes it.",effect:{hydration:-20}},
+  {text:"🧟 You spot the wook early and duck behind a tent. Escaped!",effect:{}},
+  {text:"🧟 Wook tries to sell you a 'vintage' crystal for $40. You decline.",effect:{}},
+];
+
+const pf = `@import url('https://fonts.googleapis.com/css2?family=Press+Start+2P&display=swap');`;
+
+interface ItemEffect { hydration?: number; energy?: number; vibe?: number; cash?: number; }
+interface Item { id: string; name: string; emoji: string; risk: number; riskLabel: string; weight: number; effect: ItemEffect; price: number; desc: string; uid?: number; }
+type Dir = "right"|"left"|"down"|"up";
+interface Guard { id: number; pathIdx: number; pathDir: number; x: number; y: number; path: number[][]; dir: Dir; }
+interface Wook { id: number; x: number; y: number; }
+interface Dealer { id: number; x: number; y: number; }
+interface WookEffect { cash?: number; vibe?: number; hydration?: number; steps?: number; }
+interface WookEncounterType { text: string; effect: WookEffect; }
+interface Stats { hydration: number; energy: number; vibe: number; cash: number; }
+interface HomieOption { label: string; desc: string; effect: Partial<Stats>; log?: string; riskAdd?: Item; shield?: boolean; }
+type Modal =
+  | { type: "wook"; enc: WookEncounterType }
+  | { type: "security"; severity: string; item?: Item; newStrikes?: number }
+  | { type: "tile"; tile: number }
+  | { type: "dealer"; dealer: Dealer }
+  | { type: "stage"; text: string }
+  | { type: "homie"; homie: string; options: HomieOption[] };
+type VenueKey = keyof typeof VENUES;
+type VenueData = typeof VENUES[VenueKey] & { key: VenueKey };
+type AvatarData = typeof AVATARS[number];
+
+function btnStyle(color: string, textColor?: string) {
+  return {
+    background:"transparent", border:`2px solid ${color}`, color:textColor||color,
+    padding:"10px 20px", fontSize:8, fontFamily:"'Press Start 2P',monospace",
+    cursor:"pointer", width:"100%", marginBottom:2,
+  };
 }
 
-export default App;
+function getConePositions(guard: Guard, map: number[][]) {
+  const {x,y,dir} = guard;
+  const coneLength = 3, coneWidth = 2;
+  const cells = [];
+  const deltas = {
+    right: Array.from({length:coneLength},(_,i)=>Array.from({length:coneWidth*2+1},(_,j)=>({dx:i+1,dy:j-coneWidth}))).flat(),
+    left:  Array.from({length:coneLength},(_,i)=>Array.from({length:coneWidth*2+1},(_,j)=>({dx:-(i+1),dy:j-coneWidth}))).flat(),
+    down:  Array.from({length:coneLength},(_,i)=>Array.from({length:coneWidth*2+1},(_,j)=>({dx:j-coneWidth,dy:i+1}))).flat(),
+    up:    Array.from({length:coneLength},(_,i)=>Array.from({length:coneWidth*2+1},(_,j)=>({dx:j-coneWidth,dy:-(i+1)}))).flat(),
+  };
+  for (const d of (deltas[dir]||[])) {
+    const nx=x+d.dx, ny=y+d.dy;
+    if (nx<0||nx>=COLS||ny<0||ny>=ROWS) continue;
+    if (map[ny][nx]===T.WALL) continue;
+    const steps = Math.max(Math.abs(d.dx), Math.abs(d.dy));
+    let blocked = false;
+    for (let s=1; s<steps; s++) {
+      const ix=Math.round(x+(d.dx/steps)*s), iy=Math.round(y+(d.dy/steps)*s);
+      if (ix>=0&&ix<COLS&&iy>=0&&iy<ROWS&&map[iy][ix]===T.WALL) { blocked=true; break; }
+    }
+    if (!blocked) cells.push({x:nx,y:ny});
+  }
+  return cells;
+}
+
+function getAdjacentTile(map: number[][], px: number, py: number) {
+  const checks = [{x:px,y:py-1},{x:px,y:py+1},{x:px-1,y:py},{x:px+1,y:py}];
+  for (const c of checks) {
+    if (c.y>=0&&c.y<ROWS&&c.x>=0&&c.x<COLS) {
+      const t = map[c.y][c.x];
+      if ([T.STAGE,T.VENDOR,T.WATER,T.TENT,T.PORTA,T.CROWD].includes(t)) return {tile:t,pos:c};
+    }
+  }
+  return null;
+}
+
+function isAdjacentToDealer(px: number, py: number, dealers: Dealer[]) {
+  for (const d of dealers) {
+    if (Math.abs(d.x-px)<=1 && Math.abs(d.y-py)<=1 && !(d.x===px&&d.y===py)) return d;
+  }
+  return null;
+}
+
+export default function FestivalSurvivor() {
+  const [screen, setScreen] = useState("title");
+  const [avatar, setAvatar] = useState<AvatarData | null>(null);
+  const [crew, setCrew] = useState<string[]>([]);
+  const [crewInput, setCrewInput] = useState(["","","",""]);
+  const [homieCooldown, setHomieCooldown] = useState(0);
+  const [crewShield, setCrewShield] = useState(false);
+  const [rep, setRep] = useState(0);
+  const [venue, setVenue] = useState<VenueData | null>(null);
+  const [playerPos, setPlayerPos] = useState({x:10,y:8});
+  const [stats, setStats] = useState<Stats>({hydration:80,energy:80,vibe:60,cash:120});
+  const [inventory, setInventory] = useState<Item[]>([]);
+  const [strikes, setStrikes] = useState(0);
+  const [steps, setSteps] = useState(0);
+  const [setStreak, setSetStreak] = useState(0);
+  const [guards, setGuards] = useState<Guard[]>([]);
+  const [wooks, setWooks] = useState<Wook[]>([]);
+  const [dealers, setDealers] = useState<Dealer[]>([]);
+  const [modal, setModal] = useState<Modal | null>(null);
+  const [showInventory, setShowInventory] = useState(false);
+  const [log, setLog] = useState<string[]>([]);
+  const gameRef = useRef<HTMLDivElement>(null);
+  const stepRef = useRef(0);
+  const posRef = useRef({x:10,y:8});
+  const statsRef = useRef(stats);
+
+  useEffect(()=>{ statsRef.current=stats; },[stats]);
+  useEffect(()=>{ posRef.current=playerPos; },[playerPos]);
+
+  const addLog = (msg: string) => setLog(p=>[msg,...p].slice(0,5));
+
+  const initVenue = (key: VenueKey) => {
+    const v = VENUES[key];
+    setVenue({...v,key});
+    setPlayerPos({...v.startPos});
+    posRef.current={...v.startPos};
+    const initStats={hydration:80,energy:80,vibe:60,cash:120};
+    setStats(initStats);
+    statsRef.current=initStats;
+    setInventory([]);
+    setStrikes(0);
+    setSteps(0);
+    stepRef.current=0;
+    setSetStreak(0);
+    setHomieCooldown(0);
+    setCrewShield(false);
+    setModal(null);
+    setShowInventory(false);
+    setLog([`🎪 Welcome to ${v.name}!`,`Space/Enter near tiles to interact. I = inventory.`]);
+    setGuards(v.securityPaths.map((path,i)=>({
+      id:i, pathIdx:0, pathDir:1,
+      x:path[0][0], y:path[0][1], path, dir:"right",
+    })));
+    const ws = Array.from({length:v.wookCount},(_,i)=>{
+      let wx,wy;
+      do { wx=1+Math.floor(Math.random()*(COLS-2)); wy=1+Math.floor(Math.random()*(ROWS-2)); }
+      while(v.map[wy][wx]===T.WALL);
+      return {id:i,x:wx,y:wy};
+    });
+    setWooks(ws);
+    setDealers(v.dealerPos.map((p,i)=>({...p,id:i})));
+    setScreen("game");
+  };
+
+  // Guard patrol
+  useEffect(()=>{
+    if(screen!=="game"||!venue) return;
+    const tick = setInterval(()=>{
+      setGuards(prev=>prev.map(g=>{
+        const path=g.path;
+        let ni=g.pathIdx+g.pathDir;
+        if(ni>=path.length){ni=path.length-2; return {...g,pathIdx:ni,pathDir:-1,x:path[ni][0],y:path[ni][1],dir:"left"};}
+        if(ni<0){ni=1; return {...g,pathIdx:ni,pathDir:1,x:path[ni][0],y:path[ni][1],dir:"right"};}
+        const [nx,ny]=path[ni];
+        const dx=nx-g.x, dy=ny-g.y;
+        const dir=dx>0?"right":dx<0?"left":dy>0?"down":"up";
+        return {...g,pathIdx:ni,x:nx,y:ny,dir};
+      }));
+    },1800);
+    return ()=>clearInterval(tick);
+  },[screen,venue]);
+
+  // Wook wander
+  useEffect(()=>{
+    if(screen!=="game"||!venue) return;
+    const tick = setInterval(()=>{
+      setWooks(prev=>prev.map(w=>{
+        const dirs=[{dx:0,dy:0},{dx:1,dy:0},{dx:-1,dy:0},{dx:0,dy:1},{dx:0,dy:-1}];
+        const d=dirs[Math.floor(Math.random()*dirs.length)];
+        const nx=w.x+d.dx, ny=w.y+d.dy;
+        if(nx<1||nx>=COLS-1||ny<1||ny>=ROWS-1) return w;
+        if(venue.map[ny][nx]===T.WALL) return w;
+        return {...w,x:nx,y:ny};
+      }));
+    },900);
+    return ()=>clearInterval(tick);
+  },[screen,venue]);
+
+  // Guard cone check
+  useEffect(()=>{
+    if(screen!=="game"||!venue||modal) return;
+    for(const g of guards){
+      const cone=getConePositions(g,venue.map);
+      if(cone.some(c=>c.x===playerPos.x&&c.y===playerPos.y)){
+        handleSecurityCheck();
+        return;
+      }
+    }
+  },[guards,playerPos]);
+
+  // Wook collision
+  useEffect(()=>{
+    if(screen!=="game"||!venue||modal) return;
+    for(const w of wooks){
+      if(w.x===playerPos.x&&w.y===playerPos.y){
+        if(crewShield){
+          setCrewShield(false);
+          addLog("🛡️ Your crew blocked the wook! Shield used up.");
+          setWooks(prev=>prev.map(wk=>wk.id===w.id?{...wk,x:1+Math.floor(Math.random()*(COLS-2)),y:1+Math.floor(Math.random()*(ROWS-2))}:wk));
+          return;
+        }
+        const resist=avatar?.id==="hippie"&&Math.random()<0.2;
+        if(!resist){
+          const enc=WOOK_ENCOUNTERS[Math.floor(Math.random()*WOOK_ENCOUNTERS.length)];
+          setModal({type:"wook",enc});
+        }
+        setWooks(prev=>prev.map(wk=>wk.id===w.id?{...wk,x:1+Math.floor(Math.random()*(COLS-2)),y:1+Math.floor(Math.random()*(ROWS-2))}:wk));
+        return;
+      }
+    }
+  },[wooks,playerPos]);
+
+  const handleSecurityCheck = () => {
+    if(modal) return;
+    const redItems=inventory.filter(i=>i.risk===2);
+    const yellowItems=inventory.filter(i=>i.risk===1);
+    if(redItems.length>0){
+      const newStrikes=strikes+1;
+      setStrikes(newStrikes);
+      setModal({type:"security",severity:"red",item:redItems[0],newStrikes});
+    } else if(yellowItems.length>0){
+      setModal({type:"security",severity:"yellow",item:yellowItems[0]});
+    } else {
+      setModal({type:"security",severity:"green"});
+    }
+  };
+
+  const callHomies = () => {
+    if(homieCooldown>0||stats.vibe<60) return;
+    const names=crew.filter(Boolean);
+    const homie=names.length>0?names[Math.floor(Math.random()*names.length)]:"Your homie";
+    const vibe=stats.vibe;
+    const options = [];
+    options.push(
+      {label:"🌯 Veggie burrito",desc:`${homie} appears with a burrito`,effect:{energy:25},log:`🌯 ${homie} came through with a veggie burrito! +25 energy`},
+      {label:"💧 Waters",desc:`${homie} hands you cold waters`,effect:{hydration:35},log:`💧 ${homie} handed you ice cold waters! +35 hydration`},
+      {label:"🍺 Beer",desc:`${homie} grabs you a cold one`,effect:{vibe:10,hydration:-8},log:`🍺 ${homie} brought beers! +10 vibe`},
+    );
+    if(vibe>=75) options.push(
+      {label:"🥤 Electrolytes",desc:`${homie} drops off the good stuff`,effect:{hydration:40,energy:15},log:`🥤 ${homie} dropped off electrolytes! +40 hydration +15 energy`},
+      {label:"🌿 Herbal boost",desc:`${homie} hooks it up`,effect:{},riskAdd:{id:"herbs",name:"Herbal Supplements",emoji:"🌿",risk:1,riskLabel:"🟡",weight:1,effect:{vibe:25,energy:10},price:20,desc:"All natural"},log:`🌿 ${homie} hooked it up.`},
+      {label:"🛡️ Crew shield",desc:`${homie} has your back`,effect:{},shield:true,log:`🛡️ ${homie} is watching your back! Next wook blocked.`},
+    );
+    if(vibe>=90) options.push(
+      {label:"🍄 The good stuff",desc:`${homie} whispers "trust me"`,effect:{},riskAdd:{id:"shrooms",name:"Magic Mushrooms",emoji:"🍄",risk:2,riskLabel:"🔴",weight:1,effect:{vibe:50,energy:-10},price:40,desc:"For the journey"},log:`🍄 ${homie} came through with the GOOD stuff.`},
+      {label:"✨ Full send",desc:`${homie} + the whole crew show up`,effect:{vibe:25,energy:20,hydration:25},log:`✨ The whole crew rallied! Full stat boost.`},
+    );
+    setModal({type:"homie",homie,options});
+    setHomieCooldown(20);
+  };
+
+  const resolveHomie = (option: HomieOption) => {
+    if(option.effect&&Object.keys(option.effect).length>0){
+      setStats(p=>{
+        const n={...p} as Record<string,number>;
+        (Object.entries(option.effect) as [string,number][]).forEach(([k,v])=>{ n[k]=Math.max(0,Math.min(k==="cash"?9999:100,(n[k]||0)+v)); });
+        return n as unknown as Stats;
+      });
+    }
+    if(option.riskAdd){
+      const riskAdd=option.riskAdd;
+      if(inventory.length<8){
+        setInventory(p=>[...p,{...riskAdd,uid:Date.now()+Math.random()}]);
+      } else {
+        addLog("🎒 Inventory full — couldn't take it!");
+      }
+    }
+    if(option.shield) setCrewShield(true);
+    if(option.log) addLog(option.log);
+    setModal(null);
+  };
+
+  useEffect(()=>{
+    if(homieCooldown>0) setHomieCooldown(p=>Math.max(0,p-1));
+  },[steps]);
+
+  const handleKey = useCallback((e:{key:string;preventDefault:()=>void})=>{
+    if(e.key==="i"||e.key==="I"){ setShowInventory(p=>!p); return; }
+    if(e.key==="Enter"||e.key===" "){
+      e.preventDefault();
+      if(modal){ resolveModal(); return; }
+      if(showInventory){ setShowInventory(false); return; }
+      if(venue){
+        const adj=getAdjacentTile(venue.map,posRef.current.x,posRef.current.y);
+        const adjDealer=isAdjacentToDealer(posRef.current.x,posRef.current.y,dealers);
+        if(adjDealer){ setModal({type:"dealer",dealer:adjDealer}); return; }
+        if(adj){ setModal({type:"tile",tile:adj.tile}); return; }
+      }
+      return;
+    }
+    if(modal||showInventory) return;
+    const dirs={
+      ArrowUp:{dx:0,dy:-1},ArrowDown:{dx:0,dy:1},ArrowLeft:{dx:-1,dy:0},ArrowRight:{dx:1,dy:0},
+      w:{dx:0,dy:-1},s:{dx:0,dy:1},a:{dx:-1,dy:0},d:{dx:1,dy:0},
+    };
+    const dir=dirs[e.key as keyof typeof dirs];
+    if(!dir) return;
+    e.preventDefault();
+    setPlayerPos(prev=>{
+      const newX=prev.x+dir.dx, newY=prev.y+dir.dy;
+      if(newX<0||newX>=COLS||newY<0||newY>=ROWS) return prev;
+      if(!venue||venue.map[newY][newX]===T.WALL) return prev;
+      const ns=stepRef.current+1;
+      stepRef.current=ns;
+      setSteps(ns);
+      const atStage=venue.map[newY][newX]===T.STAGE||venue.map[newY][newX]===T.CROWD;
+      setSetStreak(streak=>{
+        const next=atStage?streak+1:0;
+        const mult=Math.min(5,1+Math.floor(next/4));
+        const baseDrain=venue.heat>85?0.5:0.2;
+        const crowdMult=atStage?1+(next/10):1;
+        const hd=baseDrain*crowdMult;
+        const ed=(avatar?.id==="raver"?0.15:0.2)*(atStage?1+(next/12):1);
+        const vibeGain=atStage?0.1*mult:-0.05;
+        setStats(p=>({
+          ...p,
+          hydration:Math.max(0,p.hydration-hd),
+          energy:Math.max(0,p.energy-ed),
+          vibe:Math.max(0,Math.min(100,p.vibe+vibeGain)),
+        }));
+        return next;
+      });
+      if(venue&&venue.map[newY][newX]===T.STAGE&&ns%25<2){
+        const sm=STAGE_MOMENTS[Math.floor(Math.random()*STAGE_MOMENTS.length)];
+        setModal({type:"stage",text:sm});
+        setStats(p=>({...p,vibe:Math.min(100,p.vibe+15)}));
+      }
+      return {x:newX,y:newY};
+    });
+  },[modal,showInventory,venue,dealers,avatar]);
+
+  const resolveModal = () => {
+    if(!modal) return;
+    if(modal.type==="wook"){
+      const enc=modal.enc;
+      setStats(p=>{
+        const n={...p};
+        if(enc.effect.cash) n.cash=Math.max(0,n.cash+enc.effect.cash);
+        if(enc.effect.vibe) n.vibe=Math.max(0,Math.min(100,n.vibe+enc.effect.vibe));
+        if(enc.effect.hydration) n.hydration=Math.max(0,Math.min(100,n.hydration+enc.effect.hydration));
+        return n;
+      });
+      if(enc.effect.steps) stepRef.current=Math.max(0,stepRef.current+enc.effect.steps);
+      addLog(enc.text);
+    }
+    if(modal.type==="security"){
+      if(modal.severity==="red"){
+        setInventory(p=>p.filter(i=>i.risk<2));
+        addLog(`👮 Strike ${modal.newStrikes}/3. Red items confiscated.`);
+        if((modal.newStrikes??0)>=3){ setModal(null); setScreen("busted"); return; }
+      } else if(modal.severity==="yellow"){
+        setInventory(p=>p.filter(i=>i.id!==modal.item?.id));
+        setStats(p=>({...p,cash:Math.max(0,p.cash-30)}));
+        addLog(`👮 Fined $30. ${modal.item?.name} confiscated.`);
+      } else {
+        addLog("👮 Security let you go. Stay clean.");
+      }
+    }
+    if(modal.type==="stage") addLog(modal.text);
+    setModal(null);
+    setTimeout(()=>{
+      if(statsRef.current.hydration<=0||statsRef.current.energy<=0) setScreen("gameover");
+      if(stepRef.current>=(venue?.stepGoal||150)) setScreen("win");
+    },100);
+  };
+
+  const handleTileInteract = (action: string) => {
+    if(!modal||modal.type!=="tile") return;
+    const tile=modal.tile;
+    if(tile===T.WATER&&action==="drink"){
+      setStats(p=>({...p,hydration:Math.min(100,p.hydration+40)}));
+      addLog("💧 Refilled at the water station! +40 hydration");
+    }
+    if(tile===T.VENDOR&&action==="burrito"){
+      const cost=avatar?.id==="cowboy"?6:8;
+      if(statsRef.current.cash>=cost){ setStats(p=>({...p,energy:Math.min(100,p.energy+20),cash:p.cash-cost})); addLog(`🌮 Burrito! +20 energy, -$${cost}`); }
+      else addLog("😬 Not enough cash.");
+    }
+    if(tile===T.VENDOR&&action==="beer"){
+      if(statsRef.current.cash>=14){ setStats(p=>({...p,vibe:Math.min(100,p.vibe+10),hydration:Math.max(0,p.hydration-10),cash:p.cash-14})); addLog("🍺 Beer! +10 vibe, -$14"); }
+      else addLog("😬 Not enough cash.");
+    }
+    if(tile===T.TENT&&action==="rest"){
+      setStats(p=>({...p,energy:Math.min(100,p.energy+25)}));
+      addLog("⛺ Rested at camp. +25 energy.");
+    }
+    if(tile===T.PORTA&&action==="use"){
+      setStats(p=>({...p,energy:Math.min(100,p.energy+5)}));
+      addLog("🚽 The porta situation was... manageable.");
+    }
+    if(tile===T.CROWD&&action==="push"){
+      setStats(p=>({...p,vibe:Math.min(100,p.vibe+20),energy:Math.max(0,p.energy-10)}));
+      addLog("🤘 Pushed to the rail! +20 vibe, -10 energy.");
+    }
+    if(tile===T.STAGE&&action==="watch"){
+      setStats(p=>({...p,vibe:Math.min(100,p.vibe+10)}));
+      addLog("🎸 Soaked in the set. +10 vibe.");
+    }
+    setModal(null);
+  };
+
+  const handleBuyItem = (itemId: string) => {
+    const item=ITEMS.find(i=>i.id===itemId);
+    if(!item) return;
+    const disc=(avatar?.id==="dreads"&&item.risk>0)||(avatar?.id==="cowboy"&&item.risk===0)?0.9:1;
+    const price=Math.round(item.price*disc);
+    if(statsRef.current.cash<price){ addLog("💸 Not enough cash."); return; }
+    if(inventory.length>=8){ addLog("🎒 Inventory full!"); return; }
+    setInventory(p=>[...p,{...item,uid:Date.now()+Math.random()}]);
+    setStats(p=>{
+      const n={...p,cash:p.cash-price};
+      if(item.effect.hydration) n.hydration=Math.min(100,n.hydration+item.effect.hydration);
+      if(item.effect.energy) n.energy=Math.min(100,n.energy+item.effect.energy);
+      if(item.effect.vibe) n.vibe=Math.min(100,n.vibe+item.effect.vibe);
+      return n;
+    });
+    addLog(`${item.emoji} Bought ${item.name} for $${price}`);
+  };
+
+  const handleWin = () => {
+    const earned=(venue?.repReward??0)+(strikes===0?15:0)+(stats.vibe>70?10:0)+(stats.cash>60?5:0);
+    setRep(p=>p+earned);
+    setScreen("win");
+  };
+
+  useEffect(()=>{
+    if(screen==="game"&&venue){
+      if(stats.hydration<=0||stats.energy<=0) setScreen("gameover");
+      if(steps>=venue.stepGoal) handleWin();
+    }
+  },[stats,steps]);
+
+  useEffect(()=>{ if(screen==="game") gameRef.current?.focus(); },[screen]);
+
+  const StatBar = ({label,value,color,thick}:{label:string;value:number;color:string;thick?:boolean}) => (
+    <div style={{marginBottom:6}}>
+      <div style={{display:"flex",justifyContent:"space-between",fontSize:9,color:"#aaa",fontFamily:"'Press Start 2P',monospace",marginBottom:2}}>
+        <span>{label}</span><span>{Math.round(value)}%</span>
+      </div>
+      <div style={{height:thick?18:8,background:"#111",border:"1px solid #333",borderRadius:2,overflow:"hidden",position:"relative"}}>
+        <div style={{height:"100%",width:`${value}%`,background:color,transition:"width 0.3s",borderRadius:2}}/>
+        {thick&&<div style={{position:"absolute",inset:0,background:"repeating-linear-gradient(90deg,transparent,transparent 8px,rgba(255,255,255,0.05) 8px,rgba(255,255,255,0.05) 9px)",pointerEvents:"none"}}/>}
+      </div>
+    </div>
+  );
+
+  const tierColor: Record<number,string>={1:"#888",2:"#00aaff",3:"#ff6b35",4:"#9933ff"};
+
+  // ---- SCREENS ----
+
+  if(screen==="title") return (
+    <div style={{width:"100%",minHeight:"100vh",background:"#0a0a0a",display:"flex",flexDirection:"column",alignItems:"center",justifyContent:"center",fontFamily:"'Press Start 2P',monospace"}}>
+      <style>{`${pf} @keyframes flicker{0%,100%{opacity:1}92%{opacity:1}93%{opacity:.4}95%{opacity:1}97%{opacity:.7}} @keyframes pulse{0%,100%{transform:scale(1)}50%{transform:scale(1.05)}}`}</style>
+      <div style={{textAlign:"center",padding:40}}>
+        <div style={{fontSize:56,marginBottom:16,animation:"pulse 2s infinite"}}>🎪</div>
+        <h1 style={{color:"#00ff88",fontSize:20,letterSpacing:2,animation:"flicker 4s infinite",marginBottom:8,textShadow:"0 0 20px #00ff88"}}>FESTIVAL</h1>
+        <h1 style={{color:"#ff6b35",fontSize:14,letterSpacing:4,marginBottom:40,textShadow:"0 0 20px #ff6b35"}}>SURVIVOR</h1>
+        <p style={{color:"#666",fontSize:8,marginBottom:40,lineHeight:2}}>NAVIGATE THE GROUNDS<br/>AVOID WOOKS & SECURITY<br/>SURVIVE THE WEEKEND</p>
+        <button onClick={()=>setScreen("avatar")} style={{background:"transparent",border:"2px solid #00ff88",color:"#00ff88",padding:"12px 32px",fontSize:10,fontFamily:"'Press Start 2P',monospace",cursor:"pointer",letterSpacing:2,textShadow:"0 0 10px #00ff88",boxShadow:"0 0 20px #00ff8844"}}>▶ PRESS START</button>
+        <p style={{color:"#333",fontSize:7,marginTop:40}}>WASD/arrows • Space/Enter to interact • I = inventory</p>
+      </div>
+    </div>
+  );
+
+  if(screen==="avatar") return (
+    <div style={{width:"100%",minHeight:"100vh",background:"#0a0a0a",display:"flex",flexDirection:"column",alignItems:"center",justifyContent:"center",fontFamily:"'Press Start 2P',monospace",padding:20}}>
+      <style>{`${pf} .av:hover{border-color:#00ff88!important;transform:scale(1.04);}`}</style>
+      <h2 style={{color:"#00ff88",fontSize:14,marginBottom:8,textShadow:"0 0 10px #00ff88"}}>PICK YOUR CHARACTER</h2>
+      <p style={{color:"#444",fontSize:8,marginBottom:32}}>EACH HAS A UNIQUE PERK</p>
+      <div style={{display:"flex",gap:12,flexWrap:"wrap",justifyContent:"center"}}>
+        {AVATARS.map(av=>(
+          <div key={av.id} className="av" onClick={()=>{setAvatar(av);setScreen("crew");}} style={{background:"#111",border:`2px solid ${avatar?.id===av.id?"#00ff88":"#333"}`,padding:20,width:160,cursor:"pointer",transition:"all 0.2s",textAlign:"center"}}>
+            <div style={{fontSize:40,marginBottom:12}}>{av.emoji}</div>
+            <div style={{color:"#fff",fontSize:9,marginBottom:8}}>{av.name}</div>
+            <div style={{color:"#888",fontSize:7,marginBottom:12,lineHeight:1.8}}>{av.desc}</div>
+            <div style={{color:"#00ff88",fontSize:6,lineHeight:1.8,borderTop:"1px solid #222",paddingTop:8}}>✦ {av.perk}</div>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+
+  if(screen==="crew") return (
+    <div style={{width:"100%",minHeight:"100vh",background:"#0a0a0a",display:"flex",flexDirection:"column",alignItems:"center",justifyContent:"center",fontFamily:"'Press Start 2P',monospace",padding:20}}>
+      <style>{pf}</style>
+      <div style={{fontSize:40,marginBottom:16}}>👥</div>
+      <h2 style={{color:"#00ff88",fontSize:12,marginBottom:8,textShadow:"0 0 10px #00ff88"}}>BUILD YOUR CREW</h2>
+      <p style={{color:"#444",fontSize:7,marginBottom:32,textAlign:"center",lineHeight:2}}>WHO'S ON TOUR WITH YOU?<br/>THEY'LL HAVE YOUR BACK OUT THERE.</p>
+      <div style={{display:"flex",flexDirection:"column",gap:12,width:"100%",maxWidth:320}}>
+        {crewInput.map((name,i)=>(
+          <div key={i} style={{display:"flex",alignItems:"center",gap:10}}>
+            <span style={{color:"#555",fontSize:10}}>#{i+1}</span>
+            <input value={name} onChange={e=>setCrewInput(p=>{const n=[...p];n[i]=e.target.value;return n;})}
+              placeholder={["Zach","Sarah","Dave","Kira"][i]} maxLength={12}
+              style={{flex:1,background:"#111",border:"1px solid #333",color:"#fff",padding:"10px 12px",fontFamily:"'Press Start 2P',monospace",fontSize:8,outline:"none"}}/>
+          </div>
+        ))}
+      </div>
+      <button onClick={()=>{setCrew(crewInput.filter(Boolean));setScreen("select");}}
+        style={{marginTop:32,background:"transparent",border:"2px solid #00ff88",color:"#00ff88",padding:"12px 32px",fontSize:9,fontFamily:"'Press Start 2P',monospace",cursor:"pointer",textShadow:"0 0 10px #00ff88"}}>
+        LET'S GO 🤘
+      </button>
+      <button onClick={()=>{setCrew([]);setScreen("select");}}
+        style={{marginTop:12,background:"transparent",border:"none",color:"#333",padding:"8px",fontSize:7,fontFamily:"'Press Start 2P',monospace",cursor:"pointer"}}>
+        skip (solo run)
+      </button>
+    </div>
+  );
+
+  if(screen==="select") return (
+    <div style={{width:"100%",minHeight:"100vh",background:"#0a0a0a",display:"flex",flexDirection:"column",alignItems:"center",justifyContent:"center",fontFamily:"'Press Start 2P',monospace",padding:20}}>
+      <style>{`${pf} .vc:hover{border-color:#00ff88!important;transform:scale(1.02);} .vc.locked{opacity:0.35;cursor:not-allowed;pointer-events:none;}`}</style>
+      <div style={{display:"flex",alignItems:"center",gap:16,marginBottom:24}}>
+        <div style={{fontSize:28}}>{avatar?.emoji}</div>
+        <div>
+          <h2 style={{color:"#00ff88",fontSize:12,textShadow:"0 0 10px #00ff88",marginBottom:4}}>SELECT VENUE</h2>
+          <div style={{color:"#ff6b35",fontSize:8}}>REP: {rep} pts</div>
+        </div>
+      </div>
+      {[1,2,3,4].map(tier=>{
+        const locked=rep<TIER_REQ[tier];
+        const tierVenues=Object.entries(VENUES).filter(([,v])=>v.tier===tier);
+        return (
+          <div key={tier} style={{width:"100%",maxWidth:800,marginBottom:24}}>
+            <div style={{color:locked?"#333":tierColor[tier],fontSize:9,marginBottom:10,letterSpacing:2}}>{TIER_NAMES[tier]}{locked?` — UNLOCK AT ${TIER_REQ[tier]} REP`:""}</div>
+            <div style={{display:"flex",gap:12,flexWrap:"wrap"}}>
+              {tierVenues.map(([key,v])=>(
+                <div key={key} className={`vc${locked?" locked":""}`} onClick={()=>!locked&&initVenue(key as VenueKey)}
+                  style={{background:"#111",border:"2px solid #333",padding:16,width:175,cursor:"pointer",transition:"all 0.2s"}}>
+                  <div style={{fontSize:28,marginBottom:8}}>{v.emoji}</div>
+                  <div style={{color:"#fff",fontSize:9,marginBottom:4}}>{v.name}</div>
+                  <div style={{color:"#888",fontSize:7,marginBottom:8}}>{v.location}</div>
+                  <div style={{color:"#aaa",fontSize:6,lineHeight:1.8,marginBottom:8}}>{v.desc}</div>
+                  <div style={{display:"flex",gap:2,marginBottom:8}}>
+                    {Array.from({length:4}).map((_,i)=><span key={i} style={{color:i<v.difficulty?"#ff6b35":"#222",fontSize:10}}>⚡</span>)}
+                  </div>
+                  <div style={{color:"#00ff88",fontSize:6}}>+{v.repReward} rep on win</div>
+                </div>
+              ))}
+            </div>
+          </div>
+        );
+      })}
+      <button onClick={()=>setScreen("crew")} style={{marginTop:8,background:"transparent",border:"1px solid #333",color:"#555",padding:"8px 20px",fontSize:8,fontFamily:"'Press Start 2P',monospace",cursor:"pointer"}}>← BACK</button>
+    </div>
+  );
+
+  if(screen==="busted") return (
+    <div style={{width:"100%",minHeight:"100vh",background:"#0a0a0a",display:"flex",flexDirection:"column",alignItems:"center",justifyContent:"center",fontFamily:"'Press Start 2P',monospace"}}>
+      <style>{pf}</style>
+      <div style={{fontSize:64,marginBottom:24}}>🚔</div>
+      <h1 style={{color:"#ff4444",fontSize:16,marginBottom:16,textShadow:"0 0 20px #ff4444"}}>BUSTED</h1>
+      <p style={{color:"#666",fontSize:9,marginBottom:8}}>3 strikes. Security escorted you out.</p>
+      <p style={{color:"#444",fontSize:8,marginBottom:40}}>You lasted {steps} steps.</p>
+      <div style={{display:"flex",gap:16}}>
+        <button onClick={()=>venue&&initVenue(venue.key)} style={{background:"transparent",border:"2px solid #ff4444",color:"#ff4444",padding:"10px 24px",fontSize:9,fontFamily:"'Press Start 2P',monospace",cursor:"pointer"}}>↺ TRY AGAIN</button>
+        <button onClick={()=>setScreen("select")} style={{background:"transparent",border:"2px solid #333",color:"#555",padding:"10px 24px",fontSize:9,fontFamily:"'Press Start 2P',monospace",cursor:"pointer"}}>⇐ SELECT</button>
+      </div>
+    </div>
+  );
+
+  if(screen==="gameover") return (
+    <div style={{width:"100%",minHeight:"100vh",background:"#0a0a0a",display:"flex",flexDirection:"column",alignItems:"center",justifyContent:"center",fontFamily:"'Press Start 2P',monospace"}}>
+      <style>{pf}</style>
+      <div style={{fontSize:64,marginBottom:24}}>💀</div>
+      <h1 style={{color:"#ff4444",fontSize:18,marginBottom:16,textShadow:"0 0 20px #ff4444"}}>YOU DIDN'T SURVIVE</h1>
+      <p style={{color:"#666",fontSize:9,marginBottom:8}}>{stats.hydration<=0?"Dehydration got you.":"Exhaustion took you down."}</p>
+      <p style={{color:"#444",fontSize:8,marginBottom:40}}>Steps: {steps}</p>
+      <div style={{display:"flex",gap:16}}>
+        <button onClick={()=>venue&&initVenue(venue.key)} style={{background:"transparent",border:"2px solid #ff4444",color:"#ff4444",padding:"10px 24px",fontSize:9,fontFamily:"'Press Start 2P',monospace",cursor:"pointer"}}>↺ TRY AGAIN</button>
+        <button onClick={()=>setScreen("select")} style={{background:"transparent",border:"2px solid #333",color:"#555",padding:"10px 24px",fontSize:9,fontFamily:"'Press Start 2P',monospace",cursor:"pointer"}}>⇐ SELECT</button>
+      </div>
+    </div>
+  );
+
+  if(screen==="win") return (
+    <div style={{width:"100%",minHeight:"100vh",background:"#0a0a0a",display:"flex",flexDirection:"column",alignItems:"center",justifyContent:"center",fontFamily:"'Press Start 2P',monospace"}}>
+      <style>{`${pf} @keyframes rainbow{0%{color:#ff6b35}33%{color:#00ff88}66%{color:#00aaff}100%{color:#ff6b35}}`}</style>
+      <div style={{fontSize:64,marginBottom:24}}>🎉</div>
+      <h1 style={{fontSize:16,marginBottom:16,animation:"rainbow 2s infinite"}}>YOU SURVIVED!</h1>
+      <p style={{color:"#00ff88",fontSize:9,marginBottom:8}}>{venue?.name} — COMPLETE</p>
+      <p style={{color:"#666",fontSize:8,marginBottom:4}}>Vibe: {Math.round(stats.vibe)}% | Cash: ${stats.cash} | Strikes: {strikes}</p>
+      <p style={{color:"#ff6b35",fontSize:9,marginBottom:32}}>REP: {rep} pts</p>
+      <button onClick={()=>setScreen("select")} style={{background:"transparent",border:"2px solid #00ff88",color:"#00ff88",padding:"12px 28px",fontSize:9,fontFamily:"'Press Start 2P',monospace",cursor:"pointer",textShadow:"0 0 10px #00ff88"}}>PLAY AGAIN</button>
+    </div>
+  );
+
+  if(screen==="game"&&venue){
+    const coneCells=guards.flatMap(g=>getConePositions(g,venue.map));
+    const coneSet=new Set(coneCells.map(c=>`${c.x},${c.y}`));
+    const streakMult=Math.min(5,1+Math.floor(setStreak/4));
+
+    return (
+      <div style={{width:"100%",minHeight:"100vh",background:"#0a0a0a",display:"flex",flexDirection:"column",alignItems:"center",padding:10,fontFamily:"'Press Start 2P',monospace"}}
+        tabIndex={0} ref={gameRef} onKeyDown={handleKey}>
+        <style>{`${pf} @keyframes blink{0%,100%{opacity:1}50%{opacity:.3}} @keyframes wookbob{0%,100%{transform:translateY(0)}50%{transform:translateY(-3px)}}`}</style>
+
+        {/* Header */}
+        <div style={{width:"100%",maxWidth:900,display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:6}}>
+          <div style={{color:"#00ff88",fontSize:9}}>{venue.emoji} {venue.name}</div>
+          <div style={{display:"flex",gap:12,alignItems:"center"}}>
+            {setStreak>0&&(
+              <div style={{color:setStreak>=12?"#ff4444":setStreak>=8?"#ffaa00":"#00ff88",fontSize:8,
+                textShadow:setStreak>=8?"0 0 8px currentColor":"none",
+                animation:setStreak>=12?"blink 0.8s infinite":"none"}}>
+                🎸 x{streakMult}{setStreak>=12?" ⚠️":setStreak>=8?" 🔥":""}
+              </div>
+            )}
+            {crewShield&&<div style={{color:"#9933ff",fontSize:8}}>🛡️</div>}
+            <div style={{color:"#ff4444",fontSize:9}}>{"⚠️".repeat(strikes)}{"⬜".repeat(Math.max(0,3-strikes))}</div>
+            <div style={{color:"#ff6b35",fontSize:9}}>💰 ${stats.cash}</div>
+            <div style={{color:"#00ff88",fontSize:8}}>REP {rep}</div>
+          </div>
+        </div>
+
+        <div style={{display:"flex",gap:10,width:"100%",maxWidth:900}}>
+          {/* Map */}
+          <div style={{flex:"0 0 auto"}}>
+            <div style={{border:"2px solid #222",background:"#0d0d0d",display:"inline-block"}}>
+              {venue.map.map((row,y)=>(
+                <div key={y} style={{display:"flex"}}>
+                  {row.map((tile,x)=>{
+                    const isPlayer=playerPos.x===x&&playerPos.y===y;
+                    const isGuard=guards.some(g=>g.x===x&&g.y===y);
+                    const isWook=wooks.some(w=>w.x===x&&w.y===y);
+                    const isDealer=dealers.some(d=>d.x===x&&d.y===y);
+                    const inCone=coneSet.has(`${x},${y}`);
+                    const bg=inCone?"rgba(255,50,50,0.18)":TC[tile];
+                    return (
+                      <div key={x} style={{width:TS,height:TS,background:isPlayer?"#0d0d0d":bg,display:"flex",alignItems:"center",justifyContent:"center",fontSize:14,border:tile===T.WALL?"none":"1px solid rgba(255,255,255,0.03)"}}>
+                        {isPlayer&&<span style={{filter:"drop-shadow(0 0 6px #00ff88)",fontSize:20}}>{avatar?.emoji||"🧑‍🎤"}</span>}
+                        {!isPlayer&&isGuard&&<span style={{fontSize:18}}>👮</span>}
+                        {!isPlayer&&!isGuard&&isWook&&<span style={{fontSize:16,animation:"wookbob 1s infinite"}}>🧟</span>}
+                        {!isPlayer&&!isGuard&&!isWook&&isDealer&&<span style={{fontSize:14,opacity:0.7}}>🤫</span>}
+                        {!isPlayer&&!isGuard&&!isWook&&!isDealer&&TE[tile]}
+                      </div>
+                    );
+                  })}
+                </div>
+              ))}
+            </div>
+            {/* Mobile controls */}
+            <div style={{marginTop:6,display:"flex",flexDirection:"column",alignItems:"center",gap:3}}>
+              <button onPointerDown={e=>{e.preventDefault();handleKey({key:"ArrowUp",preventDefault:()=>{}});}} style={{width:40,height:32,background:"#111",border:"1px solid #333",color:"#fff",cursor:"pointer",fontFamily:"'Press Start 2P',monospace",fontSize:11}}>▲</button>
+              <div style={{display:"flex",gap:3}}>
+                <button onPointerDown={e=>{e.preventDefault();handleKey({key:"ArrowLeft",preventDefault:()=>{}});}} style={{width:40,height:32,background:"#111",border:"1px solid #333",color:"#fff",cursor:"pointer",fontFamily:"'Press Start 2P',monospace",fontSize:11}}>◀</button>
+                <button onPointerDown={e=>{e.preventDefault();handleKey({key:"ArrowDown",preventDefault:()=>{}});}} style={{width:40,height:32,background:"#111",border:"1px solid #333",color:"#fff",cursor:"pointer",fontFamily:"'Press Start 2P',monospace",fontSize:11}}>▼</button>
+                <button onPointerDown={e=>{e.preventDefault();handleKey({key:"ArrowRight",preventDefault:()=>{}});}} style={{width:40,height:32,background:"#111",border:"1px solid #333",color:"#fff",cursor:"pointer",fontFamily:"'Press Start 2P',monospace",fontSize:11}}>▶</button>
+              </div>
+              <button onPointerDown={e=>{e.preventDefault();handleKey({key:" ",preventDefault:()=>{}});}} style={{width:128,height:28,background:"#111",border:"1px solid #333",color:"#aaa",cursor:"pointer",fontFamily:"'Press Start 2P',monospace",fontSize:7,marginTop:2}}>SPACE: INTERACT</button>
+              <button onPointerDown={()=>setShowInventory(p=>!p)} style={{width:128,height:28,background:"#111",border:"1px solid #333",color:"#aaa",cursor:"pointer",fontFamily:"'Press Start 2P',monospace",fontSize:7}}>I: INVENTORY</button>
+            </div>
+          </div>
+
+          {/* Sidebar */}
+          <div style={{flex:1,display:"flex",flexDirection:"column",gap:8}}>
+            <div style={{background:"#111",border:"1px solid #222",padding:10}}>
+              <div style={{color:"#666",fontSize:7,marginBottom:8,letterSpacing:2}}>SURVIVAL STATS</div>
+              <StatBar label="💧 HYDRATION" value={stats.hydration} color={stats.hydration<25?"#ff4444":stats.hydration<50?"#ffaa00":"#00aaff"} thick={true}/>
+              <StatBar label="⚡ ENERGY" value={stats.energy} color={stats.energy<25?"#ff4444":"#ffcc00"}/>
+              <StatBar label="🎵 VIBE" value={stats.vibe} color="#00ff88"/>
+              <div style={{marginTop:6,color:"#555",fontSize:7}}>progress: {steps}/{venue.stepGoal}</div>
+            </div>
+            <div style={{background:"#111",border:"1px solid #222",padding:10}}>
+              <div style={{color:"#666",fontSize:7,marginBottom:6,letterSpacing:2}}>MAP KEY</div>
+              {[["🎸","Stage"],["🌮","Vendor"],["⛺","Camp"],["💧","Water"],["🚽","Porta"],["👮","Security"],["🧟","Wook"],["🤫","Dealer"]].map(([e,l])=>(
+                <div key={l} style={{display:"flex",gap:6,marginBottom:3,alignItems:"center"}}>
+                  <span style={{fontSize:11}}>{e}</span><span style={{color:"#555",fontSize:6}}>{l}</span>
+                </div>
+              ))}
+              <div style={{marginTop:6,display:"flex",alignItems:"center",gap:6}}>
+                <div style={{width:12,height:12,background:"rgba(255,50,50,0.4)",border:"1px solid #f44"}}/>
+                <span style={{color:"#f44",fontSize:6}}>Vision cone</span>
+              </div>
+            </div>
+            <div style={{background:"#111",border:"1px solid #222",padding:10,flex:1}}>
+              <div style={{color:"#666",fontSize:7,marginBottom:6,letterSpacing:2}}>EVENT LOG</div>
+              {log.length===0
+                ? <div style={{color:"#333",fontSize:7}}>Move to explore...</div>
+                : log.map((m,i)=><div key={i} style={{color:i===0?"#ccc":"#444",fontSize:7,marginBottom:5,lineHeight:1.8}}>{m}</div>)}
+            </div>
+          </div>
+        </div>
+
+        {/* Homie button */}
+        <div style={{width:"100%",maxWidth:900,marginTop:6}}>
+          {stats.vibe>=60?(
+            <button onClick={callHomies} disabled={homieCooldown>0} style={{
+              width:"100%",background:"transparent",
+              border:`2px solid ${homieCooldown>0?"#333":stats.vibe>=90?"#9933ff":stats.vibe>=75?"#ff6b35":"#00ff88"}`,
+              color:homieCooldown>0?"#333":stats.vibe>=90?"#9933ff":stats.vibe>=75?"#ff6b35":"#00ff88",
+              padding:"8px",fontSize:8,fontFamily:"'Press Start 2P',monospace",cursor:homieCooldown>0?"not-allowed":"pointer",
+              textShadow:homieCooldown>0?"none":"0 0 8px currentColor",letterSpacing:1,
+            }}>
+              {homieCooldown>0?`📵 HOMIES ON COOLDOWN (${homieCooldown} steps)`:stats.vibe>=90?"✨ CALL THE CREW — FULL SEND UNLOCKED":stats.vibe>=75?"🔥 CALL THE CREW — GOOD STUFF AVAILABLE":"📱 CALL THE CREW"}
+            </button>
+          ):(
+            <div style={{textAlign:"center",color:"#333",fontSize:7,padding:6}}>📵 GET YOUR VIBE UP TO CALL THE CREW ({Math.round(stats.vibe)}/60)</div>
+          )}
+        </div>
+
+        {/* INVENTORY OVERLAY */}
+        {showInventory&&(
+          <div style={{position:"fixed",inset:0,background:"rgba(0,0,0,0.9)",display:"flex",alignItems:"center",justifyContent:"center",zIndex:200}} onClick={()=>setShowInventory(false)}>
+            <div style={{background:"#111",border:"2px solid #ff6b35",padding:28,maxWidth:400,width:"90%"}} onClick={e=>e.stopPropagation()}>
+              <div style={{color:"#ff6b35",fontSize:10,marginBottom:16,letterSpacing:2}}>🎒 INVENTORY ({inventory.length}/8)</div>
+              {inventory.length===0&&<div style={{color:"#444",fontSize:8,marginBottom:16}}>Empty. Go find some stuff.</div>}
+              {inventory.map((item,i)=>(
+                <div key={item.uid||i} style={{display:"flex",alignItems:"center",gap:10,marginBottom:8,padding:8,background:"#0a0a0a",border:"1px solid #222"}}>
+                  <span style={{fontSize:18}}>{item.emoji}</span>
+                  <div style={{flex:1}}>
+                    <div style={{color:"#ccc",fontSize:8}}>{item.name}</div>
+                    <div style={{color:"#666",fontSize:7,marginTop:2}}>{item.desc}</div>
+                  </div>
+                  <span style={{fontSize:12}}>{item.riskLabel}</span>
+                  <button onClick={()=>{
+                    setStats(p=>{
+                      const n={...p};
+                      if(item.effect.hydration) n.hydration=Math.min(100,n.hydration+item.effect.hydration);
+                      if(item.effect.energy) n.energy=Math.min(100,n.energy+item.effect.energy);
+                      if(item.effect.vibe) n.vibe=Math.min(100,n.vibe+item.effect.vibe);
+                      return n;
+                    });
+                    setInventory(p=>p.filter((_,j)=>j!==i));
+                    addLog(`${item.emoji} Used ${item.name}`);
+                  }} style={{background:"transparent",border:"1px solid #444",color:"#aaa",padding:"4px 8px",fontSize:7,fontFamily:"'Press Start 2P',monospace",cursor:"pointer"}}>USE</button>
+                </div>
+              ))}
+              <button onClick={()=>setShowInventory(false)} style={{marginTop:8,background:"transparent",border:"1px solid #333",color:"#555",padding:"8px 20px",fontSize:8,fontFamily:"'Press Start 2P',monospace",cursor:"pointer",width:"100%"}}>CLOSE [I]</button>
+            </div>
+          </div>
+        )}
+
+        {/* TILE MODAL */}
+        {modal?.type==="tile"&&(
+          <div style={{position:"fixed",inset:0,background:"rgba(0,0,0,0.85)",display:"flex",alignItems:"center",justifyContent:"center",zIndex:100}}>
+            <div style={{background:"#111",border:"2px solid #00ff88",padding:28,maxWidth:340,textAlign:"center",boxShadow:"0 0 40px #00ff8833"}}>
+              <div style={{fontSize:32,marginBottom:12}}>
+                {modal.tile===T.STAGE?"🎸":modal.tile===T.VENDOR?"🌮":modal.tile===T.WATER?"💧":modal.tile===T.TENT?"⛺":modal.tile===T.PORTA?"🚽":"🤘"}
+              </div>
+              <div style={{color:"#00ff88",fontSize:9,marginBottom:20}}>
+                {modal.tile===T.STAGE?"MAIN STAGE":modal.tile===T.VENDOR?"VENDOR":modal.tile===T.WATER?"WATER STATION":modal.tile===T.TENT?"YOUR TENT":modal.tile===T.PORTA?"PORTA-POTTIES":"CROWD ZONE"}
+              </div>
+              <div style={{display:"flex",flexDirection:"column",gap:8}}>
+                {modal.tile===T.STAGE&&<button onClick={()=>handleTileInteract("watch")} style={btnStyle("#00ff88")}>🎸 WATCH THE SET (+10 vibe)</button>}
+                {modal.tile===T.VENDOR&&<><button onClick={()=>handleTileInteract("burrito")} style={btnStyle("#ff6b35")}>🌮 BURRITO ($8, +20 energy)</button><button onClick={()=>handleTileInteract("beer")} style={btnStyle("#ffcc00")}>🍺 BEER ($14, +10 vibe)</button></>}
+                {modal.tile===T.WATER&&<button onClick={()=>handleTileInteract("drink")} style={btnStyle("#00aaff")}>💧 DRINK UP (+40 hydration)</button>}
+                {modal.tile===T.TENT&&<button onClick={()=>handleTileInteract("rest")} style={btnStyle("#9933ff")}>⛺ REST (+25 energy)</button>}
+                {modal.tile===T.PORTA&&<button onClick={()=>handleTileInteract("use")} style={btnStyle("#888")}>🚽 USE IT (+5 energy)</button>}
+                {modal.tile===T.CROWD&&<button onClick={()=>handleTileInteract("push")} style={btnStyle("#00ff88")}>🤘 PUSH TO RAIL (+20 vibe, -10 energy)</button>}
+                <button onClick={()=>setModal(null)} style={btnStyle("#333","#555")}>NEVER MIND [ESC]</button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* DEALER MODAL */}
+        {modal?.type==="dealer"&&(
+          <div style={{position:"fixed",inset:0,background:"rgba(0,0,0,0.88)",display:"flex",alignItems:"center",justifyContent:"center",zIndex:100}}>
+            <div style={{background:"#0a0a1a",border:"2px solid #9933ff",padding:28,maxWidth:360,boxShadow:"0 0 40px #9933ff33"}}>
+              <div style={{fontSize:32,marginBottom:8,textAlign:"center"}}>🤫</div>
+              <div style={{color:"#9933ff",fontSize:9,marginBottom:4,textAlign:"center",letterSpacing:2}}>DEALER</div>
+              <div style={{color:"#555",fontSize:7,marginBottom:16,textAlign:"center"}}>"I got what you need..."</div>
+              {VENUE_ITEMS[venue.key]?.map(id=>{
+                const item=ITEMS.find(i=>i.id===id);
+                if(!item) return null;
+                const disc=(avatar?.id==="dreads"&&item.risk>0)||(avatar?.id==="cowboy"&&item.risk===0)?0.9:1;
+                const price=Math.round(item.price*disc);
+                return (
+                  <div key={id} style={{display:"flex",alignItems:"center",gap:10,marginBottom:8,padding:8,background:"#111",border:"1px solid #222",cursor:"pointer"}} onClick={()=>handleBuyItem(id)}>
+                    <span style={{fontSize:18}}>{item.emoji}</span>
+                    <div style={{flex:1}}>
+                      <div style={{color:"#ccc",fontSize:7}}>{item.name}</div>
+                      <div style={{color:"#666",fontSize:6,marginTop:2}}>{item.desc}</div>
+                    </div>
+                    <div style={{textAlign:"right"}}>
+                      <div style={{color:"#ff6b35",fontSize:8}}>${price}</div>
+                      <div style={{fontSize:10}}>{item.riskLabel}</div>
+                    </div>
+                  </div>
+                );
+              })}
+              <button onClick={()=>setModal(null)} style={{...btnStyle("#333","#555"),marginTop:8}}>WALK AWAY [ESC]</button>
+            </div>
+          </div>
+        )}
+
+        {/* WOOK MODAL */}
+        {modal?.type==="wook"&&(
+          <div style={{position:"fixed",inset:0,background:"rgba(0,0,0,0.85)",display:"flex",alignItems:"center",justifyContent:"center",zIndex:100}}>
+            <div style={{background:"#111",border:"2px solid #888",padding:28,maxWidth:340,textAlign:"center"}}>
+              <div style={{fontSize:36,marginBottom:12}}>🧟</div>
+              <div style={{color:"#aaa",fontSize:8,lineHeight:2,marginBottom:20}}>{modal.enc.text}</div>
+              <button onClick={resolveModal} style={{...btnStyle("#888"),animation:"blink 1.5s infinite"}}>OK [ENTER]</button>
+            </div>
+          </div>
+        )}
+
+        {/* SECURITY MODAL */}
+        {modal?.type==="security"&&(
+          <div style={{position:"fixed",inset:0,background:"rgba(0,0,0,0.88)",display:"flex",alignItems:"center",justifyContent:"center",zIndex:100}}>
+            <div style={{background:"#0a0000",border:`2px solid ${modal.severity==="red"?"#ff4444":modal.severity==="yellow"?"#ffaa00":"#888"}`,padding:28,maxWidth:360,textAlign:"center"}}>
+              <div style={{fontSize:36,marginBottom:12}}>👮</div>
+              <div style={{color:modal.severity==="red"?"#ff4444":modal.severity==="yellow"?"#ffaa00":"#888",fontSize:9,marginBottom:12,letterSpacing:2}}>
+                {modal.severity==="red"?"BUSTED — STRIKE "+(modal.newStrikes??"")+"/3":modal.severity==="yellow"?"FINED":"LET GO"}
+              </div>
+              <div style={{color:"#aaa",fontSize:8,lineHeight:2,marginBottom:20}}>
+                {modal.severity==="red"?`Found your ${modal.item?.name}. Confiscated. ${(modal.newStrikes??0)>=3?"You're out.":"One more strike and you're out."}`:modal.severity==="yellow"?`Your ${modal.item?.name} is confiscated. $30 fine.`:"You're clean. Move along."}
+              </div>
+              <button onClick={resolveModal} style={btnStyle(modal.severity==="red"?"#ff4444":modal.severity==="yellow"?"#ffaa00":"#888")}>OK [ENTER]</button>
+            </div>
+          </div>
+        )}
+
+        {/* STAGE MOMENT MODAL */}
+        {modal?.type==="stage"&&(
+          <div style={{position:"fixed",inset:0,background:"rgba(0,0,0,0.85)",display:"flex",alignItems:"center",justifyContent:"center",zIndex:100}}>
+            <div style={{background:"#0d0020",border:"2px solid #9933ff",padding:28,maxWidth:360,textAlign:"center",boxShadow:"0 0 40px #9933ff44"}}>
+              <div style={{fontSize:32,marginBottom:12}}>🎸</div>
+              <div style={{color:"#9933ff",fontSize:8,marginBottom:12,letterSpacing:2}}>STAGE MOMENT</div>
+              <div style={{color:"#fff",fontSize:8,lineHeight:2,marginBottom:16}}>{modal.text}</div>
+              <div style={{color:"#00ff88",fontSize:8,marginBottom:16}}>+15 VIBE</div>
+              <button onClick={resolveModal} style={btnStyle("#9933ff")}>🤘 HELL YEAH [ENTER]</button>
+            </div>
+          </div>
+        )}
+
+        {/* HOMIE MODAL */}
+        {modal?.type==="homie"&&(
+          <div style={{position:"fixed",inset:0,background:"rgba(0,0,0,0.88)",display:"flex",alignItems:"center",justifyContent:"center",zIndex:100}}>
+            <div style={{background:"#0a1a0a",border:"2px solid #00ff88",padding:28,maxWidth:380,width:"90%",boxShadow:"0 0 40px #00ff8833"}}>
+              <div style={{fontSize:32,marginBottom:8,textAlign:"center"}}>📱</div>
+              <div style={{color:"#00ff88",fontSize:9,marginBottom:4,textAlign:"center",letterSpacing:2}}>{modal.homie?.toUpperCase()} PICKED UP</div>
+              <div style={{color:"#555",fontSize:7,marginBottom:20,textAlign:"center"}}>"Say less, I'm already moving."</div>
+              <div style={{display:"flex",flexDirection:"column",gap:8}}>
+                {modal.options.map((opt,i)=>(
+                  <button key={i} onClick={()=>resolveHomie(opt)} style={{background:"#111",border:"1px solid #333",color:"#ccc",padding:"10px 12px",fontSize:7,fontFamily:"'Press Start 2P',monospace",cursor:"pointer",textAlign:"left",lineHeight:2}}>
+                    <div>{opt.label}</div>
+                    <div style={{color:"#555",fontSize:6}}>{opt.desc}</div>
+                  </button>
+                ))}
+                <button onClick={()=>setModal(null)} style={{...btnStyle("#333","#555"),marginTop:4}}>NEVER MIND</button>
+              </div>
+            </div>
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  return null;
+}
