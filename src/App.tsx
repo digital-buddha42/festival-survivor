@@ -23,6 +23,10 @@ const ITEMS = [
   {id:"molly",name:"Mysterious Powder",emoji:"✨",risk:2,riskLabel:"🔴",weight:1,effect:{vibe:60,energy:20,hydration:-20},price:50,desc:"Pure vibes"},
 ];
 
+const ITEM_BLADDER: Record<string,number> = {
+  water:22, granola:5, earplugs:0, flask:28, herbs:8, shrooms:12, molly:-5,
+};
+
 const VENUE_ITEMS = {
   diveBar:["water","granola","earplugs","flask","herbs"],
   theater:["water","granola","earplugs","flask","herbs"],
@@ -258,7 +262,8 @@ type Modal =
   | { type: "tile"; tile: number }
   | { type: "dealer"; dealer: Dealer }
   | { type: "stage"; text: string }
-  | { type: "homie"; homie: string; options: HomieOption[] };
+  | { type: "homie"; homie: string; options: HomieOption[] }
+  | { type: "accident" };
 type VenueKey = keyof typeof VENUES;
 type VenueData = typeof VENUES[VenueKey] & { key: VenueKey };
 type AvatarData = typeof AVATARS[number];
@@ -347,6 +352,7 @@ export default function FestivalSurvivor() {
   const [log, setLog] = useState<string[]>([]);
   const [cursor, setCursor] = useState(0);
   const [modalCursor, setModalCursor] = useState(0);
+  const [bladder, setBladder] = useState(0);
   const gameRef = useRef<HTMLDivElement>(null);
   const stepRef = useRef(0);
   const posRef = useRef({x:10,y:8});
@@ -408,6 +414,7 @@ export default function FestivalSurvivor() {
     setSetStreak(0);
     setHomieCooldown(0);
     setCrewShield(false);
+    setBladder(0);
     setModal(null);
     setShowInventory(false);
     setLog([`🎪 Welcome to ${v.name}!`,`Space/Enter near tiles to interact. I = inventory.`]);
@@ -689,6 +696,7 @@ export default function FestivalSurvivor() {
     const tile=modal.tile;
     if(tile===T.WATER&&action==="drink"){
       setStats(p=>({...p,hydration:Math.min(100,p.hydration+40)}));
+      setBladder(b=>Math.min(100,b+20));
       addLog("💧 Refilled at the water station! +40 hydration");
     }
     if(tile===T.VENDOR&&action==="burrito"){
@@ -697,16 +705,19 @@ export default function FestivalSurvivor() {
       else addLog("😬 Not enough cash.");
     }
     if(tile===T.VENDOR&&action==="beer"){
-      if(statsRef.current.cash>=14){ setStats(p=>({...p,vibe:Math.min(100,p.vibe+10),hydration:Math.max(0,p.hydration-10),cash:p.cash-14})); addLog("🍺 Beer! +10 vibe, -$14"); }
+      if(statsRef.current.cash>=14){ setStats(p=>({...p,vibe:Math.min(100,p.vibe+10),hydration:Math.max(0,p.hydration-10),cash:p.cash-14})); setBladder(b=>Math.min(100,b+25)); addLog("🍺 Beer! +10 vibe, -$14 🚽↑"); }
       else addLog("😬 Not enough cash.");
     }
     if(tile===T.TENT&&action==="rest"){
       setStats(p=>({...p,energy:Math.min(100,p.energy+25)}));
+      setBladder(b=>Math.max(0,b-30));
       addLog("⛺ Rested at camp. +25 energy.");
     }
     if(tile===T.PORTA&&action==="use"){
+      const msg=bladder>70?"🚽 Made it just in time. Full relief!":"🚽 Precautionary trip. Smart thinking.";
+      setBladder(0);
       setStats(p=>({...p,energy:Math.min(100,p.energy+5)}));
-      addLog("🚽 The porta situation was... manageable.");
+      addLog(msg);
     }
     if(tile===T.CROWD&&action==="push"){
       setStats(p=>({...p,vibe:Math.min(100,p.vibe+20),energy:Math.max(0,p.energy-10)}));
@@ -734,6 +745,8 @@ export default function FestivalSurvivor() {
       if(item.effect.vibe) n.vibe=Math.min(100,n.vibe+item.effect.vibe);
       return n;
     });
+    const bd=ITEM_BLADDER[item.id]??0;
+    if(bd) setBladder(b=>Math.max(0,Math.min(100,b+bd)));
     addLog(`${item.emoji} Bought ${item.name} for $${price}`);
   };
 
@@ -744,11 +757,24 @@ export default function FestivalSurvivor() {
   };
 
   useEffect(()=>{
+    if(screen!=="game"||!venue) return;
+    const hasShrooms=inventory.some(i=>i.id==="shrooms");
+    const shroomSpike=hasShrooms&&Math.random()<0.08?8:0;
+    const heatBonus=venue.heat>85?0.12:0;
+    setBladder(b=>Math.min(100,b+0.35+heatBonus+shroomSpike));
+  },[steps]);
+
+  useEffect(()=>{
     if(screen==="game"&&venue){
       if(stats.hydration<=0||stats.energy<=0) setScreen("gameover");
       if(steps>=venue.stepGoal) handleWin();
+      if(bladder>=100&&!modal){
+        setBladder(0);
+        setStats(p=>({...p,vibe:Math.max(0,p.vibe-40),cash:Math.max(0,p.cash-15)}));
+        setModal({type:"accident"});
+      }
     }
-  },[stats,steps]);
+  },[stats,steps,bladder]);
 
   useEffect(()=>{ if(screen==="game") gameRef.current?.focus(); },[screen]);
 
@@ -930,6 +956,7 @@ export default function FestivalSurvivor() {
                 🎸 x{streakMult}{setStreak>=12?" ⚠️":setStreak>=8?" 🔥":""}
               </div>
             )}
+            {bladder>=75&&<div style={{color:bladder>=90?"#ff4444":"#ffaa00",fontSize:8,animation:bladder>=90?"blink 0.6s infinite":"none"}}>🚽{bladder>=90?"!!":"!"}</div>}
             {crewShield&&<div style={{color:"#9933ff",fontSize:8}}>🛡️</div>}
             <div style={{color:"#ff4444",fontSize:9}}>{"⚠️".repeat(strikes)}{"⬜".repeat(Math.max(0,3-strikes))}</div>
             <div style={{color:"#ff6b35",fontSize:9}}>💰 ${stats.cash}</div>
@@ -983,6 +1010,7 @@ export default function FestivalSurvivor() {
               <StatBar label="💧 HYDRATION" value={stats.hydration} color={stats.hydration<25?"#ff4444":stats.hydration<50?"#ffaa00":"#00aaff"} thick={true}/>
               <StatBar label="⚡ ENERGY" value={stats.energy} color={stats.energy<25?"#ff4444":"#ffcc00"}/>
               <StatBar label="🎵 VIBE" value={stats.vibe} color="#00ff88"/>
+              <StatBar label="🚽 BLADDER" value={bladder} color={bladder>=90?"#ff4444":bladder>=70?"#ffaa00":"#4499ff"}/>
               <div style={{marginTop:6,color:"#555",fontSize:7}}>progress: {steps}/{venue.stepGoal}</div>
             </div>
             <div style={{background:"#111",border:"1px solid #222",padding:10}}>
@@ -1045,6 +1073,8 @@ export default function FestivalSurvivor() {
                       if(item.effect.vibe) n.vibe=Math.min(100,n.vibe+item.effect.vibe);
                       return n;
                     });
+                    const bd=ITEM_BLADDER[item.id]??0;
+                    if(bd) setBladder(b=>Math.max(0,Math.min(100,b+bd)));
                     setInventory(p=>p.filter((_,j)=>j!==i));
                     addLog(`${item.emoji} Used ${item.name}`);
                   }} style={{background:"transparent",border:"1px solid #444",color:"#aaa",padding:"4px 8px",fontSize:7,fontFamily:"'Press Start 2P',monospace",cursor:"pointer"}}>USE</button>
@@ -1180,8 +1210,23 @@ export default function FestivalSurvivor() {
                     </button>
                   );
                 })}
-                {(()=>{const active=modalCursor===modal.options.length; return <button onClick={()=>setModal(null)} style={{...btnStyle("#333","#555"),marginTop:4,outline:active?"2px solid #555":"none",outlineOffset:3}}>{active?"▶ ":""}NEVER MIND</button>;})()}
+                        {(()=>{const active=modalCursor===modal.options.length; return <button onClick={()=>setModal(null)} style={{...btnStyle("#333","#555"),marginTop:4,outline:active?"2px solid #555":"none",outlineOffset:3}}>{active?"▶ ":""}NEVER MIND</button>;})()}
               </div>
+            </div>
+          </div>
+        )}
+
+        {/* ACCIDENT MODAL */}
+        {modal?.type==="accident"&&(
+          <div style={{position:"fixed",inset:0,background:"rgba(0,0,0,0.92)",display:"flex",alignItems:"center",justifyContent:"center",zIndex:100}}>
+            <div style={{background:"#0a001a",border:"2px solid #00aaff",padding:28,maxWidth:380,textAlign:"center",boxShadow:"0 0 40px #00aaff22"}}>
+              <div style={{fontSize:36,marginBottom:12}}>💦</div>
+              <div style={{color:"#00aaff",fontSize:9,marginBottom:12,letterSpacing:2}}>NATURE CALLED.</div>
+              <div style={{color:"#aaa",fontSize:8,lineHeight:2,marginBottom:16}}>
+                Couldn't make it to a porta-john in time.<br/>The crowd noticed.
+              </div>
+              <div style={{color:"#ff4444",fontSize:8,marginBottom:20}}>-40 VIBE  -$15 (emergency shorts)</div>
+              <button onClick={resolveModal} style={btnStyle("#00aaff")}>WALK OF SHAME [ENTER]</button>
             </div>
           </div>
         )}
