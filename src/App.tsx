@@ -484,6 +484,7 @@ export default function FestivalSurvivor() {
   const [log, setLog] = useState<string[]>([]);
   const [cursor, setCursor] = useState(0);
   const [modalCursor, setModalCursor] = useState(0);
+  const [inventoryCursor, setInventoryCursor] = useState(0);
   const [bladder, setBladder] = useState(0);
   const gameRef = useRef<HTMLDivElement>(null);
   const vibeMilestonesRef = useRef<Set<number>>(new Set());
@@ -499,6 +500,7 @@ export default function FestivalSurvivor() {
   useEffect(()=>{ posRef.current=playerPos; },[playerPos]);
   useEffect(()=>{ setCursor(0); },[screen]);
   useEffect(()=>{ setModalCursor(0); },[modal]);
+  useEffect(()=>{ setInventoryCursor(0); },[showInventory]);
 
   useEffect(()=>{
     const cs=venue?new Set(guards.flatMap(g=>getConePositions(g,venue.map)).map(c=>`${c.x},${c.y}`)):new Set<string>();
@@ -544,6 +546,7 @@ export default function FestivalSurvivor() {
         else if(e.key==="Escape"){ setScreen("title"); }
       } else if(screen==="crew"){
         if(e.key==="Escape") setScreen("avatar");
+        else if(e.key==="Enter"){ e.preventDefault(); setCrew(crewInput.filter(Boolean)); setScreen("select"); }
       } else if(screen==="select"){
         const n=allVenues.length;
         if(e.key==="ArrowDown"||e.key==="s"){ e.preventDefault(); setCursor(c=>Math.min(n-1,c+1)); }
@@ -785,7 +788,24 @@ export default function FestivalSurvivor() {
       }
       return;
     }
-    if(showInventory) return;
+    if(showInventory){
+      if(e.key==="ArrowUp"||e.key==="w"){ e.preventDefault(); setInventoryCursor(c=>Math.max(0,c-1)); return; }
+      if(e.key==="ArrowDown"||e.key==="s"){ e.preventDefault(); setInventoryCursor(c=>Math.min(Math.max(0,inventory.length-1),c+1)); return; }
+      if((e.key==="Enter"||e.key===" ")&&inventory.length>0){
+        e.preventDefault();
+        const item=inventory[inventoryCursor];
+        if(item){
+          setStats(p=>{const n={...p};if(item.effect.hydration)n.hydration=Math.min(100,n.hydration+item.effect.hydration);if(item.effect.energy)n.energy=Math.min(100,n.energy+item.effect.energy);if(item.effect.vibe)n.vibe=Math.min(100,n.vibe+item.effect.vibe);return n;});
+          const bd=ITEM_BLADDER[item.id]??0;
+          if(bd) setBladder(b=>Math.max(0,Math.min(100,b+bd)));
+          setInventory(p=>p.filter((_,j)=>j!==inventoryCursor));
+          addLog(`${item.emoji} Used ${item.name}`);
+          setInventoryCursor(c=>Math.max(0,c-1));
+        }
+        return;
+      }
+      return;
+    }
     const dirs={
       ArrowUp:{dx:0,dy:-1},ArrowDown:{dx:0,dy:1},ArrowLeft:{dx:-1,dy:0},ArrowRight:{dx:1,dy:0},
       w:{dx:0,dy:-1},s:{dx:0,dy:1},a:{dx:-1,dy:0},d:{dx:1,dy:0},
@@ -832,7 +852,7 @@ export default function FestivalSurvivor() {
       }
       return {x:newX,y:newY};
     });
-  },[modal,showInventory,venue,dealers,avatar,modalCursor,inventory]);
+  },[modal,showInventory,venue,dealers,avatar,modalCursor,inventory,inventoryCursor]);
 
   const resolveModal = () => {
     if(!modal) return;
@@ -1240,7 +1260,8 @@ export default function FestivalSurvivor() {
               <div style={{color:"#ff6b35",fontSize:10,marginBottom:16,letterSpacing:2}}>🎒 INVENTORY ({inventory.length}/8)</div>
               {inventory.length===0&&<div style={{color:"#444",fontSize:8,marginBottom:16}}>Empty. Go find some stuff.</div>}
               {inventory.map((item,i)=>(
-                <div key={item.uid||i} style={{display:"flex",alignItems:"center",gap:10,marginBottom:8,padding:8,background:"#0a0a0a",border:"1px solid #222"}}>
+                <div key={item.uid||i} style={{display:"flex",alignItems:"center",gap:10,marginBottom:8,padding:8,background:inventoryCursor===i?"#191919":"#0a0a0a",border:`1px solid ${inventoryCursor===i?"#ff6b35":"#222"}`}}>
+                  {inventoryCursor===i&&<span style={{color:"#ff6b35",fontSize:12,minWidth:12}}>▶</span>}
                   <span style={{fontSize:18}}>{item.emoji}</span>
                   <div style={{flex:1}}>
                     <div style={{color:"#ccc",fontSize:8}}>{item.name}</div>
@@ -1262,7 +1283,8 @@ export default function FestivalSurvivor() {
                   }} style={{background:"transparent",border:"1px solid #444",color:"#aaa",padding:"4px 8px",fontSize:7,fontFamily:"'Press Start 2P',monospace",cursor:"pointer"}}>USE</button>
                 </div>
               ))}
-              <button onClick={()=>setShowInventory(false)} style={{marginTop:8,background:"transparent",border:"1px solid #333",color:"#555",padding:"8px 20px",fontSize:8,fontFamily:"'Press Start 2P',monospace",cursor:"pointer",width:"100%"}}>CLOSE [I]</button>
+              <div style={{color:"#333",fontSize:6,fontFamily:"'Press Start 2P',monospace",textAlign:"center",marginTop:8,marginBottom:4}}>↑↓ SELECT · ENTER USE</div>
+              <button onClick={()=>setShowInventory(false)} style={{marginTop:4,background:"transparent",border:"1px solid #333",color:"#555",padding:"8px 20px",fontSize:8,fontFamily:"'Press Start 2P',monospace",cursor:"pointer",width:"100%"}}>CLOSE [I/ESC]</button>
             </div>
           </div>
         )}
