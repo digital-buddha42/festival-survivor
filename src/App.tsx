@@ -536,31 +536,33 @@ export default function FestivalSurvivor() {
     if(screen==="game") return;
     const allVenues=(Object.entries(VENUES) as [VenueKey,typeof VENUES[VenueKey]][]);
     const handleMenuKey=(e:KeyboardEvent)=>{
+      const go=(s:string)=>{document.body.style.transition="opacity 0.2s linear";document.body.style.opacity="0";setTimeout(()=>{setScreen(s);document.body.style.opacity="1";},200);};
+      const goVenue=(key:VenueKey)=>{document.body.style.transition="opacity 0.2s linear";document.body.style.opacity="0";setTimeout(()=>{initVenue(key);document.body.style.opacity="1";},200);};
       if(e.target instanceof HTMLInputElement) return;
       if(screen==="title"){
-        if(e.key==="Enter"||e.key===" "){ e.preventDefault(); setScreen("avatar"); }
+        if(e.key==="Enter"||e.key===" "){ e.preventDefault(); go("avatar"); }
       } else if(screen==="avatar"){
         if(e.key==="ArrowRight"||e.key==="d"){ e.preventDefault(); setCursor(c=>Math.min(AVATARS.length-1,c+1)); }
         else if(e.key==="ArrowLeft"||e.key==="a"){ e.preventDefault(); setCursor(c=>Math.max(0,c-1)); }
-        else if(e.key==="Enter"||e.key===" "){ e.preventDefault(); setAvatar(AVATARS[cursor]); setScreen("crew"); }
-        else if(e.key==="Escape"){ setScreen("title"); }
+        else if(e.key==="Enter"||e.key===" "){ e.preventDefault(); setAvatar(AVATARS[cursor]); go("crew"); }
+        else if(e.key==="Escape"){ go("title"); }
       } else if(screen==="crew"){
-        if(e.key==="Escape") setScreen("avatar");
-        else if(e.key==="Enter"){ e.preventDefault(); setCrew(crewInput.filter(Boolean)); setScreen("select"); }
+        if(e.key==="Escape") go("avatar");
+        else if(e.key==="Enter"){ e.preventDefault(); setCrew(crewInput.filter(Boolean)); go("select"); }
       } else if(screen==="select"){
         const n=allVenues.length;
         if(e.key==="ArrowDown"||e.key==="s"){ e.preventDefault(); setCursor(c=>Math.min(n-1,c+1)); }
         else if(e.key==="ArrowUp"||e.key==="w"){ e.preventDefault(); setCursor(c=>Math.max(0,c-1)); }
         else if(e.key==="ArrowRight"||e.key==="d"){ e.preventDefault(); setCursor(c=>{ const t=allVenues[c][1].tier; const nx=allVenues.findIndex((v,i)=>i>c&&v[1].tier===t); return nx>=0?nx:Math.min(n-1,c+1); }); }
         else if(e.key==="ArrowLeft"||e.key==="a"){ e.preventDefault(); setCursor(c=>{ const t=allVenues[c][1].tier; for(let i=c-1;i>=0;i--){ if(allVenues[i][1].tier===t) return i; } return Math.max(0,c-1); }); }
-        else if(e.key==="Enter"||e.key===" "){ e.preventDefault(); const[key,v]=allVenues[cursor]; if(rep>=TIER_REQ[v.tier]) initVenue(key); }
-        else if(e.key==="Escape") setScreen("crew");
+        else if(e.key==="Enter"||e.key===" "){ e.preventDefault(); const[key,v]=allVenues[cursor]; if(rep>=TIER_REQ[v.tier]) goVenue(key); }
+        else if(e.key==="Escape") go("crew");
       } else if(screen==="busted"||screen==="gameover"){
         if(e.key==="ArrowLeft"||e.key==="ArrowRight"){ e.preventDefault(); setCursor(c=>c===0?1:0); }
-        else if(e.key==="Enter"||e.key===" "){ e.preventDefault(); if(cursor===0){ if(venue) initVenue(venue.key); } else setScreen("select"); }
-        else if(e.key==="Escape") setScreen("select");
+        else if(e.key==="Enter"||e.key===" "){ e.preventDefault(); if(cursor===0){ if(venue) goVenue(venue.key); } else go("select"); }
+        else if(e.key==="Escape") go("select");
       } else if(screen==="win"){
-        if(e.key==="Enter"||e.key===" "||e.key==="Escape"){ e.preventDefault(); setScreen("select"); }
+        if(e.key==="Enter"||e.key===" "||e.key==="Escape"){ e.preventDefault(); go("select"); }
       }
     };
     window.addEventListener("keydown",handleMenuKey);
@@ -967,7 +969,21 @@ export default function FestivalSurvivor() {
   const handleWin = () => {
     const earned=(venue?.repReward??0)+(strikes===0?15:0)+(stats.vibe>70?10:0)+(stats.cash>60?5:0);
     setRep(p=>p+earned);
-    setScreen("win");
+    document.body.style.transition="opacity 0.2s linear";
+    document.body.style.opacity="0";
+    setTimeout(()=>{ setScreen("win"); document.body.style.opacity="1"; },200);
+  };
+
+  const goTo = (s: string) => {
+    document.body.style.transition="opacity 0.2s linear";
+    document.body.style.opacity="0";
+    setTimeout(()=>{ setScreen(s); document.body.style.opacity="1"; },200);
+  };
+
+  const goToVenue = (key: VenueKey) => {
+    document.body.style.transition="opacity 0.2s linear";
+    document.body.style.opacity="0";
+    setTimeout(()=>{ initVenue(key); document.body.style.opacity="1"; },200);
   };
 
   useEffect(()=>{
@@ -1028,7 +1044,7 @@ export default function FestivalSurvivor() {
         <h1 style={{color:"#00ff88",fontSize:20,letterSpacing:2,animation:"flicker 4s infinite",marginBottom:8,textShadow:"0 0 20px #00ff88"}}>FESTIVAL</h1>
         <h1 style={{color:"#ff6b35",fontSize:14,letterSpacing:4,marginBottom:40,textShadow:"0 0 20px #ff6b35"}}>SURVIVOR</h1>
         <p style={{color:"#666",fontSize:8,marginBottom:40,lineHeight:2}}>NAVIGATE THE GROUNDS<br/>AVOID WOOKS & SECURITY<br/>SURVIVE THE WEEKEND</p>
-        <button onClick={()=>setScreen("avatar")} style={{background:"transparent",border:"2px solid #00ff88",color:"#00ff88",padding:"12px 32px",fontSize:10,fontFamily:"'Press Start 2P',monospace",cursor:"pointer",letterSpacing:2,textShadow:"0 0 10px #00ff88",boxShadow:"0 0 20px #00ff8844"}}>▶ PRESS START</button>
+        <button onClick={()=>goTo("avatar")} style={{background:"transparent",border:"2px solid #00ff88",color:"#00ff88",padding:"12px 32px",fontSize:10,fontFamily:"'Press Start 2P',monospace",cursor:"pointer",letterSpacing:2,textShadow:"0 0 10px #00ff88",boxShadow:"0 0 20px #00ff8844"}}>▶ PRESS START</button>
         <p style={{color:"#333",fontSize:7,marginTop:40}}>WASD/arrows • Space/Enter to interact • I = inventory</p>
       </div>
     </div>
@@ -1041,7 +1057,7 @@ export default function FestivalSurvivor() {
       <p style={{color:"#444",fontSize:8,marginBottom:32}}>EACH HAS A UNIQUE PERK</p>
       <div style={{display:"flex",gap:12,flexWrap:"wrap",justifyContent:"center"}}>
         {AVATARS.map((av,i)=>(
-          <div key={av.id} className="av" onClick={()=>{setCursor(i);setAvatar(av);setScreen("crew");}} style={{background:cursor===i?"#0d1f0d":"#111",border:`2px solid ${cursor===i?"#00ff88":avatar?.id===av.id?"#3a5e3a":"#333"}`,padding:20,width:160,cursor:"pointer",transition:"all 0.2s",textAlign:"center"}}>
+          <div key={av.id} className="av" onClick={()=>{setCursor(i);setAvatar(av);goTo("crew");}} style={{background:cursor===i?"#0d1f0d":"#111",border:`2px solid ${cursor===i?"#00ff88":avatar?.id===av.id?"#3a5e3a":"#333"}`,padding:20,width:160,cursor:"pointer",transition:"all 0.2s",textAlign:"center"}}>
             <div style={{fontSize:40,marginBottom:12}}>{av.emoji}</div>
             <div style={{color:cursor===i?"#00ff88":"#fff",fontSize:9,marginBottom:8}}>{cursor===i?"▶ ":""}{av.name}</div>
             <div style={{color:"#888",fontSize:7,marginBottom:12,lineHeight:1.8}}>{av.desc}</div>
@@ -1068,11 +1084,11 @@ export default function FestivalSurvivor() {
           </div>
         ))}
       </div>
-      <button onClick={()=>{setCrew(crewInput.filter(Boolean));setScreen("select");}}
+      <button onClick={()=>{setCrew(crewInput.filter(Boolean));goTo("select");}}
         style={{marginTop:32,background:"transparent",border:"2px solid #00ff88",color:"#00ff88",padding:"12px 32px",fontSize:9,fontFamily:"'Press Start 2P',monospace",cursor:"pointer",textShadow:"0 0 10px #00ff88"}}>
         LET'S GO 🤘
       </button>
-      <button onClick={()=>{setCrew([]);setScreen("select");}}
+      <button onClick={()=>{setCrew([]);goTo("select");}}
         style={{marginTop:12,background:"transparent",border:"none",color:"#333",padding:"8px",fontSize:7,fontFamily:"'Press Start 2P',monospace",cursor:"pointer"}}>
         skip (solo run)
       </button>
@@ -1100,7 +1116,7 @@ export default function FestivalSurvivor() {
                 const flatIdx=allVenueKeys.indexOf(key as VenueKey);
                 const isSelected=cursor===flatIdx;
                 return (
-                <div key={key} className={`vc${locked?" locked":""}`} onClick={()=>{ if(!locked){ setCursor(flatIdx); initVenue(key as VenueKey); } }}
+                <div key={key} className={`vc${locked?" locked":""}`} onClick={()=>{ if(!locked){ setCursor(flatIdx); goToVenue(key as VenueKey); } }}
                   style={{background:isSelected?"#0d1a0d":"#111",border:`2px solid ${isSelected?"#00ff88":"#333"}`,padding:16,width:175,cursor:"pointer",transition:"all 0.2s"}}>
                   <div style={{fontSize:28,marginBottom:8}}>{v.emoji}</div>
                   <div style={{color:isSelected?"#00ff88":"#fff",fontSize:9,marginBottom:4}}>{isSelected?"▶ ":""}{v.name}</div>
@@ -1117,7 +1133,7 @@ export default function FestivalSurvivor() {
           </div>
         );
       }); })()}
-      <button onClick={()=>setScreen("crew")} style={{marginTop:8,background:"transparent",border:"1px solid #333",color:"#555",padding:"8px 20px",fontSize:8,fontFamily:"'Press Start 2P',monospace",cursor:"pointer"}}>← BACK</button>
+      <button onClick={()=>goTo("crew")} style={{marginTop:8,background:"transparent",border:"1px solid #333",color:"#555",padding:"8px 20px",fontSize:8,fontFamily:"'Press Start 2P',monospace",cursor:"pointer"}}>← BACK</button>
     </div>
   );
 
@@ -1129,8 +1145,8 @@ export default function FestivalSurvivor() {
       <p style={{color:"#666",fontSize:9,marginBottom:8}}>3 strikes. Security escorted you out.</p>
       <p style={{color:"#444",fontSize:8,marginBottom:40}}>You lasted {steps} steps.</p>
       <div style={{display:"flex",gap:16}}>
-        <button onClick={()=>{setCursor(0);if(venue) initVenue(venue.key);}} style={{background:"transparent",border:`2px solid ${cursor===0?"#ff4444":"#333"}`,color:cursor===0?"#ff4444":"#555",padding:"10px 24px",fontSize:9,fontFamily:"'Press Start 2P',monospace",cursor:"pointer"}}>{cursor===0?"▶ ":""}↺ TRY AGAIN</button>
-        <button onClick={()=>{setCursor(1);setScreen("select");}} style={{background:"transparent",border:`2px solid ${cursor===1?"#aaa":"#333"}`,color:cursor===1?"#aaa":"#555",padding:"10px 24px",fontSize:9,fontFamily:"'Press Start 2P',monospace",cursor:"pointer"}}>{cursor===1?"▶ ":""}⇐ SELECT</button>
+        <button onClick={()=>{setCursor(0);if(venue) goToVenue(venue.key);}} style={{background:"transparent",border:`2px solid ${cursor===0?"#ff4444":"#333"}`,color:cursor===0?"#ff4444":"#555",padding:"10px 24px",fontSize:9,fontFamily:"'Press Start 2P',monospace",cursor:"pointer"}}>{cursor===0?"▶ ":""}↺ TRY AGAIN</button>
+        <button onClick={()=>{setCursor(1);goTo("select");}} style={{background:"transparent",border:`2px solid ${cursor===1?"#aaa":"#333"}`,color:cursor===1?"#aaa":"#555",padding:"10px 24px",fontSize:9,fontFamily:"'Press Start 2P',monospace",cursor:"pointer"}}>{cursor===1?"▶ ":""}⇐ SELECT</button>
       </div>
     </div>
   );
@@ -1143,8 +1159,8 @@ export default function FestivalSurvivor() {
       <p style={{color:"#666",fontSize:9,marginBottom:8}}>{stats.hydration<=0?"Dehydration got you.":"Exhaustion took you down."}</p>
       <p style={{color:"#444",fontSize:8,marginBottom:40}}>Steps: {steps}</p>
       <div style={{display:"flex",gap:16}}>
-        <button onClick={()=>{setCursor(0);if(venue) initVenue(venue.key);}} style={{background:"transparent",border:`2px solid ${cursor===0?"#ff4444":"#333"}`,color:cursor===0?"#ff4444":"#555",padding:"10px 24px",fontSize:9,fontFamily:"'Press Start 2P',monospace",cursor:"pointer"}}>{cursor===0?"▶ ":""}↺ TRY AGAIN</button>
-        <button onClick={()=>{setCursor(1);setScreen("select");}} style={{background:"transparent",border:`2px solid ${cursor===1?"#aaa":"#333"}`,color:cursor===1?"#aaa":"#555",padding:"10px 24px",fontSize:9,fontFamily:"'Press Start 2P',monospace",cursor:"pointer"}}>{cursor===1?"▶ ":""}⇐ SELECT</button>
+        <button onClick={()=>{setCursor(0);if(venue) goToVenue(venue.key);}} style={{background:"transparent",border:`2px solid ${cursor===0?"#ff4444":"#333"}`,color:cursor===0?"#ff4444":"#555",padding:"10px 24px",fontSize:9,fontFamily:"'Press Start 2P',monospace",cursor:"pointer"}}>{cursor===0?"▶ ":""}↺ TRY AGAIN</button>
+        <button onClick={()=>{setCursor(1);goTo("select");}} style={{background:"transparent",border:`2px solid ${cursor===1?"#aaa":"#333"}`,color:cursor===1?"#aaa":"#555",padding:"10px 24px",fontSize:9,fontFamily:"'Press Start 2P',monospace",cursor:"pointer"}}>{cursor===1?"▶ ":""}⇐ SELECT</button>
       </div>
     </div>
   );
@@ -1157,7 +1173,7 @@ export default function FestivalSurvivor() {
       <p style={{color:"#00ff88",fontSize:9,marginBottom:8}}>{venue?.name} — COMPLETE</p>
       <p style={{color:"#666",fontSize:8,marginBottom:4}}>Vibe: {Math.round(stats.vibe)}% | Cash: ${stats.cash} | Strikes: {strikes}</p>
       <p style={{color:"#ff6b35",fontSize:9,marginBottom:32}}>REP: {rep} pts</p>
-      <button onClick={()=>setScreen("select")} style={{background:"transparent",border:"2px solid #00ff88",color:"#00ff88",padding:"12px 28px",fontSize:9,fontFamily:"'Press Start 2P',monospace",cursor:"pointer",textShadow:"0 0 10px #00ff88"}}>▶ PLAY AGAIN</button>
+      <button onClick={()=>goTo("select")} style={{background:"transparent",border:"2px solid #00ff88",color:"#00ff88",padding:"12px 28px",fontSize:9,fontFamily:"'Press Start 2P',monospace",cursor:"pointer",textShadow:"0 0 10px #00ff88"}}>▶ PLAY AGAIN</button>
     </div>
   );
 

@@ -1,13 +1,13 @@
 ## Priority 1 — Core UX
-- [ ] Full keyboard navigation for all menus (arrow keys, Enter, Escape)
-- [ ] RPG-style menu cursor/highlight system
+- [x] Full keyboard navigation for all menus (arrow keys, Enter, Escape)
+- [x] RPG-style menu cursor/highlight system
 
 ## Priority 2 — Graphics (Zelda/Pokemon aesthetic)
-- [ ] Canvas-based tile rendering replacing div grid
-- [ ] 16x16 pixel art sprites for player with directional walking frames
-- [ ] Animated NPCs (guards patrol, wooks bob)
-- [ ] Screen fade transitions between menus
-- [ ] Particle effects on stage tiles
+- [x] Canvas-based tile rendering replacing div grid
+- [x] 16x16 pixel art sprites for player with directional walking frames
+- [x] Animated NPCs (guards patrol, wooks bob)
+- [x] Screen fade transitions between menus
+- [x] Particle effects on stage tiles
 
 ## Priority 3 — Game Feel
 - [ ] Pokemon-style typewriter dialogue boxes
