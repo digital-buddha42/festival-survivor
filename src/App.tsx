@@ -386,6 +386,8 @@ export default function FestivalSurvivor() {
     const world=new GameWorld(mount);
     world.buildMap(venue.map);
     gameWorldRef.current=world;
+    // Refocus game div after Three.js canvas mounts (canvas would steal focus otherwise)
+    setTimeout(()=>gameRef.current?.focus(), 50);
     return()=>{ world.dispose(); gameWorldRef.current=null; };
   // eslint-disable-next-line react-hooks/exhaustive-deps
   },[screen, venue?.key]);
@@ -1075,7 +1077,7 @@ export default function FestivalSurvivor() {
         <div style={{display:"flex",gap:10,width:"100%",maxWidth:900}}>
           {/* Map — Three.js mount */}
           <div style={{flex:"0 0 auto"}}>
-            <div ref={mountRef} style={{width:COLS*TS,height:ROWS*TS,display:"block",border:"2px solid #1a2a1a",overflow:"hidden",background:"#07090c"}}/>
+            <div ref={mountRef} onClick={()=>gameRef.current?.focus()} style={{width:COLS*TS,height:ROWS*TS,display:"block",border:"2px solid #1a2a1a",overflow:"hidden",background:"#07090c",cursor:"default"}}/>
             {/* Mobile controls */}
             <div style={{marginTop:6,display:"flex",flexDirection:"column",alignItems:"center",gap:3}}>
               <button onPointerDown={e=>{e.preventDefault();handleKey({key:"ArrowUp",preventDefault:()=>{}});}} style={{width:40,height:32,background:"#111",border:"1px solid #333",color:"#fff",cursor:"pointer",fontFamily:"'Press Start 2P',monospace",fontSize:11}}>▲</button>
