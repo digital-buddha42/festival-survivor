@@ -38,6 +38,8 @@ export class GameWorld {
   private cameraDesired = new THREE.Vector3(0, 14, 10);
   private t = 0;
   private resizeObs: ResizeObserver;
+  private initialized = false;
+  private stageAuraMesh: THREE.Mesh | null = null;
 
   constructor(container: HTMLElement) {
     this.container = container;
@@ -103,6 +105,13 @@ export class GameWorld {
     const { group, bodyMat } = this.makeCharacter(0xcc6600, false, false);
     this.playerMesh = group;
     this.playerBodyMat = bodyMat;
+    // Glowing ring under player so they're always easy to spot
+    const ringGeo = new THREE.RingGeometry(0.38, 0.52, 28);
+    const ringMat = new THREE.MeshBasicMaterial({ color: 0x00ff88, side: THREE.DoubleSide, transparent: true, opacity: 0.8, depthWrite: false });
+    const ring = new THREE.Mesh(ringGeo, ringMat);
+    ring.rotation.x = -Math.PI / 2;
+    ring.position.y = 0.04;
+    this.playerMesh.add(ring);
     this.scene.add(this.playerMesh);
 
     // Resize
@@ -123,6 +132,43 @@ export class GameWorld {
   // ─────────────────────────────────────────────
   //  Character factories
   // ─────────────────────────────────────────────
+
+  private makeEmojiSprite(emoji: string): THREE.Sprite {
+    const size = 128;
+    const canvas = document.createElement('canvas');
+    canvas.width = size;
+    canvas.height = size;
+    const ctx = canvas.getContext('2d')!;
+    ctx.font = `${Math.floor(size * 0.68)}px serif`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(emoji, size / 2, size / 2);
+    const tex = new THREE.CanvasTexture(canvas);
+    const mat = new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false });
+    const sprite = new THREE.Sprite(mat);
+    sprite.scale.set(0.75, 0.75, 0.75);
+    sprite.position.y = 1.6;
+    return sprite;
+  }
+
+  private makeVisionCone(): THREE.Mesh {
+    const halfAngle = Math.PI / 3;
+    const range = 3.5;
+    const steps = 12;
+    const shape = new THREE.Shape();
+    shape.moveTo(0, 0);
+    for (let i = 0; i <= steps; i++) {
+      const a = -halfAngle + (2 * halfAngle * i / steps);
+      shape.lineTo(Math.sin(a) * range, Math.cos(a) * range);
+    }
+    shape.closePath();
+    const geo = new THREE.ShapeGeometry(shape);
+    const mat = new THREE.MeshBasicMaterial({ color: 0xff2222, transparent: true, opacity: 0.28, side: THREE.DoubleSide, depthWrite: false });
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.rotation.x = -Math.PI / 2;
+    mesh.position.y = 0.04;
+    return mesh;
+  }
 
   private makeCharacter(
     bodyColor: number,
@@ -201,6 +247,13 @@ export class GameWorld {
       group.add(foot);
     }
 
+    if (isGuard) {
+      group.add(this.makeEmojiSprite('👮'));
+      group.add(this.makeVisionCone());
+    } else if (isDealer) {
+      group.add(this.makeEmojiSprite('🤫'));
+    }
+
     return { group, bodyMat };
   }
 
@@ -253,6 +306,7 @@ export class GameWorld {
       group.add(leg);
     }
 
+    group.add(this.makeEmojiSprite('🧟'));
     return group;
   }
 
@@ -274,8 +328,10 @@ export class GameWorld {
     const wx = (col: number) => col - hc;
     const wz = (row: number) => row - hr;
 
-    // Track stage center for lights
+    // Track stage center and bounds for lights + aura
     let stageSumX = 0, stageSumZ = 0, stageN = 0;
+    let stageMinX = Infinity, stageMaxX = -Infinity;
+    let stageMinZ = Infinity, stageMaxZ = -Infinity;
 
     // Tile colors for ground planes
     const GROUND_COLORS: Partial<Record<number, number>> = {
@@ -292,6 +348,8 @@ export class GameWorld {
 
         if (tile === T.STAGE) {
           stageSumX += x; stageSumZ += z; stageN++;
+          stageMinX = Math.min(stageMinX, x); stageMaxX = Math.max(stageMaxX, x);
+          stageMinZ = Math.min(stageMinZ, z); stageMaxZ = Math.max(stageMaxZ, z);
           const g = this.makeStage(x, z);
           obj = g;
         } else if (tile === T.WALL) {
@@ -329,6 +387,17 @@ export class GameWorld {
       const cz = stageSumZ / stageN;
       this.stageLight.position.set(cx - 2, 4, cz);
       this.stageLightB.position.set(cx + 2, 3.5, cz);
+
+      // Stage zone aura — pulsing glow on the ground so players know the vibe zone
+      const auraW = (stageMaxX - stageMinX) + 4;
+      const auraD = (stageMaxZ - stageMinZ) + 5;
+      const auraGeo = new THREE.PlaneGeometry(auraW, auraD);
+      const auraMat = new THREE.MeshBasicMaterial({ color: 0xff6600, transparent: true, opacity: 0.14, side: THREE.DoubleSide, depthWrite: false });
+      this.stageAuraMesh = new THREE.Mesh(auraGeo, auraMat);
+      this.stageAuraMesh.rotation.x = -Math.PI / 2;
+      this.stageAuraMesh.position.set(cx, 0.05, cz + 1);
+      this.scene.add(this.stageAuraMesh);
+      this.tileMeshes.push(this.stageAuraMesh);
 
       // Stage backdrop
       const backdropGeo = new THREE.BoxGeometry(8, 3, 0.3);
@@ -524,9 +593,19 @@ export class GameWorld {
     const avatarColor = AVATAR_COLORS[state.avatar?.id ?? 'dreads'] ?? 0xcc6600;
     this.playerBodyMat.color.setHex(avatarColor);
 
-    // Player position (lerp for smooth movement)
     const tx = wx(state.playerPos.x);
     const tz = wz(state.playerPos.y);
+
+    // Snap camera and player to starting position on first update — prevents startup drift
+    if (!this.initialized) {
+      this.initialized = true;
+      this.playerMesh.position.set(tx, 0, tz);
+      this.cameraLookAt.set(tx, 0, tz + 1);
+      this.cameraDesired.set(tx, 14, tz + 11);
+      this.camera.position.copy(this.cameraDesired);
+    }
+
+    // Player position (lerp for smooth movement)
     this.playerMesh.position.x += (tx - this.playerMesh.position.x) * 0.4;
     this.playerMesh.position.z += (tz - this.playerMesh.position.z) * 0.4;
 
@@ -612,10 +691,10 @@ export class GameWorld {
       mesh.position.y = Math.sin(this.t * 2.5 + mesh.id * 0.7) * 0.04;
     });
 
-    // Dealer pulse rotation
-    this.dealerMeshes.forEach(mesh => {
-      mesh.rotation.y += 0.008;
-    });
+    // Stage aura pulse
+    if (this.stageAuraMesh) {
+      (this.stageAuraMesh.material as THREE.MeshBasicMaterial).opacity = 0.10 + Math.sin(this.t * 2.2) * 0.06;
+    }
 
     // Player idle bob
     this.playerMesh.position.y = Math.abs(Math.sin(this.t * 3.5)) * 0.035;
