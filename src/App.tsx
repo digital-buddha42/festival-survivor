@@ -52,6 +52,14 @@ function Run({ onExit }: { onExit: () => void }) {
         if (e.key === "Enter" || e.key === " ") onExit();
         return;
       }
+      if (e.key === "p" || e.key === "P" || e.key === "Escape") {
+        e.preventDefault();
+        dispatch({ type: "togglePause" });
+        return;
+      }
+      // Everything below is a game input, and pause means the game isn't
+      // listening. Movement is gated separately, inside WorldView.
+      if (run.paused) return;
       const br = run.break;
       if (br) {
         if (e.key === "Enter" || e.key === " ") {
@@ -100,6 +108,7 @@ function Run({ onExit }: { onExit: () => void }) {
 
   const phaseProgress = Math.min(1, run.phaseElapsed / PHASE_SECONDS[run.phase]);
   const overlay = card || run.resolution;
+  const frozen = Boolean(overlay) || run.paused;
 
   return (
     <Shell run={run}>
@@ -125,6 +134,7 @@ function Run({ onExit }: { onExit: () => void }) {
 
         <div style={{ display: "flex", gap: 16, alignItems: "flex-start", flexWrap: "wrap" }}>
           <div style={{ flex: "1 1 520px", minWidth: 320 }}>
+            {run.paused && <PauseOverlay onResume={() => dispatch({ type: "togglePause" })} />}
             {run.break ? (
               <SetBreakView
                 run={run}
@@ -135,12 +145,7 @@ function Run({ onExit }: { onExit: () => void }) {
               />
             ) : (
               <div style={{ position: "relative" }}>
-                <WorldView
-                  run={run}
-                  onMove={onMove}
-                  onInteract={onInteract}
-                  frozen={Boolean(overlay)}
-                />
+                <WorldView run={run} onMove={onMove} onInteract={onInteract} frozen={frozen} />
                 {overlay && (
                   <div
                     style={{
@@ -187,6 +192,52 @@ function Run({ onExit }: { onExit: () => void }) {
         </div>
       </div>
     </Shell>
+  );
+}
+
+/**
+ * Covers the whole viewport rather than just the world pane, so it also holds
+ * over a running set break.
+ */
+function PauseOverlay({ onResume }: { onResume: () => void }) {
+  return (
+    <div
+      style={{
+        position: "fixed",
+        inset: 0,
+        zIndex: 50,
+        background: "rgba(5,5,10,0.90)",
+        display: "flex",
+        flexDirection: "column",
+        alignItems: "center",
+        justifyContent: "center",
+        gap: 22,
+      }}
+    >
+      <div style={{ fontSize: 20, letterSpacing: 5, color: palette.green }}>PAUSED</div>
+      <div style={{ fontSize: 7, color: palette.dim, lineHeight: 2.4, textAlign: "center" }}>
+        THE BAND WILL WAIT.
+        <br />
+        SO WILL THE PORTA LINE.
+      </div>
+      <button
+        onClick={onResume}
+        style={{
+          background: "transparent",
+          border: `2px solid ${palette.green}`,
+          color: palette.green,
+          padding: "12px 28px",
+          font,
+          fontSize: 9,
+          letterSpacing: 2,
+          cursor: "pointer",
+          marginTop: 6,
+        }}
+      >
+        ▶ RESUME
+      </button>
+      <div style={{ fontSize: 6, color: palette.faint, letterSpacing: 1 }}>P OR ESC</div>
+    </div>
   );
 }
 

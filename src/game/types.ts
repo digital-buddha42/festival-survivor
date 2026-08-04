@@ -94,6 +94,12 @@ export interface RunState {
   cooldowns: Record<string, number>;
   /** Transient one-liner from the last world interaction, shown over the map. */
   toast: { text: string; ttl: number } | null;
+  /**
+   * Player-initiated pause. Unlike an event card this freezes *everything*,
+   * including a running set break — it isn't a game mechanic, it's a way to
+   * walk away from the keyboard.
+   */
+  paused: boolean;
 }
 
 export type Action =
@@ -106,4 +112,5 @@ export type Action =
   | { type: "holdPosition" }
   | { type: "dismissFlash" }
   | { type: "move"; dir: Direction }
-  | { type: "interact" };
+  | { type: "interact" }
+  | { type: "togglePause" };

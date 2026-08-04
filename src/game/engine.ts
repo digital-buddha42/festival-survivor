@@ -82,6 +82,7 @@ export function createRun(seed = Date.now() >>> 0): RunState {
     facing: "down",
     cooldowns: {},
     toast: null,
+    paused: false,
   };
   const scheduled = scheduleNextCard(base, 0);
   return pushLog(scheduled, "🎪 You're in the lot. Doors in a few hours.");
@@ -197,6 +198,7 @@ function phaseAnnouncement(phase: Phase): string {
  */
 export function isPaused(run: RunState): boolean {
   if (run.status === "over") return true;
+  if (run.paused) return true;
   if (run.phase === "setBreak") return run.break?.ended ?? false;
   return run.cardId !== null || run.resolution !== null;
 }
@@ -269,6 +271,9 @@ export function reduce(run: RunState, action: Action): RunState {
       if (!run.resolution) return run;
       return scheduleNextCard({ ...run, resolution: null }, run.phaseElapsed);
     }
+
+    case "togglePause":
+      return { ...run, paused: !run.paused };
 
     case "move": {
       if (isPaused(run) || run.break) return run;
