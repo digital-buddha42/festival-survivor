@@ -13,39 +13,44 @@ the next phase until the current one is fun on its own.
 
 ---
 
-## Phase 1 — Event Cards + Core Stat Loop
+## Phase 1 — Event Cards + Core Stat Loop ✅
 
 **Goal: the game is playable with zero graphics.** If the event cards aren't
 fun as plain text on a dark background, no amount of pixel art will save them.
 
-- [ ] `game/types.ts` — Stats, Phase, RunState, Item
-- [ ] `game/balance.ts` — every tunable number in one place
-- [ ] `game/engine.ts` — pure reducer, tick-based stat drain, death checks
-- [ ] `game/events/` — card schema, weighted deck with requirement filtering
+- [x] `game/types.ts` — Stats, Phase, RunState, Item
+- [x] `game/balance.ts` — every tunable number in one place
+- [x] `game/engine.ts` — pure reducer, tick-based stat drain, death checks
+- [x] `game/events/` — card schema, weighted deck with requirement filtering
       and recency suppression
-- [ ] Card content for Lot / Entry / Set One / Set Two / Encore
-- [ ] `ui/` — stat bars, event card, phase banner, run summary
-- [ ] Phase progression on a real clock, permadeath, run-over screen
+- [x] 35 cards across Lot / Entry / Set One / Set Two / Encore
+- [x] `ui/` — stat bars, event card, phase banner, run summary
+- [x] Phase progression on a real clock, permadeath, run-over screen
 
-**Done when:** a full 15-minute run can be played start to finish and losing
-feels like your fault.
+**Balance:** headless simulation of 400 runs per strategy. Careful play
+survives ~23%, reckless ~3%.
 
 ---
 
-## Phase 2 — Set Break: The Crossing
+## Phase 2 — Set Break: The Crossing ✅
 
 **Goal: the Oregon Trail moment.** This is the single highest-value mechanic in
 the game and it gets its own phase because it deserves the attention.
 
-- [ ] Break-type roll: long / short / fake / cross-festival sprint
-- [ ] Live countdown timer with its own urgent UI treatment
-- [ ] Errand menu — each errand costs real seconds off the clock
-- [ ] Interruption events that eat extra time mid-errand
-- [ ] Sprint variant: distance bar, Energy burn, "your legs gave out"
-- [ ] The punish: caught mid-errand at zero, banked time → Vibe
-- [ ] Fake break reveal — the timer lies, the resolution is mean about it
+- [x] Break-type roll: long / short / fake / cross-festival sprint
+- [x] Live countdown timer with its own urgent UI treatment
+- [x] Errand menu — each errand costs real seconds off the clock
+- [x] Interruption events that eat extra time mid-errand
+- [x] Sprint variant: distance bar, Energy burn, "your legs gave out"
+- [x] The punish: caught mid-errand at zero, banked time → Vibe
+- [x] Fake break reveal — the timer lies, the resolution is mean about it
 
-**Done when:** a set break makes you tense with no art assets attached.
+**The rule that makes it work:** an in-progress set break is never paused, not
+even while an interruption is on screen. Event cards freeze the world; set
+break does not.
+
+**Balance:** greedy play is caught mid-errand 86–99% of the time. Paced
+sprinting arrives 82%; reckless sprinting fails 67%.
 
 ---
 
