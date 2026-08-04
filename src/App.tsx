@@ -182,7 +182,7 @@ function Run({ onExit }: { onExit: () => void }) {
           </div>
 
           <div style={{ flex: "0 1 260px", minWidth: 240, display: "flex", flexDirection: "column", gap: 12 }}>
-            <StatPanel stats={run.stats} strikes={run.strikes} />
+            <StatPanel stats={run.stats} strikes={run.strikes} bladder={run.bladder} />
             <InventoryStrip
               inventory={run.inventory}
               onUse={(index) => dispatch({ type: "useItem", index })}

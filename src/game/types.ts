@@ -36,6 +36,8 @@ export interface Effect {
   dropItem?: string;
   dropRisk?: RiskTier;
   strike?: number;
+  /** Positive fills the bladder, negative relieves it. */
+  bladder?: number;
 }
 
 export type EndingCause =
@@ -100,6 +102,13 @@ export interface RunState {
    * walk away from the keyboard.
    */
   paused: boolean;
+  /**
+   * 0–100. Fills on its own and much faster when you drink. Never lethal by
+   * itself — it works by accelerating Sanity and Vibe loss, which are.
+   */
+  bladder: number;
+  /** Accidents are once-per-run humiliating, not a repeating tax. */
+  hadAccident: boolean;
 }
 
 export type Action =

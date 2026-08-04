@@ -1,6 +1,7 @@
 import { RECENCY_WINDOW } from "../balance";
 import { weightedIndex } from "../rng";
 import type { RunState } from "../types";
+import { BLADDER_CARDS } from "./cards.bladder";
 import { ENCORE_CARDS } from "./cards.encore";
 import { ENTRY_CARDS } from "./cards.entry";
 import { LOT_CARDS } from "./cards.lot";
@@ -12,6 +13,7 @@ export const ALL_CARDS: EventCard[] = [
   ...ENTRY_CARDS,
   ...SHOW_CARDS,
   ...ENCORE_CARDS,
+  ...BLADDER_CARDS,
 ];
 
 const BY_ID = new Map(ALL_CARDS.map((c) => [c.id, c]));

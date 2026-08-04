@@ -1,4 +1,6 @@
 import {
+  BLADDER,
+  CARD_GAIN_SCALE,
   CARD_INTERVAL,
   DRAIN,
   PHASE_ORDER,
@@ -8,7 +10,7 @@ import {
   STRIKES_ALLOWED,
   THRESHOLDS,
 } from "./balance";
-import { applyEffect, clamp, pushLog } from "./core";
+import { applyEffect, clamp, pushLog, scaleGains } from "./core";
 import { cardById, drawCard } from "./events/deck";
 import { meetsRequirement, type Choice, type EventCard } from "./events/types";
 import { randomInt, weightedIndex } from "./rng";
@@ -83,6 +85,8 @@ export function createRun(seed = Date.now() >>> 0): RunState {
     cooldowns: {},
     toast: null,
     paused: false,
+    bladder: BLADDER.start,
+    hadAccident: false,
   };
   const scheduled = scheduleNextCard(base, 0);
   return pushLog(scheduled, "🎪 You're in the lot. Doors in a few hours.");
@@ -93,9 +97,19 @@ function scheduleNextCard(run: RunState, from: number): RunState {
   return { ...run, seed, nextCardAt: from + value };
 }
 
+/** Extra drain from ignoring the bladder. Escalates in bands, not smoothly. */
+function bladderDrain(run: RunState): { sanity: number; vibe: number } {
+  const b = run.bladder;
+  if (b >= BLADDER.criticalAt) return { ...BLADDER.criticalDrain };
+  if (b >= BLADDER.urgentAt) return { ...BLADDER.urgentDrain };
+  if (b >= BLADDER.awareAt) return { sanity: BLADDER.awareDrain.sanity, vibe: 0 };
+  return { sanity: 0, vibe: 0 };
+}
+
 function drainFor(run: RunState, dt: number): Stats {
   const base = DRAIN[run.phase];
   const zone = zoneDrain(run);
+  const bladder = bladderDrain(run);
   const s = run.stats;
 
   const energyMult = s.hydration < THRESHOLDS.parchedAt ? THRESHOLDS.parchedEnergyMultiplier : 1;
@@ -104,8 +118,8 @@ function drainFor(run: RunState, dt: number): Stats {
 
   const hydration = base.hydration + (zone.hydration ?? 0);
   const energy = base.energy + (zone.energy ?? 0);
-  const vibe = base.vibe + vibeExtra + (zone.vibe ?? 0);
-  const sanity = base.sanity + (zone.sanity ?? 0);
+  const vibe = base.vibe + vibeExtra + (zone.vibe ?? 0) + bladder.vibe;
+  const sanity = base.sanity + (zone.sanity ?? 0) + bladder.sanity;
 
   return {
     hydration: clamp(s.hydration - hydration * dt),
@@ -146,6 +160,24 @@ function endRun(run: RunState, cause: EndingCause): RunState {
     ending,
     score: scoreRun(run, cause),
   };
+}
+
+const ACCIDENT_LINES = [
+  "💦 You didn't make it. Nobody saw. You are almost certain nobody saw.",
+  "💦 It happens. In a field. In the dark. To a grown adult. To you, specifically.",
+  "💦 You make peace with it somewhere around the second chorus.",
+];
+
+/**
+ * The bladder hitting 100. Fires once per run — a repeating tax would just be
+ * a slow death, and the joke only works the first time anyway.
+ */
+function checkAccident(run: RunState): RunState {
+  if (run.hadAccident || run.bladder < 100) return run;
+  const { seed, value } = randomInt(run.seed, 0, ACCIDENT_LINES.length - 1);
+  const line = ACCIDENT_LINES[value];
+  const next = applyEffect({ ...run, seed }, { ...BLADDER.accident, bladder: -100 });
+  return pushLog({ ...next, hadAccident: true, toast: { text: line, ttl: 4.5 } }, line);
 }
 
 /** Ends the run if any stat has bottomed out. Otherwise returns unchanged. */
@@ -222,11 +254,13 @@ export function reduce(run: RunState, action: Action): RunState {
         {
           ...run,
           stats: drainFor(run, dt),
+          bladder: clamp(run.bladder + BLADDER.fillPerSecond * dt),
           phaseElapsed: run.phaseElapsed + dt,
           runElapsed: run.runElapsed + dt,
         },
         dt
       );
+      next = checkAccident(next);
 
       // The break runs its own clock and its own menu instead of drawing cards.
       if (next.phase === "setBreak") return checkDeath(tickBreak(next, dt));
@@ -260,7 +294,10 @@ export function reduce(run: RunState, action: Action): RunState {
       );
       const outcome = choice.outcomes[Math.max(0, value)];
 
-      let next = applyEffect({ ...run, seed }, outcome.effect);
+      let next = applyEffect(
+        { ...run, seed },
+        outcome.effect && scaleGains(outcome.effect, CARD_GAIN_SCALE)
+      );
       next = { ...next, cardId: null, resolution: outcome.text };
       next = pushLog(next, `${card.emoji} ${card.title} — ${choice.label}`);
       return checkDeath(next);

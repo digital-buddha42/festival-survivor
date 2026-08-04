@@ -24,6 +24,7 @@ export interface Requirement {
   hasRisk?: RiskTier;
   sanityBelow?: number;
   vibeAbove?: number;
+  bladderAbove?: number;
 }
 
 export interface EventCard {
@@ -45,5 +46,6 @@ export function meetsRequirement(req: Requirement | undefined, run: RunState): b
   if (req.hasRisk !== undefined && !run.inventory.some((i) => i.risk === req.hasRisk)) return false;
   if (req.sanityBelow !== undefined && run.stats.sanity >= req.sanityBelow) return false;
   if (req.vibeAbove !== undefined && run.stats.vibe <= req.vibeAbove) return false;
+  if (req.bladderAbove !== undefined && run.bladder <= req.bladderAbove) return false;
   return true;
 }

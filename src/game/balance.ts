@@ -1,5 +1,5 @@
 import type { InteractionId, Zone } from "./world/tiles";
-import type { Phase, StatKey, Stats } from "./types";
+import type { Effect, Phase, StatKey, Stats } from "./types";
 
 /**
  * Every tunable number in the game. Design iteration should never require
@@ -11,7 +11,7 @@ export const STARTING_STATS: Stats = {
   energy: 75,
   vibe: 50,
   sanity: 80,
-  cash: 60,
+  cash: 50,
 };
 
 export const STAT_MAX = 100;
@@ -67,12 +67,12 @@ export const PHASE_META: Record<Phase, { name: string; emoji: string; blurb: str
  * Negative means the stat *gains* — vibe climbs while the band is playing.
  */
 export const DRAIN: Record<Phase, Record<keyof Omit<Stats, "cash">, number>> = {
-  lot: { hydration: 0.05, energy: 0.025, vibe: 0.0, sanity: 0.015 },
-  entry: { hydration: 0.06, energy: 0.03, vibe: 0.02, sanity: 0.06 },
-  setOne: { hydration: 0.1, energy: 0.055, vibe: -0.01, sanity: 0.055 },
-  setBreak: { hydration: 0.06, energy: 0.03, vibe: 0.05, sanity: 0.04 },
-  setTwo: { hydration: 0.13, energy: 0.08, vibe: -0.015, sanity: 0.1 },
-  encore: { hydration: 0.15, energy: 0.11, vibe: -0.04, sanity: 0.09 },
+  lot: { hydration: 0.06, energy: 0.03, vibe: 0.0, sanity: 0.02 },
+  entry: { hydration: 0.07, energy: 0.035, vibe: 0.02, sanity: 0.07 },
+  setOne: { hydration: 0.14, energy: 0.07, vibe: -0.01, sanity: 0.085 },
+  setBreak: { hydration: 0.07, energy: 0.035, vibe: 0.05, sanity: 0.05 },
+  setTwo: { hydration: 0.19, energy: 0.085, vibe: -0.015, sanity: 0.15 },
+  encore: { hydration: 0.22, energy: 0.11, vibe: -0.04, sanity: 0.14 },
 };
 
 /** Stat interactions, applied as multipliers on top of the base drain. */
@@ -103,11 +103,22 @@ export const BAND_PHASES: Phase[] = ["setOne", "setTwo", "encore"];
  * field in the lot shouldn't cost you anything.
  */
 export const ZONE_EFFECT: Record<Zone, Partial<Record<StatKey, number>>> = {
-  open: { vibe: 0.06, sanity: -0.07 },
-  neutral: {},
-  crowd: { vibe: -0.05, sanity: 0.05, hydration: 0.03 },
-  rail: { vibe: -0.11, sanity: 0.1, hydration: 0.06, energy: 0.02 },
+  // Hiding at the edges has to genuinely cost you the show, or standing in the
+  // safe spot and topping up is a dominant strategy. It was, at 90% survival.
+  open: { vibe: 0.17, sanity: -0.13 },
+  neutral: { vibe: 0.08, sanity: -0.02 },
+  // The crowd holds Vibe roughly level; only the rail builds it. Otherwise
+  // parking mid-crowd is a free ride, which is exactly what the bot found.
+  crowd: { vibe: 0.0, sanity: 0.09, hydration: 0.04 },
+  rail: { vibe: -0.14, sanity: 0.18, hydration: 0.08, energy: 0.03 },
 };
+
+/**
+ * Energy burned per tile walked. Small per step, but it prices the map: a
+ * round trip from the rail to the water station and back is a real decision
+ * rather than a free top-up.
+ */
+export const STEP_ENERGY = 0.09;
 
 export const ZONE_LABEL: Record<Zone, string> = {
   open: "breathing room",
@@ -119,7 +130,7 @@ export const ZONE_LABEL: Record<Zone, string> = {
 export interface InteractionDef {
   label: string;
   /** Applied on use. Same shape as an event card effect. */
-  effect: Partial<Stats>;
+  effect: Effect;
   /** Seconds before this object can be used again. */
   cooldown: number;
   /** Rotating flavour so a repeated interaction doesn't read identically. */
@@ -131,34 +142,31 @@ export interface InteractionDef {
 export const INTERACTIONS: Record<InteractionId, InteractionDef> = {
   water: {
     label: "Drink",
-    effect: { hydration: 22 },
-    cooldown: 10,
+    effect: { hydration: 22, bladder: 17 },
+    cooldown: 14,
     lines: [
-      "💧 You drink until your teeth hurt. Worth it.",
+      "💧 You drink until your teeth hurt. Worth it. Mostly.",
       "💧 Lukewarm and tastes like hose. You do not care.",
-      "💧 You fill up, drain it, and fill up again. Veteran move.",
+      "💧 You fill up, drain it, and fill up again. Veteran move, future problem.",
     ],
   },
   vendor: {
     label: "Buy food",
-    effect: { energy: 24, cash: -9 },
+    effect: { energy: 24, cash: -9, bladder: 7 },
     cooldown: 12,
     lines: [
       "🌯 Nine dollars for a burrito the size of a thumb. It helps anyway.",
       "🍕 The slice is cold in the middle. You inhale it standing up.",
-      "🌮 Two tacos and a paper towel. Genuinely restorative.",
+      "🌮 Two tacos and a fountain drink you did not think through.",
     ],
     broke: "💸 You count your cash twice. Still not enough.",
   },
   porta: {
+    // Effect is computed from how badly you needed it — see `resolvePorta`.
     label: "Wait in line",
-    effect: { sanity: 14, vibe: -3 },
-    cooldown: 18,
-    lines: [
-      "🚽 Eleven minutes in line. You come out a calmer person.",
-      "🚽 You hold your breath the entire time and emerge reborn.",
-      "🚽 Someone left a headlamp on the hook. Small kindnesses.",
-    ],
+    effect: {},
+    cooldown: 5,
+    lines: [],
   },
   merch: {
     label: "Buy a shirt",
@@ -183,8 +191,64 @@ export const INTERACTIONS: Record<InteractionId, InteractionDef> = {
   },
 };
 
+/**
+ * The bladder. Fills passively, fills much faster when you drink, and empties
+ * only at a porta-potty.
+ *
+ * It is deliberately not a death condition. It kills you indirectly, by making
+ * Sanity and Vibe bleed while you ignore it — which means the punishment for
+ * holding it is that you get worse at everything else, not a sudden loss.
+ *
+ * The point of the whole system is to put a price on hydration. Water is the
+ * cheapest way to stay alive, and this is what it costs.
+ */
+export const BLADDER = {
+  start: 8,
+  /** Passive fill per second. ~11 minutes from empty to bursting. */
+  fillPerSecond: 0.14,
+  /** You notice it. Small Sanity tax. */
+  awareAt: 55,
+  awareDrain: { sanity: 0.04 },
+  /** You are actively thinking about it instead of the band. */
+  urgentAt: 76,
+  urgentDrain: { sanity: 0.1, vibe: 0.07 },
+  /** Emergency. Everything else stops mattering. */
+  criticalAt: 92,
+  criticalDrain: { sanity: 0.2, vibe: 0.16 },
+  /** What a porta-potty is worth, scaled by how badly you needed it. */
+  reliefSanity: { min: 1, max: 8 },
+  /** Below this you genuinely don't need to go, and the game says so. */
+  pointlessBelow: 18,
+  /** Hitting 100 without a porta in reach. Once per run. */
+  accident: { vibe: -26, sanity: -22 },
+};
+
+export const BLADDER_LABEL: Array<{ at: number; text: string; urgent: boolean }> = [
+  { at: 92, text: "ABOUT TO BURST", urgent: true },
+  { at: 76, text: "need a porta, badly", urgent: true },
+  { at: 55, text: "should find a porta", urgent: false },
+  { at: 0, text: "", urgent: false },
+];
+
 /** Milliseconds per grid step. Low enough to feel responsive, not twitchy. */
 export const STEP_MS = 110;
+
+/**
+ * Multiplier applied to *stat gains* from event card outcomes. Losses are
+ * never scaled.
+ *
+ * The card decks were written when cards were the entire stat economy, so
+ * their payouts were sized to keep you alive on their own. Now the overworld
+ * does that job, and the two stacked: a simulated careful player finished runs
+ * pinned at 100 Vibe and 95 Sanity having used the world six times in
+ * seventeen minutes.
+ *
+ * Rather than re-tune forty cards by hand, gains are scaled here. The design
+ * rule this encodes: the world is where you sustain yourself, cards are where
+ * things happen to you. Cash and items are untouched — those are the economy,
+ * not the life support.
+ */
+export const CARD_GAIN_SCALE = 0.26;
 
 /** Seconds between event cards, rolled fresh each time. */
 export const CARD_INTERVAL = { min: 30, max: 60 };

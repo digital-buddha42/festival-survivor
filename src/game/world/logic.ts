@@ -1,5 +1,12 @@
-import { INTERACTIONS, ZONE_EFFECT, BAND_PHASES, type InteractionDef } from "../balance";
-import { applyEffect, pushLog } from "../core";
+import {
+  BLADDER,
+  INTERACTIONS,
+  STEP_ENERGY,
+  ZONE_EFFECT,
+  BAND_PHASES,
+  type InteractionDef,
+} from "../balance";
+import { applyEffect, clamp, pushLog } from "../core";
 import { randomInt } from "../rng";
 import type { Direction, Phase, RunState, StatKey } from "../types";
 import { MAP_FOR_PHASE } from "./maps";
@@ -78,12 +85,53 @@ export function move(run: RunState, dir: Direction): RunState {
   const nx = run.pos.x + d.x;
   const ny = run.pos.y + d.y;
   if (!isWalkable(mapFor(run).rows, nx, ny)) return turned;
-  return { ...turned, pos: { x: nx, y: ny } };
+  return {
+    ...turned,
+    pos: { x: nx, y: ny },
+    stats: { ...turned.stats, energy: clamp(turned.stats.energy - STEP_ENERGY) },
+  };
+}
+
+/**
+ * A porta-potty is worth exactly as much as you needed it. Walking into one at
+ * 10% bladder wastes the trip and the game tells you so; sprinting into one at
+ * 95% is the best thing that happens all night.
+ */
+function resolvePorta(run: RunState): RunState {
+  if (run.bladder < BLADDER.pointlessBelow) {
+    return toast(
+      run,
+      "🚽 You stand in line for four minutes, get inside, and realise you didn't actually need to go."
+    );
+  }
+  const t = Math.min(1, run.bladder / 100);
+  const { min, max } = BLADDER.reliefSanity;
+  const sanity = Math.round(min + (max - min) * t);
+  const line =
+    run.bladder >= BLADDER.criticalAt
+      ? "🚽 You have never been happier to see a plastic box. Genuinely emotional."
+      : run.bladder >= BLADDER.urgentAt
+        ? "🚽 Eleven minutes in line, forty seconds inside. You come out a new person."
+        : "🚽 Precautionary trip. Smart. Unglamorous. Correct.";
+
+  const next = applyEffect(run, { sanity, vibe: -2, bladder: -100 });
+  return pushLog(toast(next, line), line);
 }
 
 export function interact(run: RunState): RunState {
   const target = facingTarget(run);
   if (!target || target.cooling > 0) return run;
+
+  if (target.id === "porta") {
+    const relieved = resolvePorta(run);
+    return {
+      ...relieved,
+      cooldowns: {
+        ...relieved.cooldowns,
+        [cooldownKey(target.id, target.x, target.y)]: target.def.cooldown,
+      },
+    };
+  }
 
   if (!target.affordable) {
     return toast(run, target.def.broke ?? "You can't afford that.");
