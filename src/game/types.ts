@@ -1,3 +1,5 @@
+import type { BreakState } from "./setbreak/types";
+
 export type StatKey = "hydration" | "energy" | "vibe" | "sanity";
 
 export interface Stats {
@@ -78,10 +80,16 @@ export interface RunState {
   /** Mulberry32 state. Advancing it is the only source of randomness. */
   seed: number;
   logSeq: number;
+  /** Present only during the setBreak phase. */
+  break: BreakState | null;
 }
 
 export type Action =
   | { type: "tick"; dt: number }
   | { type: "choose"; index: number }
   | { type: "dismiss" }
-  | { type: "useItem"; index: number };
+  | { type: "useItem"; index: number }
+  | { type: "startErrand"; errandId: string }
+  | { type: "breakChoice"; index: number }
+  | { type: "holdPosition" }
+  | { type: "dismissFlash" };

@@ -17,11 +17,30 @@ export const STAT_MAX = 100;
 export const INVENTORY_SIZE = 6;
 export const STRIKES_ALLOWED = 3;
 
-/**
- * "setBreak" is deliberately absent until Phase 2 of the roadmap builds its
- * timer mechanic — it would otherwise be 150 seconds of dead air.
- */
-export const PHASE_ORDER: Phase[] = ["lot", "entry", "setOne", "setTwo", "encore"];
+export const PHASE_ORDER: Phase[] = [
+  "lot",
+  "entry",
+  "setOne",
+  "setBreak",
+  "setTwo",
+  "encore",
+];
+
+/** Payoffs and punishments for the set break crossing. */
+export const SET_BREAK = {
+  /** Caught mid-errand when the lights drop — you lose your spot. */
+  caughtMidErrand: { vibe: -20, sanity: -10 },
+  /** The break lied to you and it caught you mid-errand. */
+  fakeBreakCaught: { vibe: -30, sanity: -20 },
+  /** The break lied, but at least you weren't stuck in a line. */
+  fakeBreakStranded: { vibe: -14, sanity: -8 },
+  /** Made it across the grounds in time. */
+  sprintArrived: { vibe: 45, sanity: 20, energy: -10 },
+  /** Your legs gave out halfway to the other stage. */
+  sprintFailed: { vibe: -30, sanity: -18, energy: -15 },
+  /** Seconds of unused clock per point of vibe, when holding position. */
+  bankedSecondsPerVibe: 5,
+};
 
 /** Real seconds per phase. Full run is a shade under 19 minutes. */
 export const PHASE_SECONDS: Record<Phase, number> = {

@@ -1,9 +1,12 @@
 import { useCallback, useEffect, useReducer, useState } from "react";
 import { PHASE_SECONDS } from "./game/balance";
 import { activeCard, choiceEnabled, createRun, reduce } from "./game/engine";
+import { INTERRUPTION_BY_ID } from "./game/setbreak/data";
+import { availableErrands } from "./game/setbreak/logic";
 import type { RunState } from "./game/types";
 import { EventCardView, ResolutionView } from "./ui/EventCardView";
 import { InventoryStrip, LogPanel, PhaseHeader, RunOverScreen, TitleScreen } from "./ui/Screens";
+import { SetBreakView } from "./ui/SetBreakView";
 import { StatPanel } from "./ui/StatPanel";
 import { font, palette, phaseSky } from "./ui/theme";
 
@@ -43,6 +46,28 @@ function Run({ onExit }: { onExit: () => void }) {
     const onKey = (e: KeyboardEvent) => {
       if (run.status === "over") {
         if (e.key === "Enter" || e.key === " ") onExit();
+        return;
+      }
+      const br = run.break;
+      if (br) {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          if (br.ended) dispatch({ type: "dismiss" });
+          else if (!br.busy && !br.interruptionId && br.kind !== "sprint")
+            dispatch({ type: "holdPosition" });
+          return;
+        }
+        const index = Number(e.key) - 1;
+        if (index < 0) return;
+        if (br.interruptionId) {
+          const options = INTERRUPTION_BY_ID.get(br.interruptionId)?.choices ?? [];
+          if (index < options.length) dispatch({ type: "breakChoice", index });
+        } else if (!br.busy) {
+          const errands = availableErrands(run);
+          if (index < errands.length) {
+            dispatch({ type: "startErrand", errandId: errands[index].id });
+          }
+        }
         return;
       }
       if (run.resolution && (e.key === "Enter" || e.key === " ")) {
@@ -96,17 +121,26 @@ function Run({ onExit }: { onExit: () => void }) {
 
         <div style={{ display: "flex", gap: 16, alignItems: "flex-start", flexWrap: "wrap" }}>
           <div style={{ flex: "1 1 460px", minWidth: 300 }}>
-            {card && (
+            {run.break && (
+              <SetBreakView
+                run={run}
+                onErrand={(errandId) => dispatch({ type: "startErrand", errandId })}
+                onChoice={(index) => dispatch({ type: "breakChoice", index })}
+                onHold={() => dispatch({ type: "holdPosition" })}
+                onContinue={() => dispatch({ type: "dismiss" })}
+              />
+            )}
+            {!run.break && card && (
               <EventCardView
                 card={card}
                 enabled={card.choices.map((c) => choiceEnabled(run, c))}
                 onChoose={(index) => dispatch({ type: "choose", index })}
               />
             )}
-            {run.resolution && (
+            {!run.break && run.resolution && (
               <ResolutionView text={run.resolution} onDismiss={() => dispatch({ type: "dismiss" })} />
             )}
-            {waiting && <Downtime run={run} />}
+            {!run.break && waiting && <Downtime run={run} />}
           </div>
 
           <div style={{ flex: "0 1 260px", minWidth: 240, display: "flex", flexDirection: "column", gap: 12 }}>

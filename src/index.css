@@ -28,6 +28,16 @@ button {
   color: #07070b;
 }
 
+@keyframes pulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.45;
+  }
+}
+
 @keyframes cardIn {
   from {
     opacity: 0;

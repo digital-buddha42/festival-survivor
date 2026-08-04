@@ -1,20 +1,28 @@
 import {
   CARD_INTERVAL,
   DRAIN,
-  INVENTORY_SIZE,
   PHASE_ORDER,
   PHASE_SECONDS,
   SCORING,
   STARTING_STATS,
-  STAT_MAX,
   STRIKES_ALLOWED,
   THRESHOLDS,
 } from "./balance";
+import { applyEffect, clamp, pushLog } from "./core";
 import { cardById, drawCard } from "./events/deck";
 import { meetsRequirement, type Choice, type EventCard } from "./events/types";
-import { itemById } from "./items";
 import { randomInt, weightedIndex } from "./rng";
-import type { Action, Effect, Ending, EndingCause, Phase, RunState, Stats } from "./types";
+import {
+  dismissFlash,
+  holdPosition,
+  resolveInterruption,
+  rollBreak,
+  startErrand,
+  tickBreak,
+} from "./setbreak/logic";
+import type { Action, Ending, EndingCause, Phase, RunState, Stats } from "./types";
+
+export { applyEffect };
 
 const ENDINGS: Record<Exclude<EndingCause, "survived">, { title: string; epitaph: string }> = {
   hydration: {
@@ -50,8 +58,6 @@ const SURVIVED = {
     "Lights up. Ears ringing. Everything hurts and you are already checking dates for the next one.",
 };
 
-const clamp = (n: number) => Math.max(0, Math.min(STAT_MAX, n));
-
 export function createRun(seed = Date.now() >>> 0): RunState {
   const base: RunState = {
     status: "running",
@@ -70,54 +76,15 @@ export function createRun(seed = Date.now() >>> 0): RunState {
     score: 0,
     seed: seed >>> 0,
     logSeq: 0,
+    break: null,
   };
   const scheduled = scheduleNextCard(base, 0);
   return pushLog(scheduled, "🎪 You're in the lot. Doors in a few hours.");
 }
 
-function pushLog(run: RunState, text: string): RunState {
-  return {
-    ...run,
-    logSeq: run.logSeq + 1,
-    log: [{ id: run.logSeq + 1, text }, ...run.log].slice(0, 8),
-  };
-}
-
 function scheduleNextCard(run: RunState, from: number): RunState {
   const { seed, value } = randomInt(run.seed, CARD_INTERVAL.min, CARD_INTERVAL.max);
   return { ...run, seed, nextCardAt: from + value };
-}
-
-/** Applies a stat/world effect. Does not check for death — callers do that. */
-export function applyEffect(run: RunState, effect: Effect | undefined): RunState {
-  if (!effect) return run;
-  const stats: Stats = { ...run.stats };
-  if (effect.hydration) stats.hydration = clamp(stats.hydration + effect.hydration);
-  if (effect.energy) stats.energy = clamp(stats.energy + effect.energy);
-  if (effect.vibe) stats.vibe = clamp(stats.vibe + effect.vibe);
-  if (effect.sanity) stats.sanity = clamp(stats.sanity + effect.sanity);
-  if (effect.cash) stats.cash = Math.max(0, stats.cash + effect.cash);
-
-  let inventory = run.inventory;
-  if (effect.dropItem) {
-    const idx = inventory.findIndex((i) => i.id === effect.dropItem);
-    if (idx >= 0) inventory = inventory.filter((_, i) => i !== idx);
-  }
-  if (effect.dropRisk) {
-    const idx = inventory.findIndex((i) => i.risk === effect.dropRisk);
-    if (idx >= 0) inventory = inventory.filter((_, i) => i !== idx);
-  }
-  if (effect.addItem) {
-    const item = itemById(effect.addItem);
-    if (item && inventory.length < INVENTORY_SIZE) inventory = [...inventory, item];
-  }
-
-  return {
-    ...run,
-    stats,
-    inventory,
-    strikes: run.strikes + (effect.strike ?? 0),
-  };
 }
 
 function drainFor(run: RunState, dt: number): Stats {
@@ -179,8 +146,10 @@ function advancePhase(run: RunState): RunState {
   const idx = PHASE_ORDER.indexOf(run.phase);
   const next: Phase | undefined = PHASE_ORDER[idx + 1];
   if (!next) return endRun(run, "survived");
-  const moved: RunState = { ...run, phase: next, phaseElapsed: 0 };
-  return scheduleNextCard(pushLog(moved, phaseAnnouncement(next)), 0);
+  const moved: RunState = { ...run, phase: next, phaseElapsed: 0, break: null };
+  const announced = pushLog(moved, phaseAnnouncement(next));
+  if (next === "setBreak") return rollBreak(announced);
+  return scheduleNextCard(announced, 0);
 }
 
 function phaseAnnouncement(phase: Phase): string {
@@ -200,9 +169,15 @@ function phaseAnnouncement(phase: Phase): string {
   }
 }
 
-/** True while the game is waiting on the player and the clock should hold. */
+/**
+ * True while the game is waiting on the player and the clock should hold.
+ * Note that an in-progress set break is never paused — not even while an
+ * interruption is on screen. That is the entire point of the set break.
+ */
 export function isPaused(run: RunState): boolean {
-  return run.status === "over" || run.cardId !== null || run.resolution !== null;
+  if (run.status === "over") return true;
+  if (run.phase === "setBreak") return run.break?.ended ?? false;
+  return run.cardId !== null || run.resolution !== null;
 }
 
 export function activeCard(run: RunState): EventCard | null {
@@ -226,6 +201,9 @@ export function reduce(run: RunState, action: Action): RunState {
         phaseElapsed: run.phaseElapsed + dt,
         runElapsed: run.runElapsed + dt,
       };
+
+      // The break runs its own clock and its own menu instead of drawing cards.
+      if (next.phase === "setBreak") return checkDeath(tickBreak(next, dt));
 
       const dead = checkDeath(next);
       if (dead.status === "over") return dead;
@@ -263,9 +241,22 @@ export function reduce(run: RunState, action: Action): RunState {
     }
 
     case "dismiss": {
+      if (run.break?.ended) return advancePhase(run);
       if (!run.resolution) return run;
       return scheduleNextCard({ ...run, resolution: null }, run.phaseElapsed);
     }
+
+    case "startErrand":
+      return startErrand(run, action.errandId);
+
+    case "breakChoice":
+      return checkDeath(resolveInterruption(run, action.index));
+
+    case "holdPosition":
+      return holdPosition(run);
+
+    case "dismissFlash":
+      return dismissFlash(run);
 
     case "useItem": {
       const item = run.inventory[action.index];
