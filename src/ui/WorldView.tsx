@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { STEP_MS, ZONE_LABEL } from "../game/balance";
 import type { Direction, RunState } from "../game/types";
 import { facingTarget, zoneAt } from "../game/world/logic";
+import { facingNpc, talkCooling } from "../game/world/npcLogic";
 import { drawWorld, VIEW_H, VIEW_W } from "../render/renderer";
 import { palette } from "./theme";
 
@@ -122,6 +123,7 @@ export function WorldView({ run, onMove, onInteract, frozen }: Props) {
     return () => cancelAnimationFrame(raf);
   }, []);
 
+  const met = facingNpc(run);
   const target = facingTarget(run);
   const zone = zoneAt(run);
   const zoneText = ZONE_LABEL[zone];
@@ -194,7 +196,17 @@ export function WorldView({ run, onMove, onInteract, frozen }: Props) {
           whiteSpace: "nowrap",
         }}
       >
-        {target ? (
+        {met ? (
+          talkCooling(run, met.npc.id) > 0 ? (
+            <span style={{ color: palette.faint }}>
+              {met.def.title} — said their piece for now
+            </span>
+          ) : (
+            <span style={{ color: palette.text }}>
+              <b style={{ color: "#8fe0ff" }}>E</b> · Talk to {met.def.title}
+            </span>
+          )
+        ) : target ? (
           target.cooling > 0 ? (
             <span style={{ color: palette.faint }}>
               {target.label} — {Math.ceil(target.cooling)}s

@@ -1,10 +1,11 @@
 import type { RunState } from "../game/types";
 import { MAP_H, MAP_W, TILE } from "../game/world/maps";
 import { facingTarget, mapFor } from "../game/world/logic";
+import { facingNpc } from "../game/world/npcLogic";
 import { TILES } from "../game/world/tiles";
 import { drawTile } from "./atlas";
 import { PHASE_LIGHT } from "./palette";
-import { drawPlayer } from "./sprite";
+import { drawNpc, drawPlayer } from "./sprite";
 
 export const VIEW_W = MAP_W * TILE;
 export const VIEW_H = MAP_H * TILE;
@@ -32,6 +33,17 @@ function stageGlow(ctx: Ctx, run: RunState): void {
 
 /** Marks the object the player is facing so "press E" has an obvious subject. */
 function highlightTarget(ctx: Ctx, run: RunState, frame: number): void {
+  const met = facingNpc(run);
+  if (met) {
+    const pulse = 0.5 + 0.3 * Math.sin(frame * 0.12);
+    ctx.save();
+    ctx.globalAlpha = pulse;
+    ctx.strokeStyle = "#8fe0ff";
+    ctx.lineWidth = 1;
+    ctx.strokeRect(met.npc.x * TILE + 0.5, met.npc.y * TILE + 0.5, TILE - 1, TILE - 1);
+    ctx.restore();
+    return;
+  }
   const target = facingTarget(run);
   if (!target) return;
   const ready = target.cooling <= 0;
@@ -58,7 +70,12 @@ export function drawWorld(ctx: Ctx, run: RunState, frame: number, step: number):
     }
   }
 
-  drawPlayer(ctx, run.pos.x, run.pos.y, run.facing, step);
+  // Sort by row so someone standing lower overlaps someone standing higher.
+  const actors = [
+    ...run.npcs.map((n) => ({ y: n.y, draw: () => drawNpc(ctx, n.x, n.y, n.id, n.facing, frame) })),
+    { y: run.pos.y, draw: () => drawPlayer(ctx, run.pos.x, run.pos.y, run.facing, step) },
+  ].sort((a, b) => a.y - b.y);
+  for (const actor of actors) actor.draw();
 
   stageGlow(ctx, run);
 

@@ -12,6 +12,7 @@ import { WorldView } from "./ui/WorldView";
 import { font, palette, phaseSky } from "./ui/theme";
 
 const TICK_MS = 250;
+const WANDER_MS = 780;
 
 export default function App() {
   const [screen, setScreen] = useState<"title" | "run">("title");
@@ -38,6 +39,12 @@ function Run({ onExit }: { onExit: () => void }) {
 
   useEffect(() => {
     const id = setInterval(() => dispatch({ type: "tick", dt: TICK_MS / 1000 }), TICK_MS);
+    return () => clearInterval(id);
+  }, []);
+
+  // NPCs drift on their own slower clock, independent of the stat tick.
+  useEffect(() => {
+    const id = setInterval(() => dispatch({ type: "wanderNpcs" }), WANDER_MS);
     return () => clearInterval(id);
   }, []);
 

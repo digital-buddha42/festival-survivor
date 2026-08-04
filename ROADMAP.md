@@ -73,7 +73,7 @@ halves only pay off together, so they shipped together.
       thing on screen
 - [x] Animated lighting truss, crowd bob, hash-jittered crowd figures
 - [x] Event cards render as DOM over the canvas — the world stays visible
-- [ ] NPC sprites for Kyle, Henderson, Zara, The Guy
+- [x] NPC sprites for Kyle, Henderson, Zara, Deb and The Guy (landed in Phase 4)
 
 **The mechanic that makes it a game:** zones. The rail pays Vibe and charges
 Sanity; the open edges do the reverse. Neither is a safe place to park, so
@@ -81,7 +81,29 @@ Sanity; the open edges do the reverse. Neither is a safe place to park, so
 
 ---
 
-## Phase 4 — Spatial Consequences
+## Phase 4 — The Bladder, NPCs, Pause ✅
+
+- [x] Pause (P / Esc), covering the viewport and holding the set break too
+- [x] Bladder meter — fills passively, faster when you drink, empties only at a
+      porta. Relief scales with how badly you needed it; 100 causes an accident
+      once per run
+- [x] Four bladder-gated event cards behind a `bladderAbove` requirement
+- [x] Five wandering NPCs with their own conversation decks: Kyle, Officer
+      Henderson, Zara, Deb, The Guy
+- [x] Kyle walks toward the player, because being found by Kyle is the joke
+- [x] `npm run sim` — headless balance simulator, committed this time
+
+**Why the bladder matters more than it sounds:** hydration used to be free and
+unlimited, so drinking wasn't a decision. Now water fills a meter that bleeds
+Sanity and Vibe until you walk away from the show to deal with it.
+
+**Balance:** careful play survives 41%, deaths split evenly between Vibe and
+energy, every degenerate strategy at 0%. The simulator does not talk to NPCs,
+so that figure is a floor — exploring should beat it.
+
+---
+
+## Phase 5 — Spatial Consequences
 
 **Goal: the map and the systems stop being separate.**
 
@@ -90,10 +112,11 @@ Sanity; the open edges do the reverse. Neither is a safe place to park, so
 - [ ] Security patrol vision cones at Entry
 - [ ] Cards that reference where you're standing when they fire
 - [ ] Crowd that physically thickens toward the rail as the set builds
+- [ ] NPC memory that persists across a run (Zara's prices, Kyle's debt)
 
 ---
 
-## Phase 5 — Audio
+## Phase 6 — Audio
 
 - [ ] Web Audio API layer — no files, synthesized
 - [ ] Crowd noise bed that swells by phase
@@ -103,7 +126,7 @@ Sanity; the open edges do the reverse. Neither is a safe place to park, so
 
 ---
 
-## Phase 6 — Meta Progression
+## Phase 7 — Meta Progression
 
 - [ ] `localStorage` run history — last 20 runs, cause of death, score
 - [ ] Unlock system: characters, cards, venues
@@ -112,7 +135,7 @@ Sanity; the open edges do the reverse. Neither is a safe place to park, so
 
 ---
 
-## Phase 7 — Content & Polish
+## Phase 8 — Content & Polish
 
 - [ ] Expand to 100+ event cards
 - [ ] Multiple venues with distinct decks, heat, and break behaviour

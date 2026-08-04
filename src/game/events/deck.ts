@@ -5,6 +5,7 @@ import { BLADDER_CARDS } from "./cards.bladder";
 import { ENCORE_CARDS } from "./cards.encore";
 import { ENTRY_CARDS } from "./cards.entry";
 import { LOT_CARDS } from "./cards.lot";
+import { NPC_CARDS } from "./cards.npc";
 import { SHOW_CARDS } from "./cards.show";
 import { meetsRequirement, type EventCard } from "./types";
 
@@ -16,7 +17,11 @@ export const ALL_CARDS: EventCard[] = [
   ...BLADDER_CARDS,
 ];
 
-const BY_ID = new Map(ALL_CARDS.map((c) => [c.id, c]));
+/**
+ * NPC conversations are addressable by id but deliberately absent from
+ * ALL_CARDS: they fire when you walk up to someone, never on the timer.
+ */
+const BY_ID = new Map([...ALL_CARDS, ...NPC_CARDS].map((c) => [c.id, c]));
 
 export function cardById(id: string): EventCard | undefined {
   return BY_ID.get(id);

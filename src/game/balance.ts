@@ -230,6 +230,12 @@ export const BLADDER_LABEL: Array<{ at: number; text: string; urgent: boolean }>
   { at: 0, text: "", urgent: false },
 ];
 
+/**
+ * Seconds before the same person will talk to you again. Kyle actively walks
+ * toward the player, so without this you could stand still and farm him.
+ */
+export const TALK_COOLDOWN = 70;
+
 /** Milliseconds per grid step. Low enough to feel responsive, not twitchy. */
 export const STEP_MS = 110;
 

@@ -29,6 +29,12 @@ export interface Requirement {
 
 export interface EventCard {
   id: string;
+  /**
+   * Fired by walking up to someone rather than by the timer. Conversations are
+   * a deliberate player action, so their payouts are not scaled down the way
+   * random-event payouts are.
+   */
+  conversation?: boolean;
   phases: Phase[];
   flavor: CardFlavor;
   weight?: number;

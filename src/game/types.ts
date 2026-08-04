@@ -109,6 +109,17 @@ export interface RunState {
   bladder: number;
   /** Accidents are once-per-run humiliating, not a repeating tax. */
   hadAccident: boolean;
+  /** Everyone wandering the current map. Repopulated on every phase change. */
+  npcs: NpcInstance[];
+  /** Conversation ids already used this run, so nobody repeats themselves. */
+  talkedAbout: string[];
+}
+
+export interface NpcInstance {
+  id: string;
+  x: number;
+  y: number;
+  facing: Direction;
 }
 
 export type Action =
@@ -122,4 +133,5 @@ export type Action =
   | { type: "dismissFlash" }
   | { type: "move"; dir: Direction }
   | { type: "interact" }
-  | { type: "togglePause" };
+  | { type: "togglePause" }
+  | { type: "wanderNpcs" };

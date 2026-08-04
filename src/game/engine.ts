@@ -8,6 +8,7 @@ import {
   SCORING,
   STARTING_STATS,
   STRIKES_ALLOWED,
+  TALK_COOLDOWN,
   THRESHOLDS,
 } from "./balance";
 import { applyEffect, clamp, pushLog, scaleGains } from "./core";
@@ -24,6 +25,14 @@ import {
 } from "./setbreak/logic";
 import type { Action, Ending, EndingCause, Phase, RunState, Stats } from "./types";
 import { interact, move, spawnFor, tickWorld, zoneDrain } from "./world/logic";
+import {
+  facingNpc,
+  pickConversation,
+  populateNpcs,
+  talkCooldownKey,
+  talkCooling,
+  wanderNpcs,
+} from "./world/npcLogic";
 
 export { applyEffect };
 
@@ -87,8 +96,12 @@ export function createRun(seed = Date.now() >>> 0): RunState {
     paused: false,
     bladder: BLADDER.start,
     hadAccident: false,
+    npcs: [],
+    talkedAbout: [],
   };
-  const scheduled = scheduleNextCard(base, 0);
+  const placed = populateNpcs(base.phase, base.seed);
+  const peopled: RunState = { ...base, seed: placed.seed, npcs: placed.npcs };
+  const scheduled = scheduleNextCard(peopled, 0);
   return pushLog(scheduled, "🎪 You're in the lot. Doors in a few hours.");
 }
 
@@ -201,7 +214,11 @@ function advancePhase(run: RunState): RunState {
     cooldowns: {},
     toast: null,
   };
-  const announced = pushLog(moved, phaseAnnouncement(next));
+  const repopulated = populateNpcs(next, moved.seed);
+  const announced = pushLog(
+    { ...moved, seed: repopulated.seed, npcs: repopulated.npcs },
+    phaseAnnouncement(next)
+  );
   if (next === "setBreak") return rollBreak(announced);
   return scheduleNextCard(announced, 0);
 }
@@ -294,10 +311,11 @@ export function reduce(run: RunState, action: Action): RunState {
       );
       const outcome = choice.outcomes[Math.max(0, value)];
 
-      let next = applyEffect(
-        { ...run, seed },
-        outcome.effect && scaleGains(outcome.effect, CARD_GAIN_SCALE)
-      );
+      const effect =
+        outcome.effect && !card.conversation
+          ? scaleGains(outcome.effect, CARD_GAIN_SCALE)
+          : outcome.effect;
+      let next = applyEffect({ ...run, seed }, effect);
       next = { ...next, cardId: null, resolution: outcome.text };
       next = pushLog(next, `${card.emoji} ${card.title} — ${choice.label}`);
       return checkDeath(next);
@@ -319,7 +337,24 @@ export function reduce(run: RunState, action: Action): RunState {
 
     case "interact": {
       if (isPaused(run) || run.break) return run;
+      const met = facingNpc(run);
+      if (met) {
+        if (talkCooling(run, met.npc.id) > 0) return run;
+        const { seed, cardId } = pickConversation(run, met.def);
+        return {
+          ...run,
+          seed,
+          cardId,
+          talkedAbout: [...run.talkedAbout, cardId],
+          cooldowns: { ...run.cooldowns, [talkCooldownKey(met.npc.id)]: TALK_COOLDOWN },
+        };
+      }
       return checkDeath(interact(run));
+    }
+
+    case "wanderNpcs": {
+      if (isPaused(run)) return run;
+      return wanderNpcs(run);
     }
 
     case "startErrand":

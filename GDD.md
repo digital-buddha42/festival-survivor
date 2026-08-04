@@ -103,6 +103,24 @@ so a run doesn't repeat itself.
 
 Target mix per run: ~40% bits, ~30% clutch, ~20% traps, ~10% gambles.
 
+### The Bladder
+
+A fifth meter, tracked separately from the four stats because it works
+backwards: it fills toward danger instead of draining toward it.
+
+It fills passively over roughly eleven minutes, and much faster when you drink.
+It is never lethal on its own — it kills indirectly, by bleeding Sanity and
+Vibe in escalating bands (55 / 76 / 92) until you deal with it. Emptying it
+means finding a porta-potty, and relief scales with how badly you needed one:
+walking into one at 10% wastes the trip and the game says so. Reaching 100
+causes an accident, exactly once per run.
+
+The reason it exists: hydration was previously free and unlimited, so drinking
+was not a decision. The bladder is the price of water, and the porta trip is
+the price of the price — it takes you off the rail, which costs Vibe.
+
+---
+
 **Recurring NPCs** (they have names, and they remember):
 - 🧟 **Kyle** — a wook. Wants your water, your lighter, and 40 minutes of your
   time. Drains Sanity. Occasionally, inexplicably, saves your run.
@@ -113,6 +131,16 @@ Target mix per run: ~40% bits, ~30% clutch, ~20% traps, ~10% gambles.
 - 🎻 **Deb** — been on tour since '94. Gives advice that is either priceless or
   completely insane, with no tonal difference between the two.
 - 🕶️ **The Guy** — never named, always around. Sells you things. Zero warranty.
+
+NPCs wander the map and you talk to them by walking up and pressing E. A
+conversation is an ordinary event card drawn from that character's own pool, so
+it gets choices, requirements and weighted outcomes for free. Each person has a
+cooldown before they'll talk again — Kyle actively walks toward you, and
+without one you could stand still and farm him.
+
+Conversation payouts are *not* scaled down the way random-event payouts are.
+Talking to Zara is a deliberate act of exploration, so it pays like a world
+interaction rather than like something that happened to you.
 
 ---
 
