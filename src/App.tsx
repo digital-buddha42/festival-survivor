@@ -3,11 +3,12 @@ import { PHASE_SECONDS } from "./game/balance";
 import { activeCard, choiceEnabled, createRun, reduce } from "./game/engine";
 import { INTERRUPTION_BY_ID } from "./game/setbreak/data";
 import { availableErrands } from "./game/setbreak/logic";
-import type { RunState } from "./game/types";
+import type { Direction, RunState } from "./game/types";
 import { EventCardView, ResolutionView } from "./ui/EventCardView";
 import { InventoryStrip, LogPanel, PhaseHeader, RunOverScreen, TitleScreen } from "./ui/Screens";
 import { SetBreakView } from "./ui/SetBreakView";
 import { StatPanel } from "./ui/StatPanel";
+import { WorldView } from "./ui/WorldView";
 import { font, palette, phaseSky } from "./ui/theme";
 
 const TICK_MS = 250;
@@ -41,6 +42,9 @@ function Run({ onExit }: { onExit: () => void }) {
   }, []);
 
   const card = activeCard(run);
+
+  const onMove = useCallback((dir: Direction) => dispatch({ type: "move", dir }), []);
+  const onInteract = useCallback(() => dispatch({ type: "interact" }), []);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -95,11 +99,11 @@ function Run({ onExit }: { onExit: () => void }) {
   }
 
   const phaseProgress = Math.min(1, run.phaseElapsed / PHASE_SECONDS[run.phase]);
-  const waiting = !card && !run.resolution;
+  const overlay = card || run.resolution;
 
   return (
     <Shell run={run}>
-      <div style={{ width: "100%", maxWidth: 940 }}>
+      <div style={{ width: "100%", maxWidth: 1040 }}>
         <PhaseHeader run={run} />
         <div
           style={{
@@ -120,8 +124,8 @@ function Run({ onExit }: { onExit: () => void }) {
         </div>
 
         <div style={{ display: "flex", gap: 16, alignItems: "flex-start", flexWrap: "wrap" }}>
-          <div style={{ flex: "1 1 460px", minWidth: 300 }}>
-            {run.break && (
+          <div style={{ flex: "1 1 520px", minWidth: 320 }}>
+            {run.break ? (
               <SetBreakView
                 run={run}
                 onErrand={(errandId) => dispatch({ type: "startErrand", errandId })}
@@ -129,18 +133,47 @@ function Run({ onExit }: { onExit: () => void }) {
                 onHold={() => dispatch({ type: "holdPosition" })}
                 onContinue={() => dispatch({ type: "dismiss" })}
               />
+            ) : (
+              <div style={{ position: "relative" }}>
+                <WorldView
+                  run={run}
+                  onMove={onMove}
+                  onInteract={onInteract}
+                  frozen={Boolean(overlay)}
+                />
+                {overlay && (
+                  <div
+                    style={{
+                      position: "absolute",
+                      inset: 0,
+                      background: "rgba(6,6,11,0.86)",
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "center",
+                      padding: 14,
+                      boxSizing: "border-box",
+                      overflowY: "auto",
+                    }}
+                  >
+                    <div style={{ width: "100%" }}>
+                      {card && (
+                        <EventCardView
+                          card={card}
+                          enabled={card.choices.map((c) => choiceEnabled(run, c))}
+                          onChoose={(index) => dispatch({ type: "choose", index })}
+                        />
+                      )}
+                      {!card && run.resolution && (
+                        <ResolutionView
+                          text={run.resolution}
+                          onDismiss={() => dispatch({ type: "dismiss" })}
+                        />
+                      )}
+                    </div>
+                  </div>
+                )}
+              </div>
             )}
-            {!run.break && card && (
-              <EventCardView
-                card={card}
-                enabled={card.choices.map((c) => choiceEnabled(run, c))}
-                onChoose={(index) => dispatch({ type: "choose", index })}
-              />
-            )}
-            {!run.break && run.resolution && (
-              <ResolutionView text={run.resolution} onDismiss={() => dispatch({ type: "dismiss" })} />
-            )}
-            {!run.break && waiting && <Downtime run={run} />}
           </div>
 
           <div style={{ flex: "0 1 260px", minWidth: 240, display: "flex", flexDirection: "column", gap: 12 }}>
@@ -154,31 +187,6 @@ function Run({ onExit }: { onExit: () => void }) {
         </div>
       </div>
     </Shell>
-  );
-}
-
-/** Shown between cards. The quiet is part of the pacing. */
-function Downtime({ run }: { run: RunState }) {
-  const untilNext = Math.max(0, Math.ceil(run.nextCardAt - run.phaseElapsed));
-  return (
-    <div
-      style={{
-        background: "#0c0c14",
-        border: `1px solid ${palette.panelEdge}`,
-        padding: 40,
-        textAlign: "center",
-      }}
-    >
-      <div style={{ fontSize: 26, marginBottom: 16, opacity: 0.5 }}>· · ·</div>
-      <div style={{ fontSize: 8, color: palette.dim, lineHeight: 2.2 }}>
-        Nothing's happening right now.
-        <br />
-        Drink some water while you can.
-      </div>
-      <div style={{ fontSize: 6, color: palette.faint, marginTop: 20 }}>
-        SOMETHING IN ~{untilNext}s
-      </div>
-    </div>
   );
 }
 

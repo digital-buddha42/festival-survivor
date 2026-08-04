@@ -1,4 +1,5 @@
-import type { Phase, Stats } from "./types";
+import type { InteractionId, Zone } from "./world/tiles";
+import type { Phase, StatKey, Stats } from "./types";
 
 /**
  * Every tunable number in the game. Design iteration should never require
@@ -86,6 +87,104 @@ export const THRESHOLDS = {
   lockedInAt: 75,
   lockedInSanityMultiplier: 0.6,
 };
+
+/** Phases where the band is playing, so where position on the floor matters. */
+export const BAND_PHASES: Phase[] = ["setOne", "setTwo", "encore"];
+
+/**
+ * Per-second stat deltas layered on top of `DRAIN`, by the zone you're
+ * standing in. Positive drains, negative restores — same sign convention as
+ * `DRAIN`.
+ *
+ * This is the core spatial trade: the rail pays Vibe and charges Sanity, the
+ * open edges do the reverse. Neither is a safe place to park.
+ *
+ * The Vibe component only applies while the band is playing — standing in a
+ * field in the lot shouldn't cost you anything.
+ */
+export const ZONE_EFFECT: Record<Zone, Partial<Record<StatKey, number>>> = {
+  open: { vibe: 0.06, sanity: -0.07 },
+  neutral: {},
+  crowd: { vibe: -0.05, sanity: 0.05, hydration: 0.03 },
+  rail: { vibe: -0.11, sanity: 0.1, hydration: 0.06, energy: 0.02 },
+};
+
+export const ZONE_LABEL: Record<Zone, string> = {
+  open: "breathing room",
+  neutral: "",
+  crowd: "in the crowd",
+  rail: "ON THE RAIL",
+};
+
+export interface InteractionDef {
+  label: string;
+  /** Applied on use. Same shape as an event card effect. */
+  effect: Partial<Stats>;
+  /** Seconds before this object can be used again. */
+  cooldown: number;
+  /** Rotating flavour so a repeated interaction doesn't read identically. */
+  lines: string[];
+  /** Shown instead of the effect when you can't afford it. */
+  broke?: string;
+}
+
+export const INTERACTIONS: Record<InteractionId, InteractionDef> = {
+  water: {
+    label: "Drink",
+    effect: { hydration: 22 },
+    cooldown: 10,
+    lines: [
+      "💧 You drink until your teeth hurt. Worth it.",
+      "💧 Lukewarm and tastes like hose. You do not care.",
+      "💧 You fill up, drain it, and fill up again. Veteran move.",
+    ],
+  },
+  vendor: {
+    label: "Buy food",
+    effect: { energy: 24, cash: -9 },
+    cooldown: 12,
+    lines: [
+      "🌯 Nine dollars for a burrito the size of a thumb. It helps anyway.",
+      "🍕 The slice is cold in the middle. You inhale it standing up.",
+      "🌮 Two tacos and a paper towel. Genuinely restorative.",
+    ],
+    broke: "💸 You count your cash twice. Still not enough.",
+  },
+  porta: {
+    label: "Wait in line",
+    effect: { sanity: 14, vibe: -3 },
+    cooldown: 18,
+    lines: [
+      "🚽 Eleven minutes in line. You come out a calmer person.",
+      "🚽 You hold your breath the entire time and emerge reborn.",
+      "🚽 Someone left a headlamp on the hook. Small kindnesses.",
+    ],
+  },
+  merch: {
+    label: "Buy a shirt",
+    effect: { cash: -25, vibe: 12, sanity: 6 },
+    cooldown: 45,
+    lines: [
+      "👕 Twenty-five for a shirt you'll wear until it disintegrates.",
+      "👕 The design is objectively bad. You love it unconditionally.",
+      "👕 Last one in your size. That's a sign and you know it.",
+    ],
+    broke: "💸 You look at the price, then at your wallet, then walk away.",
+  },
+  camp: {
+    label: "Sit down",
+    effect: { energy: 12, sanity: 10 },
+    cooldown: 25,
+    lines: [
+      "⛺ You sit on a cooler for four minutes and it resets your entire life.",
+      "⛺ Somebody hands you a folding chair without a word. Legends.",
+      "⛺ You lie in the grass and stare at nothing. Highly effective.",
+    ],
+  },
+};
+
+/** Milliseconds per grid step. Low enough to feel responsive, not twitchy. */
+export const STEP_MS = 110;
 
 /** Seconds between event cards, rolled fresh each time. */
 export const CARD_INTERVAL = { min: 30, max: 60 };

@@ -12,6 +12,8 @@ export interface Stats {
 
 export type Phase = "lot" | "entry" | "setOne" | "setBreak" | "setTwo" | "encore";
 
+export type Direction = "up" | "down" | "left" | "right";
+
 export type RiskTier = "clean" | "grey" | "hot";
 
 export interface Item {
@@ -82,6 +84,16 @@ export interface RunState {
   logSeq: number;
   /** Present only during the setBreak phase. */
   break: BreakState | null;
+  /** Player position on the current phase's map, in tiles. */
+  pos: { x: number; y: number };
+  facing: Direction;
+  /**
+   * Seconds remaining before each world object can be used again, keyed by
+   * `${interactionId}@${x},${y}` so two water stations cool down separately.
+   */
+  cooldowns: Record<string, number>;
+  /** Transient one-liner from the last world interaction, shown over the map. */
+  toast: { text: string; ttl: number } | null;
 }
 
 export type Action =
@@ -92,4 +104,6 @@ export type Action =
   | { type: "startErrand"; errandId: string }
   | { type: "breakChoice"; index: number }
   | { type: "holdPosition" }
-  | { type: "dismissFlash" };
+  | { type: "dismissFlash" }
+  | { type: "move"; dir: Direction }
+  | { type: "interact" };

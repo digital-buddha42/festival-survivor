@@ -21,6 +21,7 @@ import {
   tickBreak,
 } from "./setbreak/logic";
 import type { Action, Ending, EndingCause, Phase, RunState, Stats } from "./types";
+import { interact, move, spawnFor, tickWorld, zoneDrain } from "./world/logic";
 
 export { applyEffect };
 
@@ -77,6 +78,10 @@ export function createRun(seed = Date.now() >>> 0): RunState {
     seed: seed >>> 0,
     logSeq: 0,
     break: null,
+    pos: spawnFor(PHASE_ORDER[0]),
+    facing: "down",
+    cooldowns: {},
+    toast: null,
   };
   const scheduled = scheduleNextCard(base, 0);
   return pushLog(scheduled, "🎪 You're in the lot. Doors in a few hours.");
@@ -89,17 +94,23 @@ function scheduleNextCard(run: RunState, from: number): RunState {
 
 function drainFor(run: RunState, dt: number): Stats {
   const base = DRAIN[run.phase];
+  const zone = zoneDrain(run);
   const s = run.stats;
 
   const energyMult = s.hydration < THRESHOLDS.parchedAt ? THRESHOLDS.parchedEnergyMultiplier : 1;
   const sanityMult = s.vibe > THRESHOLDS.lockedInAt ? THRESHOLDS.lockedInSanityMultiplier : 1;
   const vibeExtra = s.sanity < THRESHOLDS.unravelingAt ? THRESHOLDS.unravelingVibeDrain : 0;
 
+  const hydration = base.hydration + (zone.hydration ?? 0);
+  const energy = base.energy + (zone.energy ?? 0);
+  const vibe = base.vibe + vibeExtra + (zone.vibe ?? 0);
+  const sanity = base.sanity + (zone.sanity ?? 0);
+
   return {
-    hydration: clamp(s.hydration - base.hydration * dt),
-    energy: clamp(s.energy - base.energy * energyMult * dt),
-    vibe: clamp(s.vibe - (base.vibe + vibeExtra) * dt),
-    sanity: clamp(s.sanity - base.sanity * sanityMult * dt),
+    hydration: clamp(s.hydration - hydration * dt),
+    energy: clamp(s.energy - energy * energyMult * dt),
+    vibe: clamp(s.vibe - vibe * dt),
+    sanity: clamp(s.sanity - sanity * sanityMult * dt),
     cash: s.cash,
   };
 }
@@ -146,7 +157,17 @@ function advancePhase(run: RunState): RunState {
   const idx = PHASE_ORDER.indexOf(run.phase);
   const next: Phase | undefined = PHASE_ORDER[idx + 1];
   if (!next) return endRun(run, "survived");
-  const moved: RunState = { ...run, phase: next, phaseElapsed: 0, break: null };
+  const moved: RunState = {
+    ...run,
+    phase: next,
+    phaseElapsed: 0,
+    break: null,
+    // A new phase is a new map, so position and every object cooldown reset.
+    pos: spawnFor(next),
+    facing: "down",
+    cooldowns: {},
+    toast: null,
+  };
   const announced = pushLog(moved, phaseAnnouncement(next));
   if (next === "setBreak") return rollBreak(announced);
   return scheduleNextCard(announced, 0);
@@ -195,12 +216,15 @@ export function reduce(run: RunState, action: Action): RunState {
     case "tick": {
       if (isPaused(run)) return run;
       const dt = action.dt;
-      let next: RunState = {
-        ...run,
-        stats: drainFor(run, dt),
-        phaseElapsed: run.phaseElapsed + dt,
-        runElapsed: run.runElapsed + dt,
-      };
+      let next: RunState = tickWorld(
+        {
+          ...run,
+          stats: drainFor(run, dt),
+          phaseElapsed: run.phaseElapsed + dt,
+          runElapsed: run.runElapsed + dt,
+        },
+        dt
+      );
 
       // The break runs its own clock and its own menu instead of drawing cards.
       if (next.phase === "setBreak") return checkDeath(tickBreak(next, dt));
@@ -244,6 +268,16 @@ export function reduce(run: RunState, action: Action): RunState {
       if (run.break?.ended) return advancePhase(run);
       if (!run.resolution) return run;
       return scheduleNextCard({ ...run, resolution: null }, run.phaseElapsed);
+    }
+
+    case "move": {
+      if (isPaused(run) || run.break) return run;
+      return move(run, action.dir);
+    }
+
+    case "interact": {
+      if (isPaused(run) || run.break) return run;
+      return checkDeath(interact(run));
     }
 
     case "startErrand":

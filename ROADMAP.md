@@ -54,32 +54,42 @@ sprinting arrives 82%; reckless sprinting fails 67%.
 
 ---
 
-## Phase 3 — Canvas World
+## Phase 3 — Canvas World + Movement ✅
 
-**Goal: you can see the festival.**
+**Goal: the gaps between cards become gameplay.**
 
-- [ ] 16×16 tile renderer, nearest-neighbour upscale, fixed timestep loop
-- [ ] Hand-authored tile atlas (grass, path, stage, crowd, vendor, porta, tent)
-- [ ] Player sprite with 4-direction 2-frame walk cycle
+Originally this phase was renderer-only, with movement deferred to Phase 4.
+That split was wrong. A static world would have made the dead air prettier
+without making it playable, and the dead air was the actual complaint. The two
+halves only pay off together, so they shipped together.
+
+- [x] 16×16 tile renderer, nearest-neighbour upscale, rAF loop
+- [x] Procedural tile atlas — no image assets, every tile drawn in code
+- [x] Maps authored as string art, validated at load
+- [x] Player sprite with 4-direction 2-frame walk cycle
+- [x] Grid movement with collision, tap-to-step and held-key repeat
+- [x] Five interactable object types on per-object cooldowns
+- [x] Day/night tint per phase, eased off the stage so it stays the brightest
+      thing on screen
+- [x] Animated lighting truss, crowd bob, hash-jittered crowd figures
+- [x] Event cards render as DOM over the canvas — the world stays visible
 - [ ] NPC sprites for Kyle, Henderson, Zara, The Guy
-- [ ] Day/night tint pass driven by phase
-- [ ] Stage particles, crowd bob animation
-- [ ] Event cards render as DOM over the canvas
 
-**Done when:** the world is legible at a glance and the phase is readable from
-the palette alone.
+**The mechanic that makes it a game:** zones. The rail pays Vibe and charges
+Sanity; the open edges do the reverse. Neither is a safe place to park, so
+"where do I stand" is a live decision for the whole set.
 
 ---
 
-## Phase 4 — Movement & Spatial Play
+## Phase 4 — Spatial Consequences
 
-**Goal: position matters.**
+**Goal: the map and the systems stop being separate.**
 
-- [ ] Grid movement, collision, camera follow
 - [ ] Location-triggered events (walking to the water station *is* the errand)
 - [ ] Set break errands become physical routes across the map
-- [ ] Crowd density zones that drain Sanity by proximity
 - [ ] Security patrol vision cones at Entry
+- [ ] Cards that reference where you're standing when they fire
+- [ ] Crowd that physically thickens toward the rail as the set builds
 
 ---
 
