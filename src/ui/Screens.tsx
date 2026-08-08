@@ -1,7 +1,44 @@
+import { useCallback, useEffect, useState } from "react";
 import { PHASE_META, PHASE_ORDER } from "../game/balance";
 import type { RunRecord } from "../game/save";
 import type { Item, RunState } from "../game/types";
 import { font, palette, panel } from "./theme";
+
+function useMenuNav(count: number, onSelect: (i: number) => void) {
+  const [cursor, setCursor] = useState(0);
+  const clamped = Math.min(cursor, count - 1);
+
+  const onKey = useCallback(
+    (e: KeyboardEvent) => {
+      if (
+        e.key === "ArrowLeft" || e.key === "ArrowUp" ||
+        e.key === "a" || e.key === "A" ||
+        e.key === "w" || e.key === "W"
+      ) {
+        e.preventDefault();
+        setCursor((c) => (c - 1 + count) % count);
+      } else if (
+        e.key === "ArrowRight" || e.key === "ArrowDown" ||
+        e.key === "d" || e.key === "D" ||
+        e.key === "s" || e.key === "S"
+      ) {
+        e.preventDefault();
+        setCursor((c) => (c + 1) % count);
+      } else if (e.key === "Enter" || e.key === " " || e.key === "e" || e.key === "E") {
+        e.preventDefault();
+        onSelect(clamped);
+      }
+    },
+    [count, clamped, onSelect]
+  );
+
+  useEffect(() => {
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onKey]);
+
+  return clamped;
+}
 
 const CAUSE_LABEL: Record<string, string> = {
   hydration: "HEATSTROKE",
@@ -27,6 +64,23 @@ export function TitleScreen({
   onContinue?: () => void;
   history: RunRecord[];
 }) {
+  const actions = onContinue ? [onStart, onContinue] : [onStart];
+  const cursor = useMenuNav(actions.length, (i) => actions[i]());
+
+  const btnBase = (color: string, selected: boolean): React.CSSProperties => ({
+    background: selected ? `${color}18` : "transparent",
+    border: `2px solid ${color}`,
+    color,
+    padding: "14px 34px",
+    font,
+    fontSize: 10,
+    letterSpacing: 2,
+    cursor: "pointer",
+    textShadow: `0 0 10px ${color}`,
+    boxShadow: selected ? `0 0 28px ${color}88, inset 0 0 14px ${color}22` : `0 0 28px ${color}33`,
+    outline: "none",
+  });
+
   return (
     <div style={{ textAlign: "center", maxWidth: 520, padding: "0 20px" }}>
       <div style={{ fontSize: 52, marginBottom: 20 }}>🎪</div>
@@ -62,43 +116,21 @@ export function TitleScreen({
       <div style={{ display: "flex", gap: 14, justifyContent: "center", flexWrap: "wrap" }}>
         <button
           onClick={onStart}
-          style={{
-            background: "transparent",
-            border: `2px solid ${palette.green}`,
-            color: palette.green,
-            padding: "14px 34px",
-            font,
-            fontSize: 10,
-            letterSpacing: 2,
-            cursor: "pointer",
-            textShadow: `0 0 10px ${palette.green}`,
-            boxShadow: `0 0 28px ${palette.green}33`,
-          }}
+          style={btnBase(palette.green, cursor === 0)}
         >
-          ▶ NEW RUN
+          {cursor === 0 ? "▸" : "▶"} NEW RUN
         </button>
         {onContinue && (
           <button
             onClick={onContinue}
-            style={{
-              background: "transparent",
-              border: `2px solid ${palette.orange}`,
-              color: palette.orange,
-              padding: "14px 34px",
-              font,
-              fontSize: 10,
-              letterSpacing: 2,
-              cursor: "pointer",
-              textShadow: `0 0 10px ${palette.orange}`,
-              boxShadow: `0 0 28px ${palette.orange}33`,
-            }}
+            style={btnBase(palette.orange, cursor === 1)}
           >
-            ↩ CONTINUE
+            {cursor === 1 ? "▸" : "↩"} CONTINUE
           </button>
         )}
       </div>
       <p style={{ fontSize: 6, color: palette.faint, marginTop: 34, lineHeight: 2.2 }}>
-        1–3 PICK A CHOICE · ENTER CONTINUE · WASD MOVE · E INTERACT
+        WASD / ARROWS NAVIGATE · ENTER / E SELECT
       </p>
 
       {history.length > 0 && (
@@ -162,6 +194,8 @@ export function RunOverScreen({ run, onRestart }: { run: RunState; onRestart: ()
   const accent = survived ? palette.green : palette.red;
   const minutes = Math.floor(run.runElapsed / 60);
   const seconds = Math.floor(run.runElapsed % 60);
+
+  useMenuNav(1, () => onRestart());
 
   return (
     <div style={{ textAlign: "center", maxWidth: 520, padding: "0 20px" }}>
@@ -230,7 +264,7 @@ export function RunOverScreen({ run, onRestart }: { run: RunState; onRestart: ()
       <button
         onClick={onRestart}
         style={{
-          background: "transparent",
+          background: `${accent}18`,
           border: `2px solid ${accent}`,
           color: accent,
           padding: "13px 30px",
@@ -238,9 +272,11 @@ export function RunOverScreen({ run, onRestart }: { run: RunState; onRestart: ()
           fontSize: 9,
           letterSpacing: 2,
           cursor: "pointer",
+          boxShadow: `0 0 28px ${accent}88, inset 0 0 14px ${accent}22`,
+          outline: "none",
         }}
       >
-        ↺ RUN IT BACK ⏎
+        ▸ RUN IT BACK ⏎
       </button>
     </div>
   );

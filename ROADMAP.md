@@ -113,6 +113,9 @@ so that figure is a floor — exploring should beat it.
 - [ ] Cards that reference where you're standing when they fire
 - [ ] Crowd that physically thickens toward the rail as the set builds
 - [ ] NPC memory that persists across a run (Zara's prices, Kyle's debt)
+- [ ] "Hustle on lot" — an active thing to do during the Lot phase
+- [ ] Campsite variety: rival crew's campsite, strangers' campsite, random
+      encounters (not every campsite is your homies')
 
 ---
 

@@ -117,10 +117,7 @@ function Run({
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (run.status === "over") {
-        if (e.key === "Enter" || e.key === " ") onExit();
-        return;
-      }
+      if (run.status === "over") return;
       if (e.key === "p" || e.key === "P" || e.key === "Escape") {
         e.preventDefault();
         dispatch({ type: "togglePause" });
