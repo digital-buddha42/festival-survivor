@@ -116,19 +116,21 @@ so that figure is a floor — exploring should beat it.
 
 ---
 
-## Phase 6 — Audio
+## Phase 6 — Audio ✅
 
-- [ ] Web Audio API layer — no files, synthesized
-- [ ] Crowd noise bed that swells by phase
-- [ ] UI blips, stat-critical warning tone
+- [x] Web Audio API layer — no files, synthesized
+- [x] Crowd noise bed that swells by phase
+- [x] UI blips, stat-critical warning tone
+- [x] Mute toggle
+- [x] A stinger for set break starting. It should raise your heart rate.
 - [ ] Muffled band audio that gets louder as you approach the stage
-- [ ] A stinger for set break starting. It should raise your heart rate.
 
 ---
 
-## Phase 7 — Meta Progression
+## Phase 7 — Meta Progression ✅
 
-- [ ] `localStorage` run history — last 20 runs, cause of death, score
+- [x] `localStorage` run history — last 20 runs, cause of death, score
+- [x] Save/continue — auto-saves every 5s, resume on reload
 - [ ] Unlock system: characters, cards, venues
 - [ ] Run summary screen with a shareable one-line epitaph
 - [ ] Stats page (most common cause of death is the headline number)
@@ -141,7 +143,9 @@ so that figure is a floor — exploring should beat it.
 - [ ] Multiple venues with distinct decks, heat, and break behaviour
 - [ ] Character perks that actually change strategy
 - [ ] Balance pass against real playtest data
-- [ ] Mobile touch controls
+- [x] Mobile touch controls
+- [x] Error boundary
+- [x] Deployment readiness (Netlify _redirects, manifest, viewport meta)
 
 ---
 
