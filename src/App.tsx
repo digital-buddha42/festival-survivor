@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useReducer, useRef, useState } from "react";
+import { useGameAudio } from "./audio/useGameAudio";
+import { isMuted, setMuted } from "./audio/sfx";
 import { PHASE_SECONDS } from "./game/balance";
 import { activeCard, choiceEnabled, createRun, reduce } from "./game/engine";
 import { addRunToHistory, clearSave, getHistory, hasSave, loadRun, saveRun } from "./game/save";
@@ -105,6 +107,8 @@ function Run({
     }, SAVE_INTERVAL_MS);
     return () => clearInterval(id);
   }, []);
+
+  useGameAudio(run);
 
   const card = activeCard(run);
 
@@ -306,6 +310,36 @@ function PauseOverlay({ onResume }: { onResume: () => void }) {
   );
 }
 
+function MuteButton() {
+  const [muted, setMutedState] = useState(isMuted);
+  return (
+    <button
+      onClick={() => {
+        const next = !muted;
+        setMuted(next);
+        setMutedState(next);
+      }}
+      title={muted ? "Unmute" : "Mute"}
+      style={{
+        position: "fixed",
+        top: 10,
+        right: 10,
+        zIndex: 100,
+        background: "rgba(8,8,14,0.7)",
+        border: `1px solid ${palette.faint}`,
+        color: palette.dim,
+        font,
+        fontSize: 12,
+        padding: "6px 8px",
+        cursor: "pointer",
+        lineHeight: 1,
+      }}
+    >
+      {muted ? "🔇" : "🔊"}
+    </button>
+  );
+}
+
 function Shell({ run, children }: { run: RunState | null; children: React.ReactNode }) {
   const sky = run ? phaseSky[run.phase] : phaseSky.setOne;
   return (
@@ -324,6 +358,7 @@ function Shell({ run, children }: { run: RunState | null; children: React.ReactN
         boxSizing: "border-box",
       }}
     >
+      <MuteButton />
       {children}
     </div>
   );
