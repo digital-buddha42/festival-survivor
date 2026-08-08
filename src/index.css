@@ -28,6 +28,11 @@ button {
   color: #07070b;
 }
 
+html {
+  touch-action: manipulation;
+  overscroll-behavior: none;
+}
+
 @keyframes pulse {
   0%,
   100% {

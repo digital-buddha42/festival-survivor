@@ -5,6 +5,7 @@ import { facingTarget, zoneAt } from "../game/world/logic";
 import { facingNpc, talkCooling } from "../game/world/npcLogic";
 import { drawWorld, VIEW_H, VIEW_W } from "../render/renderer";
 import { palette } from "./theme";
+import { TouchControls } from "./TouchControls";
 
 /** Grace period after the first step before held-key repeat kicks in. */
 const REPEAT_DELAY_MS = 190;
@@ -123,6 +124,8 @@ export function WorldView({ run, onMove, onInteract, frozen }: Props) {
     return () => cancelAnimationFrame(raf);
   }, []);
 
+  const [hasTouch] = useState(() => "ontouchstart" in window || navigator.maxTouchPoints > 0);
+
   const met = facingNpc(run);
   const target = facingTarget(run);
   const zone = zoneAt(run);
@@ -220,6 +223,10 @@ export function WorldView({ run, onMove, onInteract, frozen }: Props) {
           <span style={{ color: palette.faint }}>WASD / ARROWS TO MOVE · E TO INTERACT</span>
         )}
       </div>
+
+      {hasTouch && (
+        <TouchControls onMove={onMove} onInteract={onInteract} frozen={frozen} />
+      )}
     </div>
   );
 }
