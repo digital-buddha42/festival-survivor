@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useReducer, useState } from "react";
+import { useCallback, useEffect, useReducer, useRef, useState } from "react";
 import { PHASE_SECONDS } from "./game/balance";
 import { activeCard, choiceEnabled, createRun, reduce } from "./game/engine";
+import { addRunToHistory, clearSave, getHistory, hasSave, loadRun, saveRun } from "./game/save";
 import { INTERRUPTION_BY_ID } from "./game/setbreak/data";
 import { availableErrands } from "./game/setbreak/logic";
 import type { Direction, RunState } from "./game/types";
@@ -17,25 +18,56 @@ const WANDER_MS = 780;
 export default function App() {
   const [screen, setScreen] = useState<"title" | "run">("title");
   const [runKey, setRunKey] = useState(0);
+  const [resumeState, setResumeState] = useState<RunState | null>(null);
+  const [history, setHistory] = useState(getHistory);
 
   const startRun = useCallback(() => {
+    clearSave();
+    setResumeState(null);
     setRunKey((k) => k + 1);
     setScreen("run");
+  }, []);
+
+  const continueRun = useCallback(() => {
+    const saved = loadRun();
+    if (!saved) return;
+    setResumeState(saved);
+    setRunKey((k) => k + 1);
+    setScreen("run");
+  }, []);
+
+  const onExit = useCallback(() => {
+    setResumeState(null);
+    setHistory(getHistory());
+    setScreen("title");
   }, []);
 
   if (screen === "title") {
     return (
       <Shell run={null}>
-        <TitleScreen onStart={startRun} />
+        <TitleScreen
+          onStart={startRun}
+          onContinue={hasSave() ? continueRun : undefined}
+          history={history}
+        />
       </Shell>
     );
   }
 
-  return <Run key={runKey} onExit={() => setScreen("title")} />;
+  return <Run key={runKey} resumeState={resumeState} onExit={onExit} />;
 }
 
-function Run({ onExit }: { onExit: () => void }) {
-  const [run, dispatch] = useReducer(reduce, undefined, () => createRun());
+const SAVE_INTERVAL_MS = 5000;
+
+function Run({
+  resumeState,
+  onExit,
+}: {
+  resumeState: RunState | null;
+  onExit: () => void;
+}) {
+  const [run, dispatch] = useReducer(reduce, resumeState, (saved) => saved ?? createRun());
+  const lastPhaseRef = useRef(run.phase);
 
   useEffect(() => {
     const id = setInterval(() => dispatch({ type: "tick", dt: TICK_MS / 1000 }), TICK_MS);
@@ -45,6 +77,32 @@ function Run({ onExit }: { onExit: () => void }) {
   // NPCs drift on their own slower clock, independent of the stat tick.
   useEffect(() => {
     const id = setInterval(() => dispatch({ type: "wanderNpcs" }), WANDER_MS);
+    return () => clearInterval(id);
+  }, []);
+
+  // Save on phase change; record history when the run ends.
+  useEffect(() => {
+    if (run.phase !== lastPhaseRef.current) {
+      lastPhaseRef.current = run.phase;
+      saveRun(run);
+    }
+  }, [run.phase, run]);
+
+  const recordedRef = useRef(false);
+  useEffect(() => {
+    if (run.status === "over" && !recordedRef.current) {
+      recordedRef.current = true;
+      clearSave();
+      addRunToHistory(run);
+    }
+  }, [run.status, run]);
+
+  const runRef = useRef(run);
+  runRef.current = run;
+  useEffect(() => {
+    const id = setInterval(() => {
+      if (runRef.current.status !== "over") saveRun(runRef.current);
+    }, SAVE_INTERVAL_MS);
     return () => clearInterval(id);
   }, []);
 

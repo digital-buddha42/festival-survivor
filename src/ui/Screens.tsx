@@ -1,8 +1,32 @@
 import { PHASE_META, PHASE_ORDER } from "../game/balance";
+import type { RunRecord } from "../game/save";
 import type { Item, RunState } from "../game/types";
 import { font, palette, panel } from "./theme";
 
-export function TitleScreen({ onStart }: { onStart: () => void }) {
+const CAUSE_LABEL: Record<string, string> = {
+  hydration: "HEATSTROKE",
+  energy: "BONKED",
+  vibe: "CHECKED OUT",
+  sanity: "LOST IT",
+  strikes: "EJECTED",
+  survived: "SURVIVED",
+};
+
+function formatDuration(s: number): string {
+  const m = Math.floor(s / 60);
+  const sec = Math.floor(s % 60);
+  return `${m}:${String(sec).padStart(2, "0")}`;
+}
+
+export function TitleScreen({
+  onStart,
+  onContinue,
+  history,
+}: {
+  onStart: () => void;
+  onContinue?: () => void;
+  history: RunRecord[];
+}) {
   return (
     <div style={{ textAlign: "center", maxWidth: 520, padding: "0 20px" }}>
       <div style={{ fontSize: 52, marginBottom: 20 }}>🎪</div>
@@ -35,26 +59,99 @@ export function TitleScreen({ onStart }: { onStart: () => void }) {
         <br />
         THE GATE, TWO SETS AND AN ENCORE.
       </p>
-      <button
-        onClick={onStart}
-        style={{
-          background: "transparent",
-          border: `2px solid ${palette.green}`,
-          color: palette.green,
-          padding: "14px 34px",
-          font,
-          fontSize: 10,
-          letterSpacing: 2,
-          cursor: "pointer",
-          textShadow: `0 0 10px ${palette.green}`,
-          boxShadow: `0 0 28px ${palette.green}33`,
-        }}
-      >
-        ▶ START A RUN
-      </button>
+      <div style={{ display: "flex", gap: 14, justifyContent: "center", flexWrap: "wrap" }}>
+        <button
+          onClick={onStart}
+          style={{
+            background: "transparent",
+            border: `2px solid ${palette.green}`,
+            color: palette.green,
+            padding: "14px 34px",
+            font,
+            fontSize: 10,
+            letterSpacing: 2,
+            cursor: "pointer",
+            textShadow: `0 0 10px ${palette.green}`,
+            boxShadow: `0 0 28px ${palette.green}33`,
+          }}
+        >
+          ▶ NEW RUN
+        </button>
+        {onContinue && (
+          <button
+            onClick={onContinue}
+            style={{
+              background: "transparent",
+              border: `2px solid ${palette.orange}`,
+              color: palette.orange,
+              padding: "14px 34px",
+              font,
+              fontSize: 10,
+              letterSpacing: 2,
+              cursor: "pointer",
+              textShadow: `0 0 10px ${palette.orange}`,
+              boxShadow: `0 0 28px ${palette.orange}33`,
+            }}
+          >
+            ↩ CONTINUE
+          </button>
+        )}
+      </div>
       <p style={{ fontSize: 6, color: palette.faint, marginTop: 34, lineHeight: 2.2 }}>
-        1–3 PICK A CHOICE · ENTER CONTINUE
+        1–3 PICK A CHOICE · ENTER CONTINUE · WASD MOVE · E INTERACT
       </p>
+
+      {history.length > 0 && (
+        <div style={{ marginTop: 40 }}>
+          <div
+            style={{
+              fontSize: 6,
+              color: palette.dim,
+              letterSpacing: 2,
+              marginBottom: 14,
+            }}
+          >
+            PAST RUNS
+          </div>
+          <div
+            style={{
+              ...panel({ textAlign: "left" }),
+              maxHeight: 200,
+              overflowY: "auto",
+            }}
+          >
+            {history.slice(0, 10).map((r, i) => {
+              const survived = r.cause === "survived";
+              return (
+                <div
+                  key={`${r.timestamp}-${i}`}
+                  style={{
+                    display: "flex",
+                    justifyContent: "space-between",
+                    alignItems: "center",
+                    fontSize: 6,
+                    color: survived ? palette.green : palette.dim,
+                    lineHeight: 2.8,
+                    borderBottom: i < history.length - 1 ? `1px solid ${palette.faint}` : "none",
+                    paddingBottom: 4,
+                    marginBottom: 4,
+                    gap: 8,
+                  }}
+                >
+                  <span style={{ flex: "0 0 auto" }}>
+                    {PHASE_META[r.phase as keyof typeof PHASE_META]?.emoji ?? "?"}{" "}
+                    {CAUSE_LABEL[r.cause] ?? r.cause}
+                  </span>
+                  <span style={{ color: palette.faint }}>{formatDuration(r.duration)}</span>
+                  <span style={{ color: palette.orange, minWidth: 50, textAlign: "right" }}>
+                    {r.score} pts
+                  </span>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
     </div>
   );
 }
