@@ -1,0 +1,29 @@
+name: Feature Idea / Suggestion
+description: Something you wish the game had
+labels: ["idea"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Got an idea? Drop it here. No idea is too weird for a festival game.
+  - type: textarea
+    id: idea
+    attributes:
+      label: What's the idea?
+      placeholder: "Describe what you'd like to see in the game."
+    validations:
+      required: true
+  - type: textarea
+    id: why
+    attributes:
+      label: Why would it be fun?
+      placeholder: "What would it add to the experience?"
+  - type: dropdown
+    id: scope
+    attributes:
+      label: How big does this feel?
+      options:
+        - Small (new event card, tweak something existing)
+        - Medium (new mechanic or system)
+        - Large (new game mode, major rework)
+        - No idea

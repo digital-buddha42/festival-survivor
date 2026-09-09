@@ -1,0 +1,38 @@
+name: Balance / Gameplay Feedback
+description: Too hard, too easy, something feels off
+labels: ["balance"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        The game is actively being balanced. Your gut reactions are valuable data.
+  - type: dropdown
+    id: difficulty
+    attributes:
+      label: Overall, how did it feel?
+      options:
+        - Way too hard (never got close to surviving)
+        - A bit too hard
+        - About right
+        - A bit too easy
+        - Way too easy (survived without trying)
+    validations:
+      required: true
+  - type: input
+    id: furthest
+    attributes:
+      label: Furthest you've made it
+      placeholder: "e.g. Set Two, halfway through Encore, etc."
+  - type: textarea
+    id: feedback
+    attributes:
+      label: What felt off?
+      description: Anything about pacing, stat drain, events, items, the set break, etc.
+      placeholder: "e.g. Hydration drains way too fast in Set One, the set break timer is too short..."
+    validations:
+      required: true
+  - type: textarea
+    id: strategy
+    attributes:
+      label: What strategy were you trying?
+      placeholder: "e.g. Stayed near the rail the whole time, hoarded items, sprinted every break..."
