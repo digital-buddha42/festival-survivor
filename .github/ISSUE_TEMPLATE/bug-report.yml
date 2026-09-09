@@ -1,0 +1,49 @@
+name: Bug Report
+description: Something broke or behaved weirdly
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for playing! Describe what went wrong and we'll try to fix it.
+  - type: input
+    id: device
+    attributes:
+      label: Device / Browser
+      description: What were you playing on?
+      placeholder: "e.g. iPhone 15 Safari, Chrome on Windows, etc."
+    validations:
+      required: true
+  - type: dropdown
+    id: phase
+    attributes:
+      label: What phase were you in?
+      options:
+        - Title screen
+        - The Lot
+        - Entry / The Gate
+        - Set One
+        - Set Break
+        - Set Two
+        - Encore
+        - Game Over screen
+        - Not sure
+    validations:
+      required: true
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      placeholder: "Describe what you saw or what went wrong."
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What should have happened?
+      placeholder: "What were you expecting instead?"
+  - type: textarea
+    id: extra
+    attributes:
+      label: Anything else?
+      placeholder: "Screenshots, console errors, steps to reproduce, etc."
