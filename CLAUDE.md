@@ -42,9 +42,11 @@ The contract: React owns state, GameWorld owns pixels. State flows one way: App 
 
 **NPCs:** security guards (patrol paths, vision cones), wooks (follow player), dealers (sell items)
 
-**Stats:** hydration, energy, vibe, bladder (bladder fills based on what you consume)
+**Stats:** hydration, energy, vibe, bladder (bladder fills based on what you consume), headyPoints (accrued in stage zone during active phases)
 
 **Other systems:** cash earning, rep, set streak multiplier, crew shield mechanic, strikes system
+
+**Concert attendance mechanic:** `SetPhase` defines named show phases (Pre-show, Opener, Headliner) with `startStep`, `endStep`, `headyMult`, `surpriseChance`, `isHeadliner`. `VENUE_SCHEDULES` maps venue key → `SetPhase[]`. `distToNearestStage()` and `calcPositionQuality()` are module-level helpers. Key state: `headyPoints`, `currentPhase`, `arrivalStep`, `inStageZone`, `positionQuality`. All have paired refs to avoid stale closures in `useEffect([steps])`. Arrival timing bonus fires once when headliner starts if player was already in zone. Boredom events trigger at 50 pre-show zone steps, then every 20 after. Surprise events fire once per phase keyed by `phase.startStep` using `surpriseFiredRef`. Win screen shows heady score with 5-tier rating.
 
 ## 3D Rendering Details
 - GTA-style top-down camera: PerspectiveCamera FOV 52, position y=14 z+10 from target
@@ -57,7 +59,7 @@ The contract: React owns state, GameWorld owns pixels. State flows one way: App 
 
 ## What's NOT Built Yet (Roadmap)
 1. **Tutorial/demo for first two venues** — GTA-style onboarding, walk player through mechanics one at a time, disable security initially at The Rusty Nail
-2. **Concert attendance mechanic** — player must reach STAGE tile and stay in the zone during a timed set window; generates XP and vibe
+2. ~~**Concert attendance mechanic**~~ ✅ DONE — `SetPhase` schedules, heady points, boredom/surprise events, win screen rating
 3. **XP + leveling system** — earn XP from attending sets, surviving close calls, completing runs; each level unlocks something
 4. **Larger scrolling maps** — expand from 20×15 to 40×30+ with camera viewport staying centered and respecting map edges
 5. **NPC dialogue** — situational one-liners from guards, wooks, dealers reacting to player state
