@@ -235,6 +235,88 @@ const STAGE_MOMENTS = [
   "🎺 Horn section in the encore. Unexpected perfection.",
 ];
 
+interface SetPhase {
+  name: string;
+  startStep: number;
+  endStep: number;
+  headyMult: number;
+  surpriseChance?: number;
+  isHeadliner?: boolean;
+}
+
+interface BoredomEventDef {
+  text: string;
+  yesStats?: Partial<Stats>;
+  noStats?: Partial<Stats>;
+  yesMove?: boolean;
+  noSecurity?: boolean;
+  autoStats?: Partial<Stats>;
+  autoHeady?: number;
+}
+
+interface SurpriseEventDef { text: string; headyDelta: number; vibeDelta: number; }
+
+const VENUE_SCHEDULES: Record<string, SetPhase[]> = {
+  diveBar:[
+    {name:"Pre-show",startStep:0,endStep:30,headyMult:0},
+    {name:"Opener",startStep:30,endStep:60,headyMult:0.5,surpriseChance:0.05},
+    {name:"Headliner",startStep:60,endStep:150,headyMult:1.0,isHeadliner:true},
+  ],
+  theater:[
+    {name:"Pre-show",startStep:0,endStep:40,headyMult:0},
+    {name:"Opener",startStep:40,endStep:80,headyMult:0.5,surpriseChance:0.08},
+    {name:"Set Break",startStep:80,endStep:100,headyMult:0},
+    {name:"Headliner",startStep:100,endStep:200,headyMult:1.2,isHeadliner:true},
+  ],
+  amphitheater:[
+    {name:"Pre-show",startStep:0,endStep:40,headyMult:0},
+    {name:"Opener",startStep:40,endStep:90,headyMult:0.5,surpriseChance:0.1},
+    {name:"Break",startStep:90,endStep:110,headyMult:0},
+    {name:"Headliner",startStep:110,endStep:230,headyMult:1.3,isHeadliner:true},
+  ],
+  smallFest:[
+    {name:"Pre-show",startStep:0,endStep:30,headyMult:0},
+    {name:"Opener",startStep:30,endStep:80,headyMult:0.6,surpriseChance:0.12},
+    {name:"Headliner",startStep:80,endStep:170,headyMult:1.4,isHeadliner:true},
+  ],
+  bonnaroo:[
+    {name:"Pre-show",startStep:0,endStep:30,headyMult:0},
+    {name:"Opener",startStep:30,endStep:70,headyMult:0.6,surpriseChance:0.15},
+    {name:"Headliner",startStep:70,endStep:190,headyMult:1.5,surpriseChance:0.2,isHeadliner:true},
+  ],
+  dicks:[
+    {name:"Pre-show",startStep:0,endStep:40,headyMult:0},
+    {name:"Set 1",startStep:40,endStep:130,headyMult:1.5,surpriseChance:0.25,isHeadliner:true},
+    {name:"Set Break",startStep:130,endStep:160,headyMult:0},
+    {name:"Set 2",startStep:160,endStep:280,headyMult:2.0,surpriseChance:0.3},
+    {name:"Encore",startStep:280,endStep:310,headyMult:2.5,surpriseChance:0.4},
+  ],
+  roskilde:[
+    {name:"Pre-show",startStep:0,endStep:30,headyMult:0},
+    {name:"Opener",startStep:30,endStep:80,headyMult:0.6,surpriseChance:0.15},
+    {name:"Headliner",startStep:80,endStep:200,headyMult:1.6,surpriseChance:0.25,isHeadliner:true},
+  ],
+};
+
+const BOREDOM_EVENTS: BoredomEventDef[] = [
+  {text:"You've been standing here 45 minutes. Buy a beer?",yesStats:{vibe:5,cash:-8},noStats:{vibe:-5}},
+  {text:"Some rando won't stop talking to you. -8 vibe.",autoStats:{vibe:-8}},
+  {text:"Soundcheck snippet is actually fire.",autoStats:{vibe:10},autoHeady:5},
+  {text:"Security is eyeing you. Move around a bit?",yesMove:true,noSecurity:true},
+];
+
+const OPENER_SURPRISES: SurpriseEventDef[] = [
+  {text:"Headliner member sits in for a song!",headyDelta:15,vibeDelta:0},
+  {text:"Rare cover song — nobody expected this.",headyDelta:10,vibeDelta:10},
+  {text:"The opener is way better than expected.",headyDelta:0,vibeDelta:20},
+];
+
+const HEADLINER_SURPRISES: SurpriseEventDef[] = [
+  {text:"They opened with a song they haven't played in 10 years!",headyDelta:20,vibeDelta:0},
+  {text:"The light show is absolutely incredible.",headyDelta:15,vibeDelta:0},
+  {text:"BUST OUT! They played a song from 1993!",headyDelta:25,vibeDelta:0},
+];
+
 const WOOK_ENCOUNTERS = [
   {text:"🧟 A wook asks to 'borrow' $10. You hesitate... they already have it.",effect:{cash:-10}},
   {text:"🧟 Wook grabs your lighter and vanishes into the crowd.",effect:{}},
@@ -267,7 +349,9 @@ type Modal =
   | { type: "homie"; homie: string; options: HomieOption[] }
   | { type: "accident" }
   | { type: "pause" }
-  | { type: "vibemilestone"; threshold: number; bonus: number };
+  | { type: "vibemilestone"; threshold: number; bonus: number }
+  | { type: "boredom"; idx: number }
+  | { type: "surprise"; text: string; headyDelta: number; vibeDelta: number };
 type VenueKey = keyof typeof VENUES;
 type VenueData = typeof VENUES[VenueKey] & { key: VenueKey };
 type AvatarData = typeof AVATARS[number];
@@ -335,6 +419,28 @@ function getTileActions(tile: number): string[] {
 }
 
 
+function distToNearestStage(map: number[][], px: number, py: number): number {
+  let minDist = 999;
+  for (let r = 0; r < ROWS; r++) {
+    for (let c = 0; c < COLS; c++) {
+      if (map[r][c] === T.STAGE) {
+        const d = Math.abs(c - px) + Math.abs(r - py);
+        if (d < minDist) minDist = d;
+      }
+    }
+  }
+  return minDist;
+}
+
+function calcPositionQuality(map: number[][], px: number, py: number, guards: Guard[]): number {
+  const dist = distToNearestStage(map, px, py);
+  let q = dist <= 1 ? 60 : dist <= 4 ? 100 : dist === 5 ? 75 : dist <= 8 ? 45 : 15;
+  for (const g of guards) {
+    if (Math.abs(g.x - px) + Math.abs(g.y - py) <= 3) { q -= 35; break; }
+  }
+  return Math.max(0, q);
+}
+
 export default function FestivalSurvivor() {
   const [screen, setScreen] = useState("title");
   const [avatar, setAvatar] = useState<AvatarData | null>(null);
@@ -360,6 +466,11 @@ export default function FestivalSurvivor() {
   const [modalCursor, setModalCursor] = useState(0);
   const [inventoryCursor, setInventoryCursor] = useState(0);
   const [bladder, setBladder] = useState(0);
+  const [headyPoints, setHeadyPoints] = useState(0);
+  const [currentPhase, setCurrentPhase] = useState<SetPhase | null>(null);
+  const [arrivalStep, setArrivalStep] = useState<number | null>(null);
+  const [inStageZone, setInStageZone] = useState(false);
+  const [positionQuality, setPositionQuality] = useState(0);
   const gameRef = useRef<HTMLDivElement>(null);
   const vibeMilestonesRef = useRef<Set<number>>(new Set());
   const mountRef = useRef<HTMLDivElement>(null);
@@ -368,9 +479,22 @@ export default function FestivalSurvivor() {
   const stepRef = useRef(0);
   const posRef = useRef({x:10,y:8});
   const statsRef = useRef(stats);
+  const headyPointsRef = useRef(0);
+  const inStageZoneRef = useRef(false);
+  const arrivalStepRef = useRef<number | null>(null);
+  const currentPhaseRef = useRef<SetPhase | null>(null);
+  const positionQualityRef = useRef(0);
+  const stepsInPreShowZoneRef = useRef(0);
+  const lastBoredomStepRef = useRef(0);
+  const surpriseFiredRef = useRef<Set<number>>(new Set());
+  const headlinerBonusAppliedRef = useRef(false);
+  const crewShieldRef = useRef(false);
+  const modalRef = useRef<Modal | null>(null);
 
   useEffect(()=>{ statsRef.current=stats; },[stats]);
   useEffect(()=>{ posRef.current=playerPos; },[playerPos]);
+  useEffect(()=>{ crewShieldRef.current=crewShield; },[crewShield]);
+  useEffect(()=>{ modalRef.current=modal; },[modal]);
   useEffect(()=>{ setCursor(0); },[screen]);
   useEffect(()=>{ setModalCursor(0); },[modal]);
   useEffect(()=>{ setInventoryCursor(0); },[showInventory]);
@@ -458,6 +582,15 @@ export default function FestivalSurvivor() {
     setCrewShield(false);
     setBladder(0);
     vibeMilestonesRef.current=new Set();
+    setHeadyPoints(0); headyPointsRef.current=0;
+    setCurrentPhase(null); currentPhaseRef.current=null;
+    setArrivalStep(null); arrivalStepRef.current=null;
+    setInStageZone(false); inStageZoneRef.current=false;
+    setPositionQuality(0); positionQualityRef.current=0;
+    stepsInPreShowZoneRef.current=0;
+    lastBoredomStepRef.current=0;
+    surpriseFiredRef.current=new Set();
+    headlinerBonusAppliedRef.current=false;
     setModal(null);
     setShowInventory(false);
     setLog([`🎪 Welcome to ${v.name}!`,`Space/Enter near tiles to interact. I = inventory.`]);
@@ -632,6 +765,18 @@ export default function FestivalSurvivor() {
         } else if(modal.type==="homie"){
           if(modalCursor>=modal.options.length) setModal(null);
           else resolveHomie(modal.options[modalCursor]);
+        } else if(modal.type==="boredom"){
+          const ev=BOREDOM_EVENTS[modal.idx];
+          if(ev.yesStats||ev.yesMove||ev.noSecurity){
+            if(modalCursor===0){
+              if(ev.yesStats){setStats(p=>{const n={...p} as Record<string,number>;(Object.entries(ev.yesStats!) as [string,number][]).forEach(([k,v])=>{n[k]=Math.max(0,Math.min(k==="cash"?9999:100,(n[k]||0)+v));});return n as unknown as Stats;});}
+              if(ev.yesMove){setPlayerPos(p=>({...p,y:Math.min(ROWS-1,p.y+1)}));addLog("🚶 You moved back a bit.");}
+            } else {
+              if(ev.noStats){setStats(p=>{const n={...p} as Record<string,number>;(Object.entries(ev.noStats!) as [string,number][]).forEach(([k,v])=>{n[k]=Math.max(0,Math.min(k==="cash"?9999:100,(n[k]||0)+v));});return n as unknown as Stats;});}
+              if(ev.noSecurity) handleSecurityCheck();
+            }
+            setModal(null);
+          } else { resolveModal(); }
         } else {
           resolveModal();
         }
@@ -656,6 +801,7 @@ export default function FestivalSurvivor() {
         if(modal.type==="tile") max=getTileActions(modal.tile).length-1;
         else if(modal.type==="dealer"&&venue) max=(VENUE_ITEMS[venue.key as keyof typeof VENUE_ITEMS]||[]).length+inventory.length;
         else if(modal.type==="homie") max=modal.options.length;
+        else if(modal.type==="boredom"){const ev=BOREDOM_EVENTS[modal.idx];if(ev.yesStats||ev.yesMove||ev.noSecurity) max=1;}
         setModalCursor(c=>Math.min(max,c+1)); return;
       }
       return;
@@ -694,6 +840,15 @@ export default function FestivalSurvivor() {
       const ns=stepRef.current+1;
       stepRef.current=ns;
       setSteps(ns);
+      // Stage zone tracking
+      const stageDist=distToNearestStage(venue.map,newX,newY);
+      const isInZone=stageDist<=5;
+      setInStageZone(isInZone);
+      inStageZoneRef.current=isInZone;
+      if(isInZone&&arrivalStepRef.current===null){
+        setArrivalStep(ns);
+        arrivalStepRef.current=ns;
+      }
       const atStage=venue.map[newY][newX]===T.STAGE||venue.map[newY][newX]===T.CROWD;
       setSetStreak(streak=>{
         const next=atStage?streak+1:0;
@@ -754,6 +909,18 @@ export default function FestivalSurvivor() {
       }
     }
     if(modal.type==="stage") addLog(modal.text);
+    if(modal.type==="boredom"){
+      const ev=BOREDOM_EVENTS[modal.idx];
+      if(ev.autoStats){
+        setStats(p=>{const n={...p} as Record<string,number>;(Object.entries(ev.autoStats!) as [string,number][]).forEach(([k,v])=>{n[k]=Math.max(0,Math.min(k==="cash"?9999:100,(n[k]||0)+v));});return n as unknown as Stats;});
+      }
+      if(ev.autoHeady!==undefined) setHeadyPoints(p=>Math.min(100,p+ev.autoHeady!));
+    }
+    if(modal.type==="surprise"){
+      setHeadyPoints(p=>Math.min(100,p+modal.headyDelta));
+      if(modal.vibeDelta>0) setStats(p=>({...p,vibe:Math.min(100,p.vibe+modal.vibeDelta)}));
+      addLog(`⚡ ${modal.text}`);
+    }
     setModal(null);
     setTimeout(()=>{
       if(statsRef.current.hydration<=0||statsRef.current.energy<=0) setScreen("gameover");
@@ -862,6 +1029,85 @@ export default function FestivalSurvivor() {
     const shroomSpike=hasShrooms&&Math.random()<0.08?8:0;
     const heatBonus=venue.heat>85?0.12:0;
     setBladder(b=>Math.min(100,b+0.35+heatBonus+shroomSpike));
+  },[steps]);
+
+  // Update position quality when player or guards change
+  useEffect(()=>{
+    if(screen!=="game"||!venue) return;
+    const pq=calcPositionQuality(venue.map,playerPos.x,playerPos.y,guards);
+    setPositionQuality(pq);
+    positionQualityRef.current=pq;
+  },[playerPos,guards,venue,screen]);
+
+  // Update current phase based on steps
+  useEffect(()=>{
+    if(!venue) return;
+    const schedule=VENUE_SCHEDULES[venue.key];
+    if(!schedule) return;
+    const phase=schedule.find(p=>steps>=p.startStep&&steps<p.endStep)||null;
+    setCurrentPhase(phase);
+    currentPhaseRef.current=phase;
+  },[steps,venue]);
+
+  // Heady accrual, arrival bonus, boredom, surprise events
+  useEffect(()=>{
+    if(screen!=="game"||!venue) return;
+    const phase=currentPhaseRef.current;
+    const inZone=inStageZoneRef.current;
+    const pq=positionQualityRef.current;
+    const schedule=VENUE_SCHEDULES[venue.key];
+    if(!schedule) return;
+
+    // Heady accrual
+    if(inZone&&phase&&phase.headyMult>0){
+      const gain=(pq/100)*phase.headyMult*(crewShieldRef.current?1.3:1.0)*0.5;
+      setHeadyPoints(p=>{
+        const nv=Math.min(100,p+gain);
+        headyPointsRef.current=nv;
+        return nv;
+      });
+    }
+
+    // Arrival timing bonus when headliner phase first starts
+    if(!headlinerBonusAppliedRef.current&&phase?.isHeadliner){
+      headlinerBonusAppliedRef.current=true;
+      const headlinerStart=phase.startStep;
+      const arrival=arrivalStepRef.current;
+      let bonus=0;
+      if(arrival===null) bonus=-20;
+      else {
+        const diff=headlinerStart-arrival;
+        if(diff>100) bonus=-10;
+        else if(diff>=40) bonus=10;
+        else if(diff>=10) bonus=25;
+        else if(diff>=0) bonus=5;
+        else if(diff>=-30) bonus=-5;
+        else if(diff>=-80) bonus=-15;
+        else bonus=-30;
+      }
+      setHeadyPoints(p=>Math.max(0,Math.min(100,p+bonus)));
+    }
+
+    // Pre-show boredom tracking
+    if(inZone&&phase&&phase.headyMult===0){
+      stepsInPreShowZoneRef.current=stepsInPreShowZoneRef.current+1;
+      const psz=stepsInPreShowZoneRef.current;
+      if(psz>=50&&(psz-50)%20===0&&!modalRef.current){
+        const idx=Math.floor(Math.random()*BOREDOM_EVENTS.length);
+        setModal({type:"boredom",idx});
+      }
+    }
+
+    // Surprise events — once per phase, based on surpriseChance
+    if(phase&&phase.surpriseChance&&!surpriseFiredRef.current.has(phase.startStep)){
+      if(Math.random()<phase.surpriseChance){
+        surpriseFiredRef.current.add(phase.startStep);
+        const isOpener=!phase.isHeadliner&&phase.headyMult>0;
+        const pool=isOpener?OPENER_SURPRISES:HEADLINER_SURPRISES;
+        const ev=pool[Math.floor(Math.random()*pool.length)];
+        setModal({type:"surprise",text:ev.text,headyDelta:ev.headyDelta,vibeDelta:ev.vibeDelta});
+      }
+    }
   },[steps]);
 
   useEffect(()=>{
@@ -1042,7 +1288,16 @@ export default function FestivalSurvivor() {
       <h1 style={{fontSize:16,marginBottom:16,animation:"rainbow 2s infinite"}}>YOU SURVIVED!</h1>
       <p style={{color:"#00ff88",fontSize:9,marginBottom:8}}>{venue?.name} — COMPLETE</p>
       <p style={{color:"#666",fontSize:8,marginBottom:4}}>Vibe: {Math.round(stats.vibe)}% | Cash: ${stats.cash} | Strikes: {strikes}</p>
-      <p style={{color:"#ff6b35",fontSize:9,marginBottom:32}}>REP: {rep} pts</p>
+      <p style={{color:"#ff6b35",fontSize:9,marginBottom:16}}>REP: {rep} pts</p>
+      {headyPoints>0&&(()=>{
+        const rating=headyPoints>=90?"All-time show 🌟":headyPoints>=70?"Rail life 🤘":headyPoints>=50?"Front 20 🎵":headyPoints>=30?"Mid-crowd vibes 😐":"Were you really there? 🤷";
+        const col=headyPoints>=90?"#aa44ff":headyPoints>=70?"#9933ff":headyPoints>=50?"#7722cc":headyPoints>=30?"#555":"#333";
+        return <div style={{textAlign:"center",marginBottom:28,padding:"12px 24px",border:`2px solid ${col}`,boxShadow:`0 0 20px ${col}44`}}>
+          <div style={{color:"#aa44ff",fontSize:7,marginBottom:8,letterSpacing:2}}>✨ HEADY SCORE</div>
+          <div style={{color:col,fontSize:11,marginBottom:4}}>{headyPoints} pts</div>
+          <div style={{color:"#aaa",fontSize:8}}>{rating}</div>
+        </div>;
+      })()}
       <button onClick={()=>goTo("select")} style={{background:"transparent",border:"2px solid #00ff88",color:"#00ff88",padding:"12px 28px",fontSize:9,fontFamily:"'Press Start 2P',monospace",cursor:"pointer",textShadow:"0 0 10px #00ff88"}}>▶ PLAY AGAIN</button>
     </div>
   );
@@ -1099,7 +1354,18 @@ export default function FestivalSurvivor() {
               <StatBar label="⚡ ENERGY" value={stats.energy} color={stats.energy<25?"#ff4444":"#ffcc00"}/>
               <StatBar label="🎵 VIBE" value={stats.vibe} color="#00ff88"/>
               <StatBar label="🚽 BLADDER" value={bladder} color={bladder>=90?"#ff4444":bladder>=70?"#ffaa00":"#4499ff"}/>
-              <div style={{marginTop:6,color:"#555",fontSize:7}}>progress: {steps}/{venue.stepGoal}</div>
+              <StatBar label="✨ HEADY" value={headyPoints} color="#aa44ff"/>
+              <div style={{marginTop:6,display:"flex",flexDirection:"column",gap:3}}>
+                <div style={{color:"#555",fontSize:7}}>progress: {steps}/{venue.stepGoal}</div>
+                {currentPhase&&<div style={{color:"#aa44ff",fontSize:7}}>
+                  {currentPhase.isHeadliner?"🎸 "+currentPhase.name+" in progress":
+                   currentPhase.headyMult>0?"🎵 Opener: "+currentPhase.name:
+                   "⏳ "+currentPhase.name}
+                </div>}
+                {inStageZone&&<div style={{color:"#888",fontSize:6}}>
+                  {positionQuality>=90?"📍 Sweet spot":positionQuality>=55?"📍 Rail":positionQuality>=40?"📍 Good spot":"📍 Too far back"}
+                </div>}
+              </div>
             </div>
             <div style={{background:"#111",border:"1px solid #222",padding:10}}>
               <div style={{color:"#666",fontSize:7,marginBottom:6,letterSpacing:2}}>MAP KEY</div>
@@ -1353,6 +1619,45 @@ export default function FestivalSurvivor() {
               <div style={{color:"#fff",fontSize:8,lineHeight:2,marginBottom:8}}>{modal.threshold}% VIBE ACHIEVED</div>
               <div style={{color:"#ff6b35",fontSize:9,marginBottom:20}}>+${modal.bonus} VIBES PAY THE BILLS</div>
               <button onClick={resolveModal} style={btnStyle("#00ff88")}>🤘 LET'S GO [ENTER]</button>
+            </div>
+          </div>
+        )}
+
+        {/* BOREDOM MODAL */}
+        {modal?.type==="boredom"&&(()=>{
+          const ev=BOREDOM_EVENTS[modal.idx];
+          const isChoice=!!(ev.yesStats||ev.yesMove||ev.noSecurity);
+          return (
+            <div style={{position:"fixed",inset:0,background:"rgba(0,0,0,0.85)",display:"flex",alignItems:"center",justifyContent:"center",zIndex:100}}>
+              <div style={{background:"#0a0a1a",border:"2px solid #555",padding:28,maxWidth:360,textAlign:"center"}}>
+                <div style={{fontSize:32,marginBottom:12}}>😴</div>
+                <div style={{color:"#888",fontSize:8,letterSpacing:2,marginBottom:12}}>PRE-SHOW ENERGY</div>
+                <div style={{color:"#aaa",fontSize:7,lineHeight:2,marginBottom:20}}>{ev.text}</div>
+                {isChoice?(
+                  <div style={{display:"flex",flexDirection:"column",gap:8}}>
+                    <button onClick={()=>{setModalCursor(0);resolveModal();}} style={{...btnStyle("#555","#aaa"),outline:modalCursor===0?"2px solid #aaa":"none",outlineOffset:3}}>{modalCursor===0?"▶ ":""}YES</button>
+                    <button onClick={()=>{setModalCursor(1);resolveModal();}} style={{...btnStyle("#333","#666"),outline:modalCursor===1?"2px solid #666":"none",outlineOffset:3}}>{modalCursor===1?"▶ ":""}NO</button>
+                  </div>
+                ):(
+                  <button onClick={resolveModal} style={btnStyle("#555","#aaa")}>OK [ENTER]</button>
+                )}
+              </div>
+            </div>
+          );
+        })()}
+
+        {/* SURPRISE MODAL */}
+        {modal?.type==="surprise"&&(
+          <div style={{position:"fixed",inset:0,background:"rgba(0,0,0,0.85)",display:"flex",alignItems:"center",justifyContent:"center",zIndex:100}}>
+            <div style={{background:"#0d0020",border:"2px solid #aa44ff",padding:28,maxWidth:360,textAlign:"center",boxShadow:"0 0 40px #aa44ff44"}}>
+              <div style={{fontSize:32,marginBottom:12}}>✨</div>
+              <div style={{color:"#aa44ff",fontSize:8,letterSpacing:2,marginBottom:12}}>SURPRISE MOMENT</div>
+              <div style={{color:"#fff",fontSize:7,lineHeight:2,marginBottom:16}}>{modal.text}</div>
+              <div style={{display:"flex",justifyContent:"center",gap:16,marginBottom:20}}>
+                {modal.headyDelta!==0&&<div style={{color:modal.headyDelta>0?"#aa44ff":"#ff4444",fontSize:8}}>{modal.headyDelta>0?"+":""}{modal.headyDelta} HEADY</div>}
+                {modal.vibeDelta!==0&&<div style={{color:modal.vibeDelta>0?"#00ff88":"#ff4444",fontSize:8}}>{modal.vibeDelta>0?"+":""}{modal.vibeDelta} VIBE</div>}
+              </div>
+              <button onClick={resolveModal} style={btnStyle("#aa44ff")}>✨ NOTED [ENTER]</button>
             </div>
           </div>
         )}
