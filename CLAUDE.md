@@ -78,6 +78,18 @@ Rendering flow in App.tsx: a `useEffect` builds `renderDataRef` (map, positions,
 - Yellow bouncing arrows on the map come from `renderData.targets`
 - Movement side effects run outside React state updaters (StrictMode would otherwise double-count steps and drain in dev)
 
+## The Afters + Dick's 3-Night Run
+Picking Phish @ Dick's starts a 3-night run (`run` state: `night`, `nightHeady[]`, `aftersHeady[]`; `RUN_NIGHTS = 3`). Other venues clear `run`.
+- After nights 1 and 2 the win screen offers **HIT THE AFTERS** or **STRAIGHT TO THE HOTEL**. Night 3's win screen shows the run total (nights + afters Heady)
+- The afters is a hidden venue `dicksAfters` (tier 5, so it never shows on the select screen): a 36×23 night street map, theme `street` in the renderer (asphalt, sidewalks, buildings with lit windows, a sunrise tint from `RenderData.dawn`). The HUD corner shows a clock (`RenderData.clock`, `aftersClock(step)`: 3 minutes per step, midnight to sunrise at 6:15 = `AFTERS_END` 125)
+- Schedule: Midnight → Late-Night Set (headyMult 1.2, only counts inside the club: `zoneAt()` / `inClub()`) → 3 AM → First Light. `SetPhase.sub` sets the banner subtitle
+- **Doors and signs** (`AFTERS_SPOTS`, drawn by the renderer from `RenderData.spots` with neon labels) sit on wall tiles; walking into one calls `openSpot(id)`: rideshare (surge / split with strangers / keep refreshing), shuttle, THE LOW END late-night club ($30, no re-entry, `ticketRef`), Goldie's diner, Gas N Go, THE PINES (Room 418 party; "crash on the floor" ends the night), YOUR HOTEL (bed, key card fails sometimes → `keyCardStuck`, hot tub)
+- **Decisions** use the `choice` modal: `ask(emoji,title,text,color,choices)`; a `Choice` has optional `cash` / `battery` requirements and an `act()` that usually calls `applyFx(fx)` (stats, heady, buzz, battery, time, teleport `to`, log, `story`). `act` may open another choice
+- **Street encounters** (`randomEncounter`): at most one every 16 steps (20% chance per step) outside the club, each at most once a night: clipboard kid's van, wizard nightcap, scooter, group chat, wook bus roof, ticket trade (+10 Heady next night for your whole inventory), crying guy, no-name burrito truck
+- **Endings** (`finishAfters(kind)`): bed, crash (Room 418), lobby, sunrise (clock ran out), passout (hydration or energy hit 0: no game over in the afters). `morningCarry()` turns the ending, time and buzz into next night's stats (earlier bed = more energy; buzz ≥ 40 = hangover). The `morning` screen shows the ending, "How the night went" (`storyRef` lines) and what you carry, then starts the next night via `initVenue("dicks", carry)`
+- **Phone battery** (only during a run): drains per step (more while filming in the glow during a set, more in the afters), needed for rides and crew calls (crew calls cost 4%). Diner/Gas N Go charge it; sleeping in your own bed refills it
+- Test bot pattern: the choice modal root has `data-modal="choice"` and `data-title`, so a bot can tell an intended door from a random encounter
+
 ## Bathroom Minigame
 Using a PORTA tile opens `src/ui/PortaPotty.tsx` (modal type `porta`) instead of instantly emptying the bladder. It has its own canvas, RAF loop and window key listeners; `handleKey` ignores input while it's open.
 - **Line:** 2–4 fans ahead, one goes in every ~1.3s with a quip. C cuts the line (-10 vibe)
@@ -109,6 +121,7 @@ Using a PORTA tile opens `src/ui/PortaPotty.tsx` (modal type `porta`) instead of
 - Every venue except The Rusty Nail (the tutorial) is now a large hand-drawn map. When editing maps, keep dealers away from bathrooms, water, vendors and tents: next to a dealer, the dealer window wins over the tile you meant to use
 - Proper multi-stage festivals: a per-stage schedule so you choose which set to catch (right now every stage plays at once)
 - Real lighting for stage-specific shows: the second/third stage band could differ from the main stage
+- Afters for festivals: walk back to the wrong campsite, someone's in your tent, sunrise DJ sets. The same `choice` / `applyFx` / spots system should carry over
 - A "Lot" economy at Dick's: sell grilled cheese or stickers on Shakedown Street for cash (PATH tiles already have a `work_lot` action)
 - Persist settings (sound) and add a "reset progress" button on the venue screen
 - Gamepad support (the D-pad/A/B layout maps directly)
@@ -116,6 +129,7 @@ Using a PORTA tile opens `src/ui/PortaPotty.tsx` (modal type `porta`) instead of
 ## Testing Tools
 Playwright test bots used during development live outside the repo (they were in the session scratchpad). The useful patterns:
 - Drive menus with Enter, wait for `text=SURVIVAL STATS` to know the game screen is up (the title also has a canvas, so don't wait for `canvas`)
+- Dev-only shortcut: `localhost:3000/?afters` jumps straight into the afters after Night 1 (ignored in production builds)
 - Unlock everything with `localStorage.setItem("fs-save-v1", JSON.stringify({rep:999,best:{},crew:[],xp:0}))`
 - Path with BFS over the venue map (extract `VENUES` from App.tsx and define `parseMap` before `eval`) to walk to water, bathrooms or the stage deterministically
 - Phones: `devices['iPhone 13']` plus CDP `Input.dispatchTouchEvent` for real touch

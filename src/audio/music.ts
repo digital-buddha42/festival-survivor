@@ -113,6 +113,7 @@ const VENUE_FLAVOR: Record<string, Flavor> = {
   smallFest: { transpose: -3, tempo: 1.04, swing: 0.02 },
   bonnaroo: { transpose: 3, tempo: 1.08, swing: 0 },
   dicks: { transpose: -5, tempo: 0.94, swing: 0.06 },
+  dicksAfters: { transpose: -7, tempo: 0.86, swing: 0.12 },
   roskilde: { transpose: 5, tempo: 1.12, swing: -0.08 },
 };
 const PLAIN: Flavor = { transpose: 0, tempo: 1, swing: 0 };
@@ -140,7 +141,7 @@ export class Music {
   /** Must be called from a user gesture the first time (browser autoplay rules). */
   unlock() {
     if (!this.ctx) this.init();
-    if (this.ctx && this.ctx.state === "suspended" && !this.paused) this.ctx.resume();
+    if (this.ctx && this.ctx.state === "suspended" && !this.paused) this.ctx.resume().catch(() => { /* context closed */ });
   }
 
   isMuted() { return this.muted; }
@@ -195,7 +196,7 @@ export class Music {
   setPaused(p: boolean) {
     this.paused = p;
     if (!this.ctx) return;
-    if (p) this.ctx.suspend(); else this.ctx.resume();
+    (p ? this.ctx.suspend() : this.ctx.resume()).catch(() => { /* context closed */ });
   }
 
   setTrack(t: Track | null) {
@@ -217,7 +218,7 @@ export class Music {
   dispose() {
     if (this.timer !== null) window.clearInterval(this.timer);
     this.timer = null;
-    if (this.ctx) this.ctx.close();
+    if (this.ctx) this.ctx.close().catch(() => { /* already closed */ });
     this.ctx = null;
   }
 

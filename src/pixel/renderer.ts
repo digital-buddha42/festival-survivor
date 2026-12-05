@@ -17,7 +17,9 @@ export const MOBILE_CANVAS_H = 9 * N * SCALE;
 const BEAT = 28;
 const MSG_FRAMES = 330;
 
-export interface RenderPhase { name: string; headyMult: number; isHeadliner?: boolean; }
+export interface RenderPhase { name: string; headyMult: number; isHeadliner?: boolean; sub?: string; }
+/** A door or signpost you bump into on the afters map, with a neon label. */
+export interface RenderSpot { x: number; y: number; kind: "door" | "sign"; label: string; color: string; }
 export interface RenderData {
   venueKey: string | null;
   map: number[][] | null;
@@ -38,6 +40,11 @@ export interface RenderData {
   /** Title-screen backdrop: no HUD, no message box. */
   attract?: boolean;
   playerDancing?: boolean;
+  spots?: RenderSpot[];
+  /** Replaces the phase label in the corner, e.g. "2:41 AM". */
+  clock?: string;
+  /** 0 = deep night, 1 = full sunrise. */
+  dawn?: number;
 }
 
 interface Actor { x: number; y: number; dir: Dir; walk: number; moving: boolean; }
@@ -339,8 +346,9 @@ for (let i = 0; i < 40; i++) {
 
 // ─── tiles ──────────────────────────────────────────────────
 
-type Theme = "bar" | "theater" | "field" | "mud";
+type Theme = "bar" | "theater" | "field" | "mud" | "street";
 function themeFor(key: string | null): Theme {
+  if (key === "dicksAfters") return "street";
   if (key === "diveBar") return "bar";
   if (key === "theater") return "theater";
   if (key === "roskilde") return "mud";
@@ -377,6 +385,11 @@ function floorTile(g: CanvasRenderingContext2D, th: Theme, v: number) {
   if (th === "bar") { wood(g, "#8c6440", v); if (v === 3) px(g, "#6a4628", 9, 9, 3, 2); }
   else if (th === "theater") { px(g, "#4a2446", 0, 0, 16, 16); for (let y = 0; y < 16; y += 4) for (let x = (y / 4) % 2 * 2; x < 16; x += 4) px(g, "#62345c", x, y, 2, 2); }
   else if (th === "mud") grass(g, "#74a64e", "#507a36", v, true);
+  else if (th === "street") {
+    specks(g, "#4a4852", "#3e3c46", "#58566a", v);
+    if (v === 3) { px(g, "#d8b840", 6, 7, 5, 1); }
+    if (v === 1) { px(g, "#3a3842", 2, 11, 4, 2); px(g, "#33313b", 3, 12, 2, 1); }
+  }
   else grass(g, "#7cc45c", "#4e9a3c", v, false);
 }
 
@@ -388,6 +401,7 @@ function crowdTile(g: CanvasRenderingContext2D, th: Theme, v: number) {
     px(g, "#8a1e2c", 2, 10, 12, 3); px(g, "#3a1820", 1, 7, 1, 6); px(g, "#3a1820", 14, 7, 1, 6);
   }
   else if (th === "mud") specks(g, "#6e5c38", "#5a4a2c", "#86704a", v);
+  else if (th === "street") { for (let y = 0; y < 16; y += 8) for (let x = 0; x < 16; x += 8) px(g, ((x + y) / 8) % 2 ? "#2a2036" : "#3a2c4a", x, y, 8, 8); px(g, "#4a3a5a", (v * 5) % 14, 3, 2, 1); }
   else { grass(g, "#6aa84e", "#4a8a38", v, false); px(g, "#9c8a56", 4, 12, 3, 1); px(g, "#9c8a56", 11, 5, 2, 1); }
 }
 
@@ -395,6 +409,12 @@ function pathTile(g: CanvasRenderingContext2D, th: Theme, v: number) {
   if (th === "bar") { for (let y = 0; y < 16; y += 8) for (let x = 0; x < 16; x += 8) px(g, ((x + y) / 8) % 2 ? "#38343c" : "#e8e4d8", x, y, 8, 8); }
   else if (th === "theater") { px(g, "#b0283a", 0, 0, 16, 16); px(g, "#c84050", 7, 3, 2, 2); px(g, "#c84050", 3, 11, 2, 2); px(g, "#c84050", 11, 11, 2, 2); }
   else if (th === "mud") specks(g, "#8a6a42", "#6a4e2e", "#a0805a", v);
+  else if (th === "street") {
+    px(g, "#8a8894", 0, 0, 16, 16);
+    px(g, "#6e6c78", 0, 7, 16, 1); px(g, "#6e6c78", 7, 0, 1, 7); px(g, "#6e6c78", 15, 8, 1, 8);
+    px(g, "#a2a0ac", 1, 1, 5, 1); px(g, "#a2a0ac", 9, 9, 5, 1);
+    if (v === 2) px(g, "#5e5c68", 11, 3, 2, 2);
+  }
   else specks(g, "#e4c890", "#c8a466", "#f2e0b0", v);
 }
 
@@ -431,6 +451,17 @@ function wallTile(g: CanvasRenderingContext2D, th: Theme, v: number) {
     px(g, "#5a2a20", 0, 0, 16, 16);
     for (let x = 1; x < 16; x += 4) px(g, "#3e1a14", x, 0, 1, 16);
     px(g, "#c8a040", 0, 5, 16, 1); px(g, "#8a6a28", 0, 6, 16, 1);
+  } else if (th === "street") {
+    px(g, "#3a3048", 0, 0, 16, 16);
+    px(g, "#2a2236", 0, 15, 16, 1); px(g, "#463a56", 0, 0, 16, 1);
+    for (let i = 0; i < 2; i++) {
+      const lit = hash(v, i, 21) > 0.45;
+      const wx = 2 + i * 7, wy = 4;
+      px(g, "#1a1424", wx - 1, wy - 1, 6, 8);
+      px(g, lit ? (hash(i, v, 22) > 0.5 ? "#f8d870" : "#f0a860") : "#22283a", wx, wy, 4, 6);
+      if (lit) px(g, "#fff0b0", wx, wy, 4, 1);
+      px(g, "#1a1424", wx, wy + 3, 4, 1);
+    }
   } else {
     floorTile(g, th, v);
     paint(g, TREE, { O: "#183018", G: "#3c8c3c", L: "#68b858", D: "#286428", T: "#8a5a2a" }, v % 2 === 1);
@@ -529,6 +560,51 @@ function tileCanvas(th: Theme, tile: number, v: number, front: boolean): HTMLCan
   else floorTile(g, th, v);
   tileCache[key] = c;
   return c;
+}
+
+// ─── afters doors and signposts ─────────────────────────────
+
+function drawSpotSprite(ctx: CanvasRenderingContext2D, sp: RenderSpot, th: Theme, frame: number) {
+  const x = sp.x * N, y = sp.y * N;
+  if (sp.kind === "sign") {
+    ctx.drawImage(tileCanvas(th, T.GRASS, 0, false), x, y);
+    px(ctx, "#202028", x + 7, y + 6, 2, 10);
+    px(ctx, "#101018", x + 1, y - 2, 14, 9);
+    const on = Math.floor(frame / 40) % 7 !== 0;
+    px(ctx, on ? sp.color : shade(sp.color, 0.45), x + 2, y - 1, 12, 7);
+    px(ctx, "#101018", x + 4, y + 1, 8, 1); px(ctx, "#101018", x + 4, y + 3, 6, 1);
+    return;
+  }
+  px(ctx, "#1a1424", x + 3, y + 2, 10, 14);
+  px(ctx, shade(sp.color, 0.35), x + 4, y + 3, 8, 13);
+  px(ctx, shade(sp.color, 0.55), x + 4, y + 3, 8, 1);
+  px(ctx, "#f8e0a0", x + 10, y + 9, 1, 2);
+  px(ctx, sp.color, x + 5, y, 6, 2);
+  px(ctx, "#2a2236", x + 2, y + 15, 12, 1);
+}
+
+function drawSpotLabels(ctx: CanvasRenderingContext2D, spots: RenderSpot[], camX: number, camY: number, frame: number) {
+  const cw = ctx.canvas.width, ch = ctx.canvas.height;
+  const shown = ctx.canvas.clientWidth || cw;
+  const k = Math.max(1, Math.min(2.2, 0.92 * cw / shown));
+  ctx.font = `${Math.round(7 * k)}px 'Press Start 2P', monospace`;
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  spots.forEach((sp, i) => {
+    const sx = (sp.x * N + 8 - camX) * SCALE, sy = (sp.y * N - (sp.kind === "sign" ? 8 : 4) - camY) * SCALE;
+    if (sx < -60 || sx > cw + 60 || sy < -20 || sy > ch + 20) return;
+    const w = ctx.measureText(sp.label).width + 10 * k, h = 13 * k;
+    const flick = (Math.floor(frame / 9) + i * 5) % 37 === 0 ? 0.5 : 1;
+    ctx.fillStyle = "rgba(10,6,20,0.82)";
+    ctx.fillRect(sx - w / 2, sy - h / 2, w, h);
+    ctx.strokeStyle = rgba(sp.color, 0.8 * flick); ctx.lineWidth = Math.max(1, k);
+    ctx.strokeRect(sx - w / 2 + 0.5, sy - h / 2 + 0.5, w - 1, h - 1);
+    ctx.shadowColor = sp.color; ctx.shadowBlur = 6 * k * flick;
+    ctx.fillStyle = flick < 1 ? shade(sp.color, 0.6) : sp.color;
+    ctx.fillText(sp.label, sx, sy + 1);
+    ctx.shadowBlur = 0;
+  });
+  ctx.textAlign = "left";
 }
 
 // ─── per-map derived data ───────────────────────────────────
@@ -808,7 +884,7 @@ function drawHud(ctx: CanvasRenderingContext2D, data: RenderData, anim: AnimStat
 
   const ph = data.phase;
   const live = !!ph && ph.headyMult > 0;
-  const label = !ph ? "DOORS OPEN" : live ? (ph.isHeadliner ? "♪ HEADLINER LIVE" : "♪ OPENER LIVE") : ph.name.toUpperCase();
+  const label = data.clock ? data.clock : !ph ? "DOORS OPEN" : live ? (ph.isHeadliner ? "♪ HEADLINER LIVE" : "♪ OPENER LIVE") : ph.name.toUpperCase();
   ctx.font = `${Math.round(11 * k)}px 'Press Start 2P', monospace`;
   ctx.textBaseline = "middle";
   const lh = Math.round(36 * k);
@@ -867,7 +943,7 @@ function drawBanner(ctx: CanvasRenderingContext2D, data: RenderData, anim: AnimS
   const ph = data.phase as RenderPhase;
   const live = ph.headyMult > 0;
   const text = live ? (ph.isHeadliner || ph.headyMult >= 1 ? `🎸 ${name.toUpperCase()}` : `🎵 ${name.toUpperCase()}`) : name === "Show's over" ? "THAT'S THE SHOW" : name.toUpperCase();
-  const sub = live ? "THE BAND IS ON. GET IN THE GLOW!" : name === "Show's over" ? "WHAT A NIGHT" : "BATHROOM RUN? NOW'S THE TIME";
+  const sub = ph.sub ? ph.sub : live ? "THE BAND IS ON. GET IN THE GLOW!" : name === "Show's over" ? "WHAT A NIGHT" : "BATHROOM RUN? NOW'S THE TIME";
   const cw = ctx.canvas.width, ch = ctx.canvas.height;
   const shown = ctx.canvas.clientWidth || cw;
   const k = Math.max(1, Math.min(2.2, 0.92 * cw / shown));
@@ -977,6 +1053,7 @@ export function drawFrame(ctx: CanvasRenderingContext2D, data: RenderData, anim:
   }
 
   for (const r of info.regions) drawStage(ctx, r, active, headliner, frame, beatPhase);
+  if (data.spots) data.spots.forEach(sp => drawSpotSprite(ctx, sp, th, frame));
 
   const occupied: Record<string, boolean> = {};
   occupied[data.playerPos.x + "," + data.playerPos.y] = true;
@@ -999,7 +1076,12 @@ export function drawFrame(ctx: CanvasRenderingContext2D, data: RenderData, anim:
     ctx.drawImage(sprite(f.look, pose, fr), f.x, f.y + oy);
   }
 
-  ctx.fillStyle = indoor(th) ? `rgba(14,8,40,${active ? 0.52 : 0.4})` : `rgba(18,12,56,${active ? 0.42 : 0.3})`;
+  if (th === "street") {
+    // Deep blue night that warms into a pink-orange sunrise as the clock runs out.
+    const d = Math.max(0, Math.min(1, data.dawn || 0));
+    const mix = (a: number, b: number) => Math.round(a + (b - a) * d);
+    ctx.fillStyle = `rgba(${mix(14, 120)},${mix(10, 60)},${mix(48, 70)},${(0.5 - 0.32 * d).toFixed(3)})`;
+  } else ctx.fillStyle = indoor(th) ? `rgba(14,8,40,${active ? 0.52 : 0.4})` : `rgba(18,12,56,${active ? 0.42 : 0.3})`;
   ctx.fillRect(camX - 1, camY - 1, VW + 2, VH + 2);
 
   ctx.save();
@@ -1010,6 +1092,8 @@ export function drawFrame(ctx: CanvasRenderingContext2D, data: RenderData, anim:
     if (active) drawBeams(ctx, r, frame, headliner);
   }
   info.glows.forEach(gl => glow(ctx, gl.x, gl.y, gl.r, gl.color, 0.2));
+  if (data.spots) data.spots.forEach(sp => glow(ctx, sp.x * N + 8, sp.y * N + 10, 30, sp.color, 0.16 + 0.04 * Math.sin(frame * 0.05 + sp.x)));
+  if (th === "street" && (data.dawn || 0) > 0.3) glow(ctx, camX + VW / 2, camY - 20, VW * 0.9, "#ff9a50", ((data.dawn || 0) - 0.3) * 0.35);
   data.dealers.forEach(d => glow(ctx, d.x * N + 8, d.y * N + 8, 14, "#b050ff", 0.18 + 0.08 * Math.sin(frame * 0.08)));
   ctx.restore();
 
@@ -1080,6 +1164,7 @@ export function drawFrame(ctx: CanvasRenderingContext2D, data: RenderData, anim:
 
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   if (data.attract) return;
+  if (data.spots) drawSpotLabels(ctx, data.spots, camX, camY, frame);
   drawBubbles(ctx, data, anim, camX, camY);
   drawBanner(ctx, data, anim);
   drawHud(ctx, data, anim, (player.y + 8 - camY) * SCALE);
