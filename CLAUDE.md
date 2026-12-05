@@ -87,6 +87,7 @@ Using a PORTA tile opens `src/ui/PortaPotty.tsx` (modal type `porta`) instead of
 3. **XP + leveling system** — earn XP from attending sets, surviving close calls, completing runs; each level unlocks something
 4. **Larger scrolling maps** — expand from 20×15 to 40×30+ with camera viewport staying centered and respecting map edges
 5. **NPC dialogue** — situational one-liners from guards, wooks, dealers reacting to player state
+6. **Mobile version** — the game is keyboard-first. Needs a layout that fits a phone screen (canvas scaling, sidebar collapsed into an overlay), a proper on-screen D-pad, and touch controls for the bathroom minigame (hold-to-go button plus drag or tilt to aim), which currently can't be played without arrow keys
 
 ## Common Gotchas
 - Map iteration: use `map.forEach((val, key) => {...})` not `for (const [k,v] of map)`
