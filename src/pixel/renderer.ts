@@ -53,10 +53,12 @@ export interface AnimState {
   msgQueue: string[];
   msgSeq: number;
   bubbleSeen: Record<number, number>;
+  bannerPhase: string | null;
+  bannerStart: number;
 }
 
 export function createAnim(): AnimState {
-  return { frame: 0, lastDir: "down", cam: { x: 0, y: 0 }, venueKey: null, actors: {}, particles: [], msgText: null, msgStart: 0, msgQueue: [], msgSeq: 0, bubbleSeen: {} };
+  return { frame: 0, lastDir: "down", cam: { x: 0, y: 0 }, venueKey: null, actors: {}, particles: [], msgText: null, msgStart: 0, msgQueue: [], msgSeq: 0, bubbleSeen: {}, bannerPhase: null, bannerStart: -999 };
 }
 
 // ─── helpers ────────────────────────────────────────────────
@@ -851,6 +853,52 @@ export function visibleFanTiles(map: number[][], phase: RenderPhase | null, prog
   return mapInfo(map).fans.filter(f => f.s1 <= d).map(f => ({ x: f.tx, y: f.ty }));
 }
 
+// Big centered announcement when the show changes phase (a set starts, set break, show over).
+function drawBanner(ctx: CanvasRenderingContext2D, data: RenderData, anim: AnimState) {
+  const name = data.phase ? data.phase.name : null;
+  if (name !== anim.bannerPhase) {
+    const first = anim.bannerPhase === null && anim.frame < 5;
+    anim.bannerPhase = name;
+    if (name && !first && name !== "Pre-show") anim.bannerStart = anim.frame;
+  }
+  const age = anim.frame - anim.bannerStart;
+  if (!name || age > 150) return;
+  const ph = data.phase as RenderPhase;
+  const live = ph.headyMult > 0;
+  const text = live ? (ph.isHeadliner || ph.headyMult >= 1 ? `🎸 ${name.toUpperCase()}` : `🎵 ${name.toUpperCase()}`) : name === "Show's over" ? "THAT'S THE SHOW" : name.toUpperCase();
+  const sub = live ? "THE BAND IS ON. GET IN THE GLOW!" : name === "Show's over" ? "WHAT A NIGHT" : "BATHROOM RUN? NOW'S THE TIME";
+  const cw = ctx.canvas.width, ch = ctx.canvas.height;
+  const shown = ctx.canvas.clientWidth || cw;
+  const k = Math.max(1, Math.min(2.2, 0.92 * cw / shown));
+  const pop = age < 10 ? 0.6 + age * 0.04 : 1;
+  const alpha = age > 120 ? (150 - age) / 30 : 1;
+  ctx.save();
+  ctx.globalAlpha = Math.max(0, alpha);
+  ctx.translate(cw / 2, ch * 0.42);
+  ctx.scale(pop, pop);
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  let size = Math.round(26 * k);
+  ctx.font = `${size}px 'Press Start 2P', monospace`;
+  while (ctx.measureText(text).width > cw * 0.86 && size > 10) { size -= 2; ctx.font = `${size}px 'Press Start 2P', monospace`; }
+  const flash = Math.floor(age / 6) % 2 === 0;
+  ctx.fillStyle = "rgba(10,6,20,0.72)";
+  ctx.fillRect(-cw / pop, -size * 1.1, (cw * 2) / pop, size * 2.2 + 44 * k);
+  ctx.fillStyle = live ? "#ffd84a" : "#6878a0";
+  ctx.fillRect(-cw / pop, -size * 1.1, (cw * 2) / pop, 2 * k);
+  ctx.fillRect(-cw / pop, size * 1.1 + 44 * k - 2 * k, (cw * 2) / pop, 2 * k);
+  ctx.fillStyle = "#181020";
+  ctx.fillText(text, 3 * k, 3 * k);
+  ctx.fillStyle = live ? (flash ? "#ffd84a" : "#ff5a7a") : "#f8f8f0";
+  ctx.fillText(text, 0, 0);
+  ctx.font = `${Math.round(10 * k)}px 'Press Start 2P', monospace`;
+  ctx.fillStyle = "#181020";
+  ctx.fillText(sub, 2 * k, 34 * k + 2 * k);
+  ctx.fillStyle = "#f8f8f0";
+  ctx.fillText(sub, 0, 34 * k);
+  ctx.restore();
+}
+
 function drawBubbles(ctx: CanvasRenderingContext2D, data: RenderData, anim: AnimState, camX: number, camY: number) {
   if (!data.bubbles.length) return;
   const cw = ctx.canvas.width;
@@ -1018,5 +1066,6 @@ export function drawFrame(ctx: CanvasRenderingContext2D, data: RenderData, anim:
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   if (data.attract) return;
   drawBubbles(ctx, data, anim, camX, camY);
+  drawBanner(ctx, data, anim);
   drawHud(ctx, data, anim, (player.y + 8 - camY) * SCALE);
 }

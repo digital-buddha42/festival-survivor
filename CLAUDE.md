@@ -25,6 +25,8 @@ Everything lives in **`src/App.tsx`**:
 - Draw order: tiles → stage dressing (truss, LEDs, speakers, drum kit, band) → crowd fans → night overlay → additive lights (stage wash, beams, vendor glows) → guard vision cones → actors y-sorted → confetti → screen-space HUD (phase label, Pokémon-style message box showing the newest log line)
 - The show is "live" when the current `SetPhase.headyMult > 0`: band appears, beams sweep, fans cheer and bounce on the beat. Crowd density ramps up through pre-show
 - `npm`-free visual check: `validateTemplates()` returns any template rows that aren't 16 wide
+- `drawBanner` flashes a big centered announcement for ~2.5s whenever the phase changes (set starts, set break, "That's the show"); skipped for the initial Pre-show
+- `attract: true` in `RenderData` skips HUD, bubbles and banner; `src/ui/TitleScene.tsx` uses it to play a dimmed Dick's headliner behind the title screen
 
 **`src/audio/music.ts`** — original chiptune soundtrack synthesized with Web Audio (no audio files, nothing licensed):
 - Three songs as note data: `PRESHOW` (soft pad "house music" between sets), `OPENER` (laid-back Am–F–C–G groove), `HEADLINER` (D mixolydian D–C–G–D jam with drums, bass, pulse-wave lead and arpeggios)
@@ -101,6 +103,7 @@ Using a PORTA tile opens `src/ui/PortaPotty.tsx` (modal type `porta`) instead of
 6. ~~**Mobile version**~~ ✅ DONE (see Mobile section)
 
 ## Common Gotchas
+- `index.css` sets `box-sizing: border-box` on everything. Screens use `width: 100%` plus padding, which overflowed phones before this
 - Map iteration: use `map.forEach((val, key) => {...})` not `for (const [k,v] of map)`
 - The RAF loop only depends on `[screen]`; it reads state through `renderDataRef`, so never read React state directly inside `drawGame`
 - Keyboard: the game wrapper div has `tabIndex={0}` and gets focus when the game screen opens; clicking the canvas re-focuses it
