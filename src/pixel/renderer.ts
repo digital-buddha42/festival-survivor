@@ -37,6 +37,7 @@ export interface RenderData {
   bubbles: { id: number; x: number; y: number; text: string }[];
   /** Title-screen backdrop: no HUD, no message box. */
   attract?: boolean;
+  playerDancing?: boolean;
 }
 
 interface Actor { x: number; y: number; dir: Dir; walk: number; moving: boolean; }
@@ -726,13 +727,13 @@ function track(anim: AnimState, key: string, tx: number, ty: number, dir?: Dir):
   return a;
 }
 
-function drawActor(ctx: CanvasRenderingContext2D, a: Actor, look: Look, bob: number) {
+function drawActor(ctx: CanvasRenderingContext2D, a: Actor, look: Look, bob: number, pose?: Pose) {
   const frame = a.moving ? Math.floor(a.walk / 6) % 4 : 0;
   const x = Math.round(a.x), y = Math.round(a.y) - 3 + bob;
   ctx.fillStyle = "rgba(0,0,0,0.35)";
   ctx.fillRect(x + 3, Math.round(a.y) + 13, 10, 2);
   ctx.fillRect(x + 4, Math.round(a.y) + 12, 8, 1);
-  ctx.drawImage(sprite(look, a.dir, frame), x, y);
+  ctx.drawImage(sprite(look, pose || a.dir, frame), x, y);
 }
 
 // ─── HUD boxes (screen space) ───────────────────────────────
@@ -1022,14 +1023,28 @@ export function drawFrame(ctx: CanvasRenderingContext2D, data: RenderData, anim:
     ctx.fillRect(cx * N + 1, cy * N + 1, N - 2, N - 2);
   });
 
-  const draws: { a: Actor; look: Look; bob: number }[] = [];
+  const draws: { a: Actor; look: Look; bob: number; pose?: Pose }[] = [];
   data.guards.forEach(g => draws.push({ a: track(anim, "g" + g.id, g.x, g.y, g.dir), look: GUARD_LOOK, bob: 0 }));
   data.wooks.forEach(w => draws.push({ a: track(anim, "w" + w.id, w.x, w.y), look: WOOK_LOOK, bob: Math.round(Math.sin(frame * 0.12 + w.id) * 0.8) }));
   data.dealers.forEach(d => draws.push({ a: track(anim, "d" + d.id, d.x, d.y), look: DEALER_LOOK, bob: 0 }));
   if (data.mentor) draws.push({ a: track(anim, "mentor", data.mentor.x, data.mentor.y), look: MENTOR_LOOK, bob: 0 });
-  draws.push({ a: player, look: AVATAR_LOOKS[data.avatarId] || AVATAR_LOOKS.dreads, bob: 0 });
+  const dancing = !!data.playerDancing && !player.moving;
+  draws.push({
+    a: player, look: AVATAR_LOOKS[data.avatarId] || AVATAR_LOOKS.dreads,
+    bob: dancing ? -Math.round(Math.max(0, 1 - beatPhase * 2.5) * 3) : 0,
+    pose: dancing ? (beat % 2 === 0 ? "cheer" : "up") : undefined,
+  });
   draws.sort((p, q) => p.a.y - q.a.y);
-  draws.forEach(d => drawActor(ctx, d.a, d.look, d.bob));
+  draws.forEach(d => drawActor(ctx, d.a, d.look, d.bob, d.pose));
+
+  // In a packed crowd the player blends in, so mark them with a small bouncing pointer.
+  const underPlayer = map[data.playerPos.y] ? map[data.playerPos.y][data.playerPos.x] : -1;
+  if (underPlayer === T.CROWD || underPlayer === T.STAGE) {
+    const mx = Math.round(player.x) + 5, my = Math.round(player.y) - 10 - Math.round(Math.abs(Math.sin(frame * 0.1)) * 2);
+    px(ctx, OUT, mx, my, 7, 1); px(ctx, OUT, mx + 1, my + 1, 5, 1); px(ctx, OUT, mx + 2, my + 2, 3, 1); px(ctx, OUT, mx + 3, my + 3, 1, 1);
+    px(ctx, "#f8f8f0", mx + 1, my - 1, 5, 1); px(ctx, "#f8f8f0", mx + 1, my, 5, 1); px(ctx, "#f8f8f0", mx + 2, my + 1, 3, 1); px(ctx, "#f8f8f0", mx + 3, my + 2, 1, 1);
+    px(ctx, OUT, mx, my - 2, 7, 1); px(ctx, OUT, mx, my - 1, 1, 2); px(ctx, OUT, mx + 6, my - 1, 1, 2);
+  }
 
   const hop = Math.round(Math.abs(Math.sin(frame * 0.09)) * 3);
   data.targets.forEach(t => {

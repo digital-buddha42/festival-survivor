@@ -386,11 +386,11 @@ const TUTORIAL_STEPS: { objective: string; say: string[] }[] = [
   ]},
   { objective: "Get into the orange glow in front of the stage", say: [
     `${MENTOR}: ...and that was MY flask. Now you know a valuable lesson about security. Clean pockets, and stay out of the red light.`,
-    `${MENTOR}: Doors are open and the clock's running. Time passes as you move. Let's grab a spot in the orange glow up front. A few rows back is the sweet spot.`,
+    `${MENTOR}: Doors are open and the clock's running. Time passes as you move, and as you dance in the glow. Let's grab a spot up front. A few rows back is the sweet spot.`,
   ]},
-  { objective: "Dance in the glow until the band comes on", say: [
+  { objective: "Stand in the glow and dance until the band comes on", say: [
     `✨ ${MENTOR}: This is the vibe zone. Being here while a band plays earns HEADY points. That's what tonight's about.`,
-    `${MENTOR}: Keep moving around in the glow to pass the time until the band comes on.`,
+    `${MENTOR}: Now just stand here and groove. The show clock keeps running while you dance in the glow.`,
   ]},
 ];
 const TUTORIAL_DONE = [
@@ -594,6 +594,8 @@ export default function FestivalSurvivor() {
   const [dealers, setDealers] = useState<Dealer[]>([]);
   const [modal, setModal] = useState<Modal | null>(null);
   const [showInventory, setShowInventory] = useState(false);
+  const showInventoryRef = useRef(false);
+  showInventoryRef.current = showInventory;
   const [log, setLog] = useState<string[]>([]);
   const [cursor, setCursor] = useState(0);
   const [modalCursor, setModalCursor] = useState(0);
@@ -610,7 +612,7 @@ export default function FestivalSurvivor() {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const rafRef = useRef<number>(0);
   const animRef = useRef<AnimState>(createAnim());
-  const renderDataRef = useRef<RenderData>({venueKey:null,map:null,playerPos:{x:10,y:8},guards:[],wooks:[],dealers:[],avatarId:"dreads",coneSet:new Set(),phase:null,phaseProgress:0,messages:[],messageSeq:0,paused:false,targets:[],mentor:null,bubbles:[]});
+  const renderDataRef = useRef<RenderData>({venueKey:null,map:null,playerPos:{x:10,y:8},guards:[],wooks:[],dealers:[],avatarId:"dreads",coneSet:new Set(),phase:null,phaseProgress:0,messages:[],messageSeq:0,paused:false,targets:[],mentor:null,bubbles:[],playerDancing:false});
   const stepRef = useRef(0);
   const posRef = useRef({x:10,y:8});
   const statsRef = useRef(stats);
@@ -630,6 +632,8 @@ export default function FestivalSurvivor() {
   const musicRef = useRef<Music | null>(null);
   const sfx = (n: Sfx) => musicRef.current?.sfx(n);
   const lastBumpRef = useRef(0);
+  const lastMoveRef = useRef(0);
+  const dancingUntilRef = useRef(0);
   const [bubbles, setBubbles] = useState<{id:number;x:number;y:number;text:string}[]>([]);
   const bubbleIdRef = useRef(0);
   const lastChatterRef = useRef(0);
@@ -704,6 +708,19 @@ export default function FestivalSurvivor() {
 
   const phaseProgressNow = () => currentPhase?Math.max(0,Math.min(1,(steps-currentPhase.startStep)/Math.max(1,currentPhase.endStep-currentPhase.startStep))):0;
 
+  // Standing still in the glow means you're dancing: the show clock keeps ticking about once a second.
+  useEffect(()=>{
+    if(screen!=="game") return;
+    const id=window.setInterval(()=>{
+      if(modalRef.current||showInventoryRef.current||showOverRef.current) return;
+      if(tutRef.current!==null&&tutRef.current<TUT.ZONE) return;
+      if(!inStageZoneRef.current||Date.now()-lastMoveRef.current<1000) return;
+      dancingUntilRef.current=Date.now()+1600;
+      advanceClockRef.current(posRef.current.x,posRef.current.y);
+    },1100);
+    return ()=>window.clearInterval(id);
+  },[screen]);
+
   // Someone nearby says something now and then: dealers whisper, wooks mooch, guards grumble, fans react.
   useEffect(()=>{
     if(screen!=="game"||!venue||modal||tutRef.current!==null) return;
@@ -749,7 +766,7 @@ export default function FestivalSurvivor() {
       venueKey:venue?.key??null, map:venue?.map??null, playerPos, guards, wooks, dealers,
       avatarId:avatar?.id??"dreads", coneSet:cs, phase:currentPhase,
       phaseProgress:currentPhase?Math.max(0,Math.min(1,(steps-currentPhase.startStep)/span)):0,
-      messages:log, messageSeq:logSeqRef.current, paused:modal?.type==="pause", targets, mentor:mentorPos, bubbles,
+      messages:log, messageSeq:logSeqRef.current, paused:modal?.type==="pause", targets, mentor:mentorPos, bubbles, playerDancing:Date.now()<dancingUntilRef.current,
     };
   },[venue,playerPos,guards,wooks,dealers,avatar,currentPhase,steps,log,modal,tut,mentorPos,bubbles]);
 
@@ -1210,41 +1227,9 @@ export default function FestivalSurvivor() {
     }
     posRef.current={x:newX,y:newY};
     setPlayerPos({x:newX,y:newY});
-    const clockFrozen=tutRef.current!==null&&tutRef.current<TUT.ZONE;
-    const ns=clockFrozen?stepRef.current:stepRef.current+1;
-    if(!clockFrozen){ stepRef.current=ns; setSteps(ns); }
-    // Stage zone tracking
-    const stageDist=distToNearestStage(venue.map,newX,newY);
-    const isInZone=stageDist<=5;
-    setInStageZone(isInZone);
-    inStageZoneRef.current=isInZone;
-    if(isInZone&&arrivalStepRef.current===null&&!clockFrozen){
-      setArrivalStep(ns);
-      arrivalStepRef.current=ns;
-    }
-    const atStage=venue.map[newY][newX]===T.STAGE||venue.map[newY][newX]===T.CROWD;
-    const next=atStage?streakRef.current+1:0;
-    streakRef.current=next;
-    setSetStreak(next);
-    const mult=Math.min(5,1+Math.floor(next/4));
-    const baseDrain=venue.heat>85?0.4:0.25;
-    const crowdMult=atStage?1+Math.min(0.8,next/40):1;
-    const showOver=showOverRef.current;
-    const hd=showOver?0:baseDrain*crowdMult;
-    const ed=showOver?0:(avatar?.id==="raver"?0.15:0.2)*crowdMult;
-    const vibeGain=atStage?0.1*mult:-0.05;
-    setBuzz(b=>Math.max(0,b-0.25));
-    setStats(p=>({
-      ...p,
-      hydration:Math.max(0,p.hydration-hd),
-      energy:Math.max(0,p.energy-ed),
-      vibe:Math.max(0,Math.min(100,p.vibe+vibeGain)),
-    }));
-    if(!clockFrozen&&venue.map[newY][newX]===T.STAGE&&ns%25<2){
-      const sm=STAGE_MOMENTS[Math.floor(Math.random()*STAGE_MOMENTS.length)];
-      addLog(`${sm} +15 vibe`);
-      setStats(p=>({...p,vibe:Math.min(100,p.vibe+15)}));
-    }
+    lastMoveRef.current=Date.now();
+    dancingUntilRef.current=0;
+    advanceClock(newX,newY);
     // Grass cash find — ~2.5% chance per step on grass
     if(venue.map[newY][newX]===T.GRASS&&Math.random()<0.025){
       const found=1+Math.floor(Math.random()*5);
@@ -1258,6 +1243,48 @@ export default function FestivalSurvivor() {
       if(tutRef.current===TUT.MOVE&&tutMovesRef.current>=4) advanceTut(TUT.MOVE);
     }
   },[modal,showInventory,venue,dealers,avatar,modalCursor,inventory,inventoryCursor]);
+
+  // One tick of the show clock at (x, y): walking calls this, and so does dancing in place in the glow.
+  const advanceClock = (newX: number, newY: number) => {
+    if(!venue) return;
+      const clockFrozen=tutRef.current!==null&&tutRef.current<TUT.ZONE;
+      const ns=clockFrozen?stepRef.current:stepRef.current+1;
+      if(!clockFrozen){ stepRef.current=ns; setSteps(ns); }
+      // Stage zone tracking
+      const stageDist=distToNearestStage(venue.map,newX,newY);
+      const isInZone=stageDist<=5;
+      setInStageZone(isInZone);
+      inStageZoneRef.current=isInZone;
+      if(isInZone&&arrivalStepRef.current===null&&!clockFrozen){
+        setArrivalStep(ns);
+        arrivalStepRef.current=ns;
+      }
+      const atStage=venue.map[newY][newX]===T.STAGE||venue.map[newY][newX]===T.CROWD;
+      const next=atStage?streakRef.current+1:0;
+      streakRef.current=next;
+      setSetStreak(next);
+      const mult=Math.min(5,1+Math.floor(next/4));
+      const baseDrain=venue.heat>85?0.4:0.25;
+      const crowdMult=atStage?1+Math.min(0.8,next/40):1;
+      const showOver=showOverRef.current;
+      const hd=showOver?0:baseDrain*crowdMult;
+      const ed=showOver?0:(avatar?.id==="raver"?0.15:0.2)*crowdMult;
+      const vibeGain=atStage?0.1*mult:-0.05;
+      setBuzz(b=>Math.max(0,b-0.25));
+      setStats(p=>({
+        ...p,
+        hydration:Math.max(0,p.hydration-hd),
+        energy:Math.max(0,p.energy-ed),
+        vibe:Math.max(0,Math.min(100,p.vibe+vibeGain)),
+      }));
+      if(!clockFrozen&&venue.map[newY][newX]===T.STAGE&&ns%25<2){
+        const sm=STAGE_MOMENTS[Math.floor(Math.random()*STAGE_MOMENTS.length)];
+        addLog(`${sm} +15 vibe`);
+        setStats(p=>({...p,vibe:Math.min(100,p.vibe+15)}));
+      }
+  };
+  const advanceClockRef = useRef(advanceClock);
+  advanceClockRef.current = advanceClock;
 
   // Touch controls: the D-pad repeats while held, and you can slide your thumb between directions.
   const handleKeyRef = useRef(handleKey);

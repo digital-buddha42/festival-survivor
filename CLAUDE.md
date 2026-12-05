@@ -57,6 +57,8 @@ Rendering flow in App.tsx: a `useEffect` builds `renderDataRef` (map, positions,
 
 **Other systems:** cash earning, rep, set streak multiplier, crew shield mechanic, strikes system
 
+**Dancing:** standing still in the stage zone (≤5 tiles from a stage) for over a second ticks the show clock about once per 1.1s via `advanceClock()` (the same per-step logic walking uses: clock, zone, streak, drain, vibe). The renderer shows the player cheering on the beat (`playerDancing`) and a white pointer marks the player whenever they're on a crowd or stage tile.
+
 **Concert attendance mechanic:** `SetPhase` defines named show phases (Pre-show, Opener, Headliner) with `startStep`, `endStep`, `headyMult`, `surpriseChance`, `isHeadliner`. `VENUE_SCHEDULES` maps venue key → `SetPhase[]`. `distToNearestStage()` and `calcPositionQuality()` are module-level helpers. Key state: `headyPoints`, `currentPhase`, `arrivalStep`, `inStageZone`, `positionQuality`. All have paired refs to avoid stale closures in `useEffect([steps])`. Arrival timing bonus fires once when headliner starts if player was already in zone. Boredom events trigger at 50 pre-show zone steps, then every 20 after. Surprise events fire once per phase keyed by `phase.startStep` using `surpriseFiredRef`. Win screen shows heady score with 5-tier rating.
 
 ## Rendering Details
