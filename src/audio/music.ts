@@ -106,6 +106,7 @@ const hz = (m: number) => 440 * Math.pow(2, (m - 69) / 12);
 export class Music {
   private ctx: AudioContext | null = null;
   private master: GainNode | null = null;
+  private muffle: BiquadFilterNode | null = null;
   private musicBus: GainNode | null = null;
   private crowdGain: GainNode | null = null;
   private noise: AudioBuffer | null = null;
@@ -131,6 +132,12 @@ export class Music {
   setMuted(m: boolean) {
     this.muted = m;
     if (this.ctx && this.master) this.master.gain.setTargetAtTime(m ? 0 : 0.55, this.ctx.currentTime, 0.05);
+  }
+
+  /** Muffle everything, as if heard through a plastic porta-john wall. */
+  setMuffled(m: boolean) {
+    if (!this.ctx || !this.muffle) return;
+    this.muffle.frequency.setTargetAtTime(m ? 380 : 20000, this.ctx.currentTime, 0.15);
   }
 
   setPaused(p: boolean) {
@@ -174,7 +181,9 @@ export class Music {
     comp.threshold.value = -18; comp.ratio.value = 3;
     this.master = ctx.createGain();
     this.master.gain.value = this.muted ? 0 : 0.55;
-    this.master.connect(comp); comp.connect(ctx.destination);
+    this.muffle = ctx.createBiquadFilter();
+    this.muffle.type = "lowpass"; this.muffle.frequency.value = 20000;
+    this.master.connect(this.muffle); this.muffle.connect(comp); comp.connect(ctx.destination);
 
     this.musicBus = ctx.createGain();
     this.musicBus.connect(this.master);

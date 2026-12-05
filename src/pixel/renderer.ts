@@ -306,7 +306,13 @@ const BAND_OPEN = {
   guitar: { hair: "#a07040", skin: "#f0c8a0", shirt: "#d07030", pants: "#3a4a7a", shoes: "#101010", hat: "cowboy" } as Look,
 };
 
-const FAN_HAIR = ["#2a1a10", "#5a3a1a", "#c89040", "#e0c060", "#1a1a1a", "#a04020", "#f060c0", "#60a0ff"];
+/** A cached 16x16 character sprite, for scenes outside the main map. */
+export function characterSprite(kind: "avatar" | "fan", id: string | number, pose: Dir | "cheer", frame: number): HTMLCanvasElement {
+  const look = kind === "avatar" ? (AVATAR_LOOKS[String(id)] || AVATAR_LOOKS.dreads) : fanLooks[Math.abs(Number(id)) % fanLooks.length];
+  return sprite(look, pose, frame);
+}
+
+const FAN_HAIR =["#2a1a10", "#5a3a1a", "#c89040", "#e0c060", "#1a1a1a", "#a04020", "#f060c0", "#60a0ff"];
 const FAN_SKIN = ["#f0c8a0", "#e0a878", "#c08050", "#8a5a34", "#f8d8b8"];
 const FAN_SHIRT: PalVal[] = ["#e04848", "#3878d8", "#48b048", "#f0c030", "#f8f8f8", "#202020", "#a040c0", TIEDYE, ["#ff40d0", "#40f0ff"], "#f08030", TIEDYE];
 const FAN_PANTS = ["#3a4a7a", "#2a2a30", "#6a5030", "#4a6a8a"];

@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback, useRef } from "react";
 import { drawFrame, createAnim, messagesIdle, AnimState, RenderData, CANVAS_W, CANVAS_H } from "./pixel/renderer";
 import { Music } from "./audio/music";
+import PortaPotty, { PortaResult } from "./ui/PortaPotty";
 
 const COLS = 20, ROWS = 15;
 const T = { GRASS:0,STAGE:1,CROWD:2,VENDOR:3,WALL:4,TENT:5,WATER:6,PATH:7,PORTA:8 };
@@ -384,7 +385,8 @@ type Modal =
   | { type: "dealer"; dealer: Dealer }
   | { type: "homie"; homie: string; options: HomieOption[] }
   | { type: "pause" }
-  | { type: "boredom"; idx: number };
+  | { type: "boredom"; idx: number }
+  | { type: "porta" };
 type VenueKey = keyof typeof VENUES;
 type VenueData = typeof VENUES[VenueKey] & { key: VenueKey };
 type AvatarData = typeof AVATARS[number];
@@ -561,7 +563,10 @@ export default function FestivalSurvivor() {
     m.setTrack(!live?"preshow":(currentPhase!.isHeadliner||currentPhase!.headyMult>=1)?"headliner":"opener");
   },[screen,currentPhase]);
 
-  useEffect(()=>{ musicRef.current?.setPaused(modal?.type==="pause"); },[modal]);
+  useEffect(()=>{
+    musicRef.current?.setPaused(modal?.type==="pause");
+    musicRef.current?.setMuffled(modal?.type==="porta");
+  },[modal]);
 
   useEffect(()=>()=>{ musicRef.current?.dispose(); },[]);
 
@@ -932,6 +937,7 @@ export default function FestivalSurvivor() {
 
   const handleKey = useCallback((e:{key:string;preventDefault:()=>void})=>{
     getMusic().unlock();
+    if(modal?.type==="porta") return;
     if(e.key==="m"||e.key==="M"){ setMuted(m=>!m); return; }
     if(e.key==="i"||e.key==="I"){ setShowInventory(p=>!p); return; }
     if(e.key==="p"||e.key==="P"){
@@ -1127,10 +1133,8 @@ export default function FestivalSurvivor() {
       addLog("⛺ Rested at camp. +25 energy.");
     }
     if(tile===T.PORTA&&action==="use"){
-      const msg=bladder>70?"🚽 Made it just in time. Full relief!":"🚽 Precautionary trip. Smart thinking.";
-      setBladder(0);
-      setStats(p=>({...p,energy:Math.min(100,p.energy+5)}));
-      addLog(msg);
+      setModal({type:"porta"});
+      return;
     }
     if(tile===T.CROWD&&action==="push"){
       setStats(p=>({...p,vibe:Math.min(100,p.vibe+20),energy:Math.max(0,p.energy-10)}));
@@ -1149,6 +1153,16 @@ export default function FestivalSurvivor() {
       addLog(`🎸 Worked the lot! Sold a miracle — +$${earned}, -12 energy`);
     }
     setModal(null);
+  };
+
+  const handlePortaDone = (r: PortaResult) => {
+    setBladder(b=>Math.max(0,Math.round(b*(1-r.relieved))));
+    setStats(p=>({...p,vibe:Math.max(0,Math.min(100,p.vibe+r.vibeDelta)),energy:Math.min(100,p.energy+(r.relieved>0.5?5:0))}));
+    const clockFrozen=tutRef.current!==null&&tutRef.current<TUT.ZONE;
+    if(!clockFrozen){ stepRef.current+=r.minutes; setSteps(s=>s+r.minutes); }
+    addLog(`🚽 ${r.summary} (${r.minutes} min, ${r.vibeDelta>=0?"+":""}${r.vibeDelta} vibe)`);
+    setModal(null);
+    setTimeout(()=>gameRef.current?.focus(),0);
   };
 
   const handleBuyItem = (itemId: string) => {
@@ -1795,6 +1809,16 @@ export default function FestivalSurvivor() {
             </div>
           );
         })()}
+
+        {modal?.type==="porta"&&(
+          <PortaPotty
+            bladder={bladder}
+            wobble={1+(stats.vibe>80?0.6:0)+(bladder>85?0.6:0)}
+            indoor={venue.key==="diveBar"||venue.key==="theater"}
+            avatarId={avatar?.id??"dreads"}
+            onDone={handlePortaDone}
+          />
+        )}
 
         {/* PAUSE MODAL */}
         {modal?.type==="pause"&&(

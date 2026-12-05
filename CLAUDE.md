@@ -72,6 +72,14 @@ Rendering flow in App.tsx: a `useEffect` builds `renderDataRef` (map, positions,
 - Yellow bouncing arrows on the map come from `renderData.targets`
 - Movement side effects run outside React state updaters (StrictMode would otherwise double-count steps and drain in dev)
 
+## Bathroom Minigame
+Using a PORTA tile opens `src/ui/PortaPotty.tsx` (modal type `porta`) instead of instantly emptying the bladder. It has its own canvas, RAF loop and window key listeners; `handleKey` ignores input while it's open.
+- **Line:** 2–4 fans ahead, one goes in every ~1.3s with a quip. C cuts the line (-10 vibe)
+- **Door:** a random condition (pristine, no TP, busted light, flies, heat) changes breath drain, fly count and visibility
+- **Inside:** hold Space to go, arrows steer a wobbling aim; relief only fills on target, misses add mess and splashes; breath drains and a gasp costs vibe; a random door bang shakes your aim. Wobble rises with high vibe and an urgent bladder
+- **Report:** rating line, then `handlePortaDone` empties the bladder, applies the vibe change and adds the minutes to the show clock (2 per person in line + 3 inside), so a mid-headliner trip costs you
+- Indoor venues (dive bar, theater) get a tiled bathroom; outdoor venues get blue porta-johns. Music is muffled through a lowpass while inside (`Music.setMuffled`)
+
 ## What's NOT Built Yet (Roadmap)
 1. ~~**Tutorial**~~ ✅ DONE at The Rusty Nail (see above)
 2. ~~**Concert attendance mechanic**~~ ✅ DONE — `SetPhase` schedules, heady points, boredom/surprise events, win screen rating
