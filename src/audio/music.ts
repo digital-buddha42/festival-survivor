@@ -104,6 +104,19 @@ const SONGS: Record<Track, Song> = { preshow: PRESHOW, opener: OPENER, headliner
 
 const hz = (m: number) => 440 * Math.pow(2, (m - 69) / 12);
 
+// Each venue plays the same songs in its own key and tempo so nights sound different.
+interface Flavor { transpose: number; tempo: number; swing: number; }
+const VENUE_FLAVOR: Record<string, Flavor> = {
+  diveBar: { transpose: -2, tempo: 0.92, swing: 0.05 },
+  theater: { transpose: 0, tempo: 0.96, swing: 0 },
+  amphitheater: { transpose: 2, tempo: 1.0, swing: 0 },
+  smallFest: { transpose: -3, tempo: 1.04, swing: 0.02 },
+  bonnaroo: { transpose: 3, tempo: 1.08, swing: 0 },
+  dicks: { transpose: -5, tempo: 0.94, swing: 0.06 },
+  roskilde: { transpose: 5, tempo: 1.12, swing: -0.08 },
+};
+const PLAIN: Flavor = { transpose: 0, tempo: 1, swing: 0 };
+
 export class Music {
   private ctx: AudioContext | null = null;
   private master: GainNode | null = null;
@@ -115,6 +128,7 @@ export class Music {
   private waves: Partial<Record<Wave, PeriodicWave>> = {};
   private track: Track | null = null;
   private song: Song | null = null;
+  private flavor: Flavor = PLAIN;
   private step = 0;
   private nextTime = 0;
   private timer: number | null = null;
@@ -172,6 +186,10 @@ export class Music {
   setMuffled(m: boolean) {
     if (!this.ctx || !this.muffle) return;
     this.muffle.frequency.setTargetAtTime(m ? 380 : 20000, this.ctx.currentTime, 0.15);
+  }
+
+  setVenue(key: string | null) {
+    this.flavor = (key && VENUE_FLAVOR[key]) || PLAIN;
   }
 
   setPaused(p: boolean) {
@@ -269,18 +287,20 @@ export class Music {
     if (this.nextTime < ctx.currentTime - 0.2) this.nextTime = ctx.currentTime + 0.05;
     while (this.song && this.nextTime < ctx.currentTime + 0.12) {
       this.playStep(this.song, this.step, this.nextTime);
-      this.nextTime += 60 / this.song.bpm / 4;
+      this.nextTime += 60 / (this.song.bpm * this.flavor.tempo) / 4;
       this.step++;
     }
   }
 
   private playStep(song: Song, step: number, time: number) {
-    const sd = 60 / song.bpm / 4;
+    const fl = this.flavor;
+    const sd = 60 / (song.bpm * fl.tempo) / 4;
+    const note = (m: number) => hz(m + fl.transpose);
     const bars = song.roots.length;
     const bar = Math.floor(step / 16) % bars;
     const s = step % 16;
     const phrase = song.lead[Math.floor(step / (16 * bars)) % song.lead.length];
-    const t = time + (s % 2 === 1 ? song.swing * sd : 0);
+    const t = time + (s % 2 === 1 ? Math.max(0, song.swing + fl.swing) * sd : 0);
     const chord = song.chords[bar];
 
     if (song.kick.indexOf(s) >= 0) this.kick(t);
@@ -288,19 +308,19 @@ export class Music {
     if (song.hats === 16 || (song.hats === 8 && s % 2 === 0)) this.hat(t, s % 4 === 2 ? 0.06 : 0.03, s === 14);
 
     const b = song.bassPattern[s];
-    if (b !== null && b !== undefined) this.tone(hz(song.roots[bar] + b), t, sd * song.bassLen * 0.9, "triangle", song.bassGain);
+    if (b !== null && b !== undefined) this.tone(note(song.roots[bar] + b), t, sd * song.bassLen * 0.9, "triangle", song.bassGain);
 
     if (song.arp && (song.arp === 16 || s % 2 === 0)) {
       const i = song.arp === 16 ? s : s / 2;
       const order = [0, 1, 2, 3, 2, 1];
       const m = chord[order[i % order.length]] + (song.arp === 16 ? 12 : 0);
-      this.tone(hz(m), t, sd * 0.8, "pulse50", song.arpGain);
+      this.tone(note(m), t, sd * 0.8, "pulse50", song.arpGain);
     }
 
-    if (song.pad && s === 0) chord.forEach(m => this.padTone(hz(m), t, sd * 16));
+    if (song.pad && s === 0) chord.forEach(m => this.padTone(note(m), t, sd * 16));
 
     if (song.leadGain > 0) {
-      for (const n of phrase[bar]) if (n[0] === s) this.tone(hz(n[1]), t, n[2] * sd * 0.92, song.leadWave, song.leadGain, n[2] >= 4);
+      for (const n of phrase[bar]) if (n[0] === s) this.tone(note(n[1]), t, n[2] * sd * 0.92, song.leadWave, song.leadGain, n[2] >= 4);
     }
 
     if ((this.track === "headliner" || this.track === "opener") && step % 128 === 64 && Math.random() < 0.5) this.cheer(t, 0.12);

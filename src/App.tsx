@@ -682,6 +682,7 @@ export default function FestivalSurvivor() {
   useEffect(()=>{
     const m=musicRef.current; if(!m) return;
     if(screen!=="game"){ m.setTrack(null); return; }
+    m.setVenue(venue?.key??null);
     const live=!!currentPhase&&currentPhase.headyMult>0;
     m.setTrack(!live?"preshow":(currentPhase!.isHeadliner||currentPhase!.headyMult>=1)?"headliner":"opener");
   },[screen,currentPhase]);

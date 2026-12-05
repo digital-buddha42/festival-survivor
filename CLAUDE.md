@@ -35,6 +35,7 @@ Everything lives in **`src/App.tsx`**:
 - `Music.sfx(name)` plays one-shot synthesized effects (gulp, coin, beer, whistle, wook, bump, select, confirm, flush, gasp, bang, fanfare, sad, phone) on a separate bus that skips the porta-john muffle. App calls `sfx()` at each event; the bathroom minigame reports gasp/bang through `onSfx`. M mutes music and effects ("SOUND ON/OFF")
 - App picks the track from the current `SetPhase` (pre-show/break → preshow; headliner or `headyMult >= 1` → headliner; other live sets → opener). Pause suspends the AudioContext; M toggles mute (saved in localStorage as `fs-muted`)
 - Browsers block audio until a user gesture, so `unlock()` is called from `initVenue` and `handleKey`
+- `VENUE_FLAVOR` gives each venue its own transpose / tempo / swing for the same songs (`Music.setVenue`)
 
 **Deploy:** `.github/workflows/deploy.yml` builds and publishes this branch to https://digital-buddha42.github.io/festival-survivor/ on every push (`PUBLIC_URL=/festival-survivor`, `CI=false` so lint warnings don't fail the build). An older, separate version of the game lives on `claude/determined-gauss-ccv4jo`, whose own workflow also deploys to the same URL if that branch is pushed.
 
