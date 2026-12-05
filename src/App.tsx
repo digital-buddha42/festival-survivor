@@ -4,7 +4,6 @@ import { Music, Sfx } from "./audio/music";
 import PortaPotty, { PortaResult } from "./ui/PortaPotty";
 import TitleScene from "./ui/TitleScene";
 
-const COLS = 20, ROWS = 15;
 const T = { GRASS:0,STAGE:1,CROWD:2,VENDOR:3,WALL:4,TENT:5,WATER:6,PATH:7,PORTA:8 };
 
 const AVATARS = [
@@ -46,6 +45,12 @@ const VENUE_ITEMS = {
   dicks:["water","granola","earplugs","flask","herbs","shrooms","molly"],
   roskilde:["water","granola","earplugs","flask","herbs","shrooms","molly"],
 };
+
+// Big maps are drawn as text: # wall/trees, . grass/floor, S stage, c crowd, V vendor, T tent, W water, = path, P porta.
+const MAP_CODES: Record<string, number> = { "#": 4, ".": 0, S: 1, c: 2, V: 3, T: 5, W: 6, "=": 7, P: 8 };
+function parseMap(rows: string[]): number[][] {
+  return rows.map(r => r.split("").map(ch => MAP_CODES[ch] ?? 0));
+}
 
 const VENUES = {
   diveBar:{
@@ -157,26 +162,35 @@ const VENUES = {
     difficulty:3,heat:95,repReward:80,
     desc:"4 days of music in the Tennessee heat.",
     bands:["Phish","String Cheese","moe.","Widespread Panic"],
-    map:[
-      [4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4],
-      [4,0,0,0,7,7,7,7,7,0,0,0,0,0,0,5,5,0,0,4],
-      [4,0,5,0,7,1,1,1,7,0,3,0,0,5,0,5,0,0,0,4],
-      [4,0,0,0,7,1,1,1,7,0,0,0,0,0,0,0,0,3,0,4],
-      [4,0,3,0,7,7,7,7,7,0,0,5,0,0,0,0,0,0,0,4],
-      [4,0,0,0,0,0,0,0,0,0,0,0,0,3,0,0,5,0,0,4],
-      [4,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,4],
-      [4,0,0,0,0,0,8,0,0,2,2,2,0,0,8,0,0,0,0,4],
-      [4,0,5,0,0,2,2,2,2,2,2,2,2,0,0,0,5,0,0,4],
-      [4,0,0,0,0,2,2,2,2,2,2,2,2,0,0,0,0,0,0,4],
-      [4,3,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,3,0,4],
-      [4,0,0,5,0,0,1,1,1,1,0,0,5,0,0,0,0,0,0,4],
-      [4,0,0,0,0,0,1,1,1,1,0,0,0,0,0,3,0,0,0,4],
-      [4,0,6,6,6,0,0,0,0,0,0,0,0,0,0,0,5,0,0,4],
-      [4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4],
-    ],
-    startPos:{x:10,y:8},
-    securityPaths:[[[1,6],[18,6],[18,6],[1,6]],[[4,3],[8,3],[8,3],[4,3]]],
-    wookCount:4,dealerPos:[{x:17,y:10},{x:1,y:5},{x:10,y:13}],
+    map:parseMap([
+      "####################################",
+      "#..TT..TT....SSSSSSSSSS....TT..TT..#",
+      "#..TT..TT....SSSSSSSSSS....TT..TT..#",
+      "#............SSSSSSSSSS............#",
+      "#..P.P......================....W..#",
+      "#...........=cccccccccccc=.........#",
+      "#..V........=cccccccccccc=......V..#",
+      "#...........=cccccccccccc=.........#",
+      "#..W........=cccccccccccc=......P..#",
+      "#...........=cccccccccccc=.........#",
+      "#...........==============.........#",
+      "#==================================#",
+      "#....V..V..V.......T.T.T.T.T.T.T...#",
+      "#.......=..........T.T.T.T.T.T.T...#",
+      "#..SSSSS=..W.......................#",
+      "#..SSSSS=..........TT..TT..TT..TT..#",
+      "#..ccccc=..P.P.....TT..TT..TT..TT..#",
+      "#..ccccc=..........................#",
+      "#..ccccc=.....V....TT..TT..TT..TT..#",
+      "#.......=..........TT..TT..TT..TT..#",
+      "#=========.........................#",
+      "#.....W.=....W.........P.P.P.......#",
+      "#.......=..........................#",
+      "################==##################",
+    ]),
+    startPos:{x:16,y:22},
+    securityPaths:[[[1,11],[34,11]],[[12,4],[27,4]],[[8,13],[8,22]],[[19,17],[34,17]]],
+    wookCount:6,dealerPos:[{x:33,y:13},{x:2,y:19},{x:28,y:21},{x:26,y:6}],
   },
   dicks:{
     name:"Phish @ Dicks",tier:3,location:"Commerce City, CO",emoji:"🐟",
@@ -209,26 +223,35 @@ const VENUES = {
     difficulty:4,heat:65,repReward:100,
     desc:"8 days in Denmark — survive the mud!",
     bands:["Radiohead","The National","Nick Cave"],
-    map:[
-      [4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4],
-      [4,0,0,5,0,0,0,0,0,0,0,0,0,0,5,0,0,0,0,4],
-      [4,0,1,1,1,0,3,0,0,1,1,1,0,0,1,1,0,3,0,4],
-      [4,0,1,1,1,0,0,0,0,1,1,1,0,0,1,1,0,0,0,4],
-      [4,0,0,0,0,0,0,5,0,0,0,0,0,0,0,0,5,0,0,4],
-      [4,0,0,2,2,2,2,2,2,2,2,0,0,0,0,0,0,0,0,4],
-      [4,0,0,2,2,2,2,2,2,2,2,0,0,3,0,0,0,0,0,4],
-      [4,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,4],
-      [4,0,0,0,0,8,0,0,0,0,0,0,0,8,0,0,0,0,0,4],
-      [4,0,5,0,0,0,0,0,3,0,0,0,0,0,0,5,0,0,0,4],
-      [4,0,0,0,6,6,6,6,6,0,0,5,0,0,0,0,0,3,0,4],
-      [4,0,3,0,6,0,0,0,6,0,0,0,0,0,0,0,0,0,0,4],
-      [4,0,0,0,6,6,6,6,6,0,0,0,3,0,0,5,0,0,0,4],
-      [4,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,4],
-      [4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4],
-    ],
-    startPos:{x:10,y:9},
-    securityPaths:[[[1,7],[18,7],[18,7],[1,7]],[[2,2],[6,2],[6,2],[2,2]],[[9,2],[12,2],[12,2],[9,2]]],
-    wookCount:5,dealerPos:[{x:18,y:9},{x:1,y:4},{x:15,y:1},{x:6,y:13}],
+    map:parseMap([
+      "########################################",
+      "#..SSSSSSSS.........SSSSS.......SSSS...#",
+      "#..SSSSSSSS.........SSSSS.......SSSS...#",
+      "#..SSSSSSSS............................#",
+      "#..........==========......=======.....#",
+      "#.cccccccccc=..V..V..=.ccccc=..cccc..W.#",
+      "#.cccccccccc=........=.ccccc=..cccc....#",
+      "#.cccccccccc=..W.....=.ccccc=..........#",
+      "#.cccccccccc=........=.......=..P.P.P..#",
+      "#=====================================.#",
+      "#......................................#",
+      "#..TT.TT.TT.TT.....V.V.V.....TT.TT.TT..#",
+      "#..TT.TT.TT.TT...............TT.TT.TT..#",
+      "#..........=.......W..........=........#",
+      "#..TT.TT.TT=TT..P.P.P.P......=TT.TT.TT.#",
+      "#..TT.TT.TT=TT...............=TT.TT.TT.#",
+      "#..........=..................=........#",
+      "#===========.......=..........=========#",
+      "#..W.....P.=.......=......V...=....W...#",
+      "#..........=.......=..........=........#",
+      "#..TT.TT...=..TT...=...TT.TT..=.TT.TT..#",
+      "#..TT.TT...=..TT...=...TT.TT..=.TT.TT..#",
+      "#..........=.......=..........=........#",
+      "##################==####################",
+    ]),
+    startPos:{x:18,y:22},
+    securityPaths:[[[1,9],[37,9]],[[11,4],[21,4]],[[1,17],[11,17]],[[19,17],[19,22]],[[31,17],[38,17]]],
+    wookCount:7,dealerPos:[{x:38,y:11},{x:2,y:13},{x:24,y:19},{x:36,y:6}],
   },
 };
 
@@ -290,9 +313,9 @@ const VENUE_SCHEDULES: Record<string, SetPhase[]> = {
     {name:"Headliner",startStep:65,endStep:150,headyMult:1.4,isHeadliner:true},
   ],
   bonnaroo:[
-    {name:"Pre-show",startStep:0,endStep:25,headyMult:0},
-    {name:"Opener",startStep:25,endStep:60,headyMult:0.6,surpriseChance:0.15},
-    {name:"Headliner",startStep:60,endStep:170,headyMult:1.5,surpriseChance:0.2,isHeadliner:true},
+    {name:"Pre-show",startStep:0,endStep:35,headyMult:0},
+    {name:"Opener",startStep:35,endStep:70,headyMult:0.6,surpriseChance:0.15},
+    {name:"Headliner",startStep:70,endStep:180,headyMult:1.5,surpriseChance:0.2,isHeadliner:true},
   ],
   dicks:[
     {name:"Pre-show",startStep:0,endStep:30,headyMult:0},
@@ -302,9 +325,9 @@ const VENUE_SCHEDULES: Record<string, SetPhase[]> = {
     {name:"Encore",startStep:200,endStep:225,headyMult:2.5,surpriseChance:0.4},
   ],
   roskilde:[
-    {name:"Pre-show",startStep:0,endStep:25,headyMult:0},
-    {name:"Opener",startStep:25,endStep:65,headyMult:0.6,surpriseChance:0.15},
-    {name:"Headliner",startStep:65,endStep:180,headyMult:1.6,surpriseChance:0.25,isHeadliner:true},
+    {name:"Pre-show",startStep:0,endStep:35,headyMult:0},
+    {name:"Opener",startStep:35,endStep:75,headyMult:0.6,surpriseChance:0.15},
+    {name:"Headliner",startStep:75,endStep:190,headyMult:1.6,surpriseChance:0.25,isHeadliner:true},
   ],
 };
 
@@ -489,6 +512,14 @@ function expandPath(path: number[][]): number[][] {
   return out.length > 1 ? out : [path[0], path[0]];
 }
 
+function randomOpenTile(map: number[][]): { x: number; y: number } {
+  for (let i = 0; i < 200; i++) {
+    const x = 1 + Math.floor(Math.random() * (map[0].length - 2)), y = 1 + Math.floor(Math.random() * (map.length - 2));
+    if (map[y][x] !== T.WALL) return { x, y };
+  }
+  return { x: 1, y: 1 };
+}
+
 function getConePositions(guard: Guard, map: number[][]) {
   const {x,y,dir} = guard;
   const coneLength = 3, coneWidth = 2;
@@ -501,13 +532,13 @@ function getConePositions(guard: Guard, map: number[][]) {
   };
   for (const d of (deltas[dir]||[])) {
     const nx=x+d.dx, ny=y+d.dy;
-    if (nx<0||nx>=COLS||ny<0||ny>=ROWS) continue;
+    if (nx<0||nx>=map[0].length||ny<0||ny>=map.length) continue;
     if (map[ny][nx]===T.WALL) continue;
     const steps = Math.max(Math.abs(d.dx), Math.abs(d.dy));
     let blocked = false;
     for (let s=1; s<steps; s++) {
       const ix=Math.round(x+(d.dx/steps)*s), iy=Math.round(y+(d.dy/steps)*s);
-      if (ix>=0&&ix<COLS&&iy>=0&&iy<ROWS&&map[iy][ix]===T.WALL) { blocked=true; break; }
+      if (ix>=0&&ix<map[0].length&&iy>=0&&iy<map.length&&map[iy][ix]===T.WALL) { blocked=true; break; }
     }
     if (!blocked) cells.push({x:nx,y:ny});
   }
@@ -517,7 +548,7 @@ function getConePositions(guard: Guard, map: number[][]) {
 function getAdjacentTile(map: number[][], px: number, py: number) {
   const checks = [{x:px,y:py-1},{x:px,y:py+1},{x:px-1,y:py},{x:px+1,y:py}];
   for (const c of checks) {
-    if (c.y>=0&&c.y<ROWS&&c.x>=0&&c.x<COLS) {
+    if (c.y>=0&&c.y<map.length&&c.x>=0&&c.x<map[0].length) {
       const t = map[c.y][c.x];
       if ([T.STAGE,T.VENDOR,T.WATER,T.TENT,T.PORTA,T.CROWD].includes(t)) return {tile:t,pos:c};
     }
@@ -546,8 +577,8 @@ function getTileActions(tile: number): string[] {
 
 function distToNearestStage(map: number[][], px: number, py: number): number {
   let minDist = 999;
-  for (let r = 0; r < ROWS; r++) {
-    for (let c = 0; c < COLS; c++) {
+  for (let r = 0; r < map.length; r++) {
+    for (let c = 0; c < map[0].length; c++) {
       if (map[r][c] === T.STAGE) {
         const d = Math.abs(c - px) + Math.abs(r - py);
         if (d < minDist) minDist = d;
@@ -845,7 +876,7 @@ export default function FestivalSurvivor() {
   const openSpotNear = (p: {x:number;y:number}, offsets: number[][]) => {
     for(const [dx,dy] of offsets){
       const x=p.x+dx, y=p.y+dy;
-      if(venue&&x>0&&y>0&&x<COLS-1&&y<ROWS-1&&venue.map[y][x]!==T.WALL) return {x,y};
+      if(venue&&x>0&&y>0&&x<venue.map[0].length-1&&y<venue.map.length-1&&venue.map[y][x]!==T.WALL) return {x,y};
     }
     return {x:p.x,y:p.y};
   };
@@ -963,7 +994,7 @@ export default function FestivalSurvivor() {
     })));
     const ws = Array.from({length:v.wookCount},(_,i)=>{
       let wx,wy;
-      do { wx=1+Math.floor(Math.random()*(COLS-2)); wy=1+Math.floor(Math.random()*(ROWS-2)); }
+      do { wx=1+Math.floor(Math.random()*(v.map[0].length-2)); wy=1+Math.floor(Math.random()*(v.map.length-2)); }
       while(v.map[wy][wx]===T.WALL);
       return {id:i,x:wx,y:wy};
     });
@@ -1000,7 +1031,7 @@ export default function FestivalSurvivor() {
         const dirs=[{dx:0,dy:0},{dx:1,dy:0},{dx:-1,dy:0},{dx:0,dy:1},{dx:0,dy:-1}];
         const d=dirs[Math.floor(Math.random()*dirs.length)];
         const nx=w.x+d.dx, ny=w.y+d.dy;
-        if(nx<1||nx>=COLS-1||ny<1||ny>=ROWS-1) return w;
+        if(nx<1||nx>=venue.map[0].length-1||ny<1||ny>=venue.map.length-1) return w;
         if(venue.map[ny][nx]===T.WALL) return w;
         return {...w,x:nx,y:ny};
       }));
@@ -1036,7 +1067,7 @@ export default function FestivalSurvivor() {
         if(crewShield){
           setCrewShield(false);
           addLog("🛡️ Your crew blocked the wook! Shield used up.");
-          setWooks(prev=>prev.map(wk=>wk.id===w.id?{...wk,x:1+Math.floor(Math.random()*(COLS-2)),y:1+Math.floor(Math.random()*(ROWS-2))}:wk));
+          setWooks(prev=>prev.map(wk=>wk.id===w.id?{...wk,...randomOpenTile(venue.map)}:wk));
           return;
         }
         const resist=avatar?.id==="hippie"&&Math.random()<0.2;
@@ -1053,7 +1084,7 @@ export default function FestivalSurvivor() {
           if(enc.effect.steps) stepRef.current=Math.max(0,stepRef.current+enc.effect.steps);
           addLog(enc.text);
         }
-        setWooks(prev=>prev.map(wk=>wk.id===w.id?{...wk,x:1+Math.floor(Math.random()*(COLS-2)),y:1+Math.floor(Math.random()*(ROWS-2))}:wk));
+        setWooks(prev=>prev.map(wk=>wk.id===w.id?{...wk,...randomOpenTile(venue.map)}:wk));
         return;
       }
     }
@@ -1167,7 +1198,7 @@ export default function FestivalSurvivor() {
           if(ev.yesStats||ev.yesMove||ev.noSecurity){
             if(modalCursor===0){
               if(ev.yesStats){setStats(p=>{const n={...p} as Record<string,number>;(Object.entries(ev.yesStats!) as [string,number][]).forEach(([k,v])=>{n[k]=Math.max(0,Math.min(k==="cash"?9999:100,(n[k]||0)+v));});return n as unknown as Stats;});}
-              if(ev.yesMove){setPlayerPos(p=>({...p,y:Math.min(ROWS-1,p.y+1)}));addLog("🚶 You moved back a bit.");}
+              if(ev.yesMove&&venue){setPlayerPos(p=>({...p,y:venue.map[Math.min(venue.map.length-1,p.y+1)][p.x]===T.WALL?p.y:p.y+1}));addLog("🚶 You moved back a bit.");}
             } else {
               if(ev.noStats){setStats(p=>{const n={...p} as Record<string,number>;(Object.entries(ev.noStats!) as [string,number][]).forEach(([k,v])=>{n[k]=Math.max(0,Math.min(k==="cash"?9999:100,(n[k]||0)+v));});return n as unknown as Stats;});}
               if(ev.noSecurity) handleSecurityCheck();
@@ -1233,7 +1264,7 @@ export default function FestivalSurvivor() {
     // Side effects live outside state updaters so StrictMode's double-invoke can't count a step twice.
     const prev=posRef.current;
     const newX=prev.x+dir.dx, newY=prev.y+dir.dy;
-    if(newX<0||newX>=COLS||newY<0||newY>=ROWS) return;
+    if(!venue||newX<0||newX>=venue.map[0].length||newY<0||newY>=venue.map.length) return;
     if(!venue||venue.map[newY][newX]===T.WALL){
       if(Date.now()-lastBumpRef.current>400){ lastBumpRef.current=Date.now(); sfx("bump"); }
       return;
