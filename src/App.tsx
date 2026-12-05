@@ -404,19 +404,35 @@ function getLayout(): Layout {
   return w > h ? "landscape" : "portrait";
 }
 // Progress survives reloads: rep (which unlocks venues), best Heady per venue, and crew names.
-interface SaveData { rep: number; best: Record<string, number>; crew: string[]; }
+interface SaveData { rep: number; best: Record<string, number>; crew: string[]; xp: number; }
 const SAVE_KEY = "fs-save-v1";
 function loadSave(): SaveData {
   try {
     const raw = localStorage.getItem(SAVE_KEY);
     if (raw) {
       const d = JSON.parse(raw);
-      return { rep: Number(d.rep) || 0, best: d.best && typeof d.best === "object" ? d.best : {}, crew: Array.isArray(d.crew) ? d.crew.slice(0, 4).map(String) : [] };
+      return { rep: Number(d.rep) || 0, best: d.best && typeof d.best === "object" ? d.best : {}, crew: Array.isArray(d.crew) ? d.crew.slice(0, 4).map(String) : [], xp: Number(d.xp) || 0 };
     }
   } catch (e) { /* storage unavailable or corrupt */ }
-  return { rep: 0, best: {}, crew: [] };
+  return { rep: 0, best: {}, crew: [], xp: 0 };
 }
 const INITIAL_SAVE = loadSave();
+
+// XP comes from each night's Heady score; every level unlocks a permanent perk.
+const LEVELS: { xp: number; perk: string }[] = [
+  { xp: 0, perk: "" },
+  { xp: 60, perk: "Pocket Money: start each night with +$20" },
+  { xp: 150, perk: "Prepared: start each night with a water bottle" },
+  { xp: 280, perk: "Seasoned: +10% Heady" },
+  { xp: 450, perk: "Iron Bladder: your bladder fills 15% slower" },
+  { xp: 700, perk: "Crew Chief: crew calls recharge twice as fast" },
+  { xp: 1000, perk: "Tour Legend: +20% Heady total" },
+];
+function levelFor(xp: number): number {
+  let lv = 1;
+  LEVELS.forEach((l, i) => { if (xp >= l.xp) lv = i + 1; });
+  return lv;
+}
 
 // Rewrites keyboard instructions for touch players.
 function toTouch(t: string): string {
@@ -545,13 +561,26 @@ export default function FestivalSurvivor() {
   const [homieCooldown, setHomieCooldown] = useState(0);
   const [crewShield, setCrewShield] = useState(false);
   const [rep, setRep] = useState(INITIAL_SAVE.rep);
+  const [xp, setXp] = useState(INITIAL_SAVE.xp);
+  const level = levelFor(xp);
+  const levelRef = useRef(level);
+  levelRef.current = level;
+  const [xpResult, setXpResult] = useState<{earned:number;levelUp:number|null}|null>(null);
+  const xpAwardedRef = useRef(false);
+  const awardXp = (earned: number) => {
+    if(xpAwardedRef.current) return;
+    xpAwardedRef.current=true;
+    const before=levelFor(xp), after=levelFor(xp+earned);
+    setXp(x=>x+earned);
+    setXpResult({earned,levelUp:after>before?after:null});
+  };
   const [bestHeady, setBestHeady] = useState<Record<string,number>>(INITIAL_SAVE.best);
   const [newBest, setNewBest] = useState(false);
   const [finalHeady, setFinalHeady] = useState(0);
   const wonRef = useRef(false);
   useEffect(()=>{
-    try { localStorage.setItem(SAVE_KEY, JSON.stringify({rep, best:bestHeady, crew})); } catch(e) { /* storage unavailable */ }
-  },[rep,bestHeady,crew]);
+    try { localStorage.setItem(SAVE_KEY, JSON.stringify({rep, best:bestHeady, crew, xp})); } catch(e) { /* storage unavailable */ }
+  },[rep,bestHeady,crew,xp]);
   const [venue, setVenue] = useState<VenueData | null>(null);
   const [playerPos, setPlayerPos] = useState({x:10,y:8});
   const [stats, setStats] = useState<Stats>({hydration:80,energy:80,vibe:60,cash:120});
@@ -658,6 +687,11 @@ export default function FestivalSurvivor() {
   },[modal]);
 
   useEffect(()=>()=>{ musicRef.current?.dispose(); },[]);
+
+  useEffect(()=>{
+    if(screen==="gameover"||screen==="busted") awardXp(Math.round(headyPoints/2));
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  },[screen]);
 
   useEffect(()=>{ statsRef.current=stats; },[stats]);
   useEffect(()=>{ posRef.current=playerPos; },[playerPos]);
@@ -847,16 +881,19 @@ export default function FestivalSurvivor() {
   const initVenue = (key: VenueKey) => {
     getMusic().unlock();
     wonRef.current=false;
+    xpAwardedRef.current=false;
+    setXpResult(null);
     setBubbles([]);
     showOverRef.current=false;
     const v = VENUES[key];
     setVenue({...v,key});
     setPlayerPos({...v.startPos});
     posRef.current={...v.startPos};
-    const initStats={hydration:80,energy:80,vibe:60,cash:120};
+    const initStats={hydration:80,energy:80,vibe:60,cash:120+(levelRef.current>=2?20:0)};
     setStats(initStats);
     statsRef.current=initStats;
-    setInventory([]);
+    const water=ITEMS.find(i=>i.id==="water");
+    setInventory(levelRef.current>=3&&water?[{...water,uid:Date.now()}]:[]);
     setStrikes(0);
     setSteps(0);
     stepRef.current=0;
@@ -1034,7 +1071,7 @@ export default function FestivalSurvivor() {
     );
     sfx("phone");
     setModal({type:"homie",homie,options});
-    setHomieCooldown(20);
+    setHomieCooldown(levelRef.current>=6?10:20);
   };
 
   const resolveHomie = (option: HomieOption) => {
@@ -1368,6 +1405,7 @@ export default function FestivalSurvivor() {
     if(venue){
       const h=Math.round(headyPoints);
       setFinalHeady(h);
+      awardXp(h+20+(strikes===0?10:0));
       const prevBest=bestHeady[venue.key];
       setNewBest(prevBest===undefined||h>prevBest);
       if(prevBest===undefined||h>prevBest) setBestHeady(b=>({...b,[venue.key]:h}));
@@ -1398,7 +1436,7 @@ export default function FestivalSurvivor() {
     const hasShrooms=inventory.some(i=>i.id==="shrooms");
     const shroomSpike=hasShrooms&&Math.random()<0.08?8:0;
     const heatBonus=venue.heat>85?0.12:0;
-    setBladder(b=>Math.min(100,b+0.35+heatBonus+shroomSpike));
+    setBladder(b=>Math.min(100,b+(0.35+heatBonus+shroomSpike)*(levelRef.current>=5?0.85:1)));
   },[steps]);
 
   // Update position quality when player or guards change
@@ -1430,7 +1468,7 @@ export default function FestivalSurvivor() {
 
     // Heady accrual
     if(inZone&&phase&&phase.headyMult>0){
-      const gain=(pq/100)*phase.headyMult*(crewShieldRef.current?1.3:1.0)*0.5;
+      const gain=(pq/100)*phase.headyMult*(crewShieldRef.current?1.3:1.0)*0.5*(levelRef.current>=7?1.2:levelRef.current>=4?1.1:1);
       setHeadyPoints(p=>{
         const nv=Math.min(100,p+gain);
         headyPointsRef.current=nv;
@@ -1607,8 +1645,13 @@ export default function FestivalSurvivor() {
         <div>
           <h2 style={{color:"#00ff88",fontSize:12,textShadow:"0 0 10px #00ff88",marginBottom:4}}>SELECT VENUE</h2>
           <div style={{color:"#ff6b35",fontSize:8}}>REP: {rep} pts</div>
+          <div style={{color:"#aa44ff",fontSize:8,marginTop:6}}>LEVEL {level}{level<LEVELS.length?` · ${xp}/${LEVELS[level].xp} XP`:" · MAX"}</div>
+          <div style={{width:160,height:5,background:"#222",marginTop:4}}><div style={{height:"100%",background:"#aa44ff",width:`${level<LEVELS.length?Math.round(100*(xp-LEVELS[level-1].xp)/(LEVELS[level].xp-LEVELS[level-1].xp)):100}%`}}/></div>
         </div>
       </div>
+      {level>1&&<div style={{width:"100%",maxWidth:800,marginBottom:20,color:"#777",fontSize:6,lineHeight:2}}>
+        PERKS: {LEVELS.slice(1,level).map(l=>l.perk.split(":")[0]).join(" · ")}
+      </div>}
       {(()=>{ const allVenueKeys=Object.keys(VENUES) as VenueKey[]; return [1,2,3,4].map(tier=>{
         const locked=rep<TIER_REQ[tier];
         const tierVenues=Object.entries(VENUES).filter(([,v])=>v.tier===tier);
@@ -1648,7 +1691,12 @@ export default function FestivalSurvivor() {
       <div style={{fontSize:64,marginBottom:24}}>🚔</div>
       <h1 style={{color:"#ff4444",fontSize:16,marginBottom:16,textShadow:"0 0 20px #ff4444"}}>BUSTED</h1>
       <p style={{color:"#666",fontSize:9,marginBottom:8}}>3 strikes. Security escorted you out.</p>
-      <p style={{color:"#444",fontSize:8,marginBottom:40}}>You lasted {steps} steps.</p>
+      <p style={{color:"#444",fontSize:8,marginBottom:24}}>You lasted {steps} steps.</p>
+      {xpResult&&<div style={{textAlign:"center",marginBottom:24}}>
+        <div style={{color:"#aa44ff",fontSize:9}}>+{xpResult.earned} XP</div>
+        {xpResult.levelUp&&<div style={{color:"#ffd84a",fontSize:9,marginTop:10,lineHeight:2,maxWidth:360}}>⬆ LEVEL {xpResult.levelUp}!<br/><span style={{color:"#ccc",fontSize:7}}>{LEVELS[xpResult.levelUp-1].perk}</span></div>}
+      </div>}
+      
       <div style={{display:"flex",gap:16}}>
         <button onClick={()=>{setCursor(0);if(venue) goToVenue(venue.key);}} style={{background:"transparent",border:`2px solid ${cursor===0?"#ff4444":"#333"}`,color:cursor===0?"#ff4444":"#555",padding:"10px 24px",fontSize:9,fontFamily:"'Press Start 2P',monospace",cursor:"pointer"}}>{cursor===0?"▶ ":""}↺ TRY AGAIN</button>
         <button onClick={()=>{setCursor(1);goTo("select");}} style={{background:"transparent",border:`2px solid ${cursor===1?"#aaa":"#333"}`,color:cursor===1?"#aaa":"#555",padding:"10px 24px",fontSize:9,fontFamily:"'Press Start 2P',monospace",cursor:"pointer"}}>{cursor===1?"▶ ":""}⇐ SELECT</button>
@@ -1662,7 +1710,12 @@ export default function FestivalSurvivor() {
       <div style={{fontSize:64,marginBottom:24}}>💀</div>
       <h1 style={{color:"#ff4444",fontSize:18,marginBottom:16,textShadow:"0 0 20px #ff4444"}}>YOU DIDN'T SURVIVE</h1>
       <p style={{color:"#666",fontSize:9,marginBottom:8}}>{stats.hydration<=0?"Dehydration got you.":"Exhaustion took you down."}</p>
-      <p style={{color:"#444",fontSize:8,marginBottom:40}}>Steps: {steps}</p>
+      <p style={{color:"#444",fontSize:8,marginBottom:24}}>Steps: {steps}</p>
+      {xpResult&&<div style={{textAlign:"center",marginBottom:24}}>
+        <div style={{color:"#aa44ff",fontSize:9}}>+{xpResult.earned} XP</div>
+        {xpResult.levelUp&&<div style={{color:"#ffd84a",fontSize:9,marginTop:10,lineHeight:2,maxWidth:360}}>⬆ LEVEL {xpResult.levelUp}!<br/><span style={{color:"#ccc",fontSize:7}}>{LEVELS[xpResult.levelUp-1].perk}</span></div>}
+      </div>}
+      
       <div style={{display:"flex",gap:16}}>
         <button onClick={()=>{setCursor(0);if(venue) goToVenue(venue.key);}} style={{background:"transparent",border:`2px solid ${cursor===0?"#ff4444":"#333"}`,color:cursor===0?"#ff4444":"#555",padding:"10px 24px",fontSize:9,fontFamily:"'Press Start 2P',monospace",cursor:"pointer"}}>{cursor===0?"▶ ":""}↺ TRY AGAIN</button>
         <button onClick={()=>{setCursor(1);goTo("select");}} style={{background:"transparent",border:`2px solid ${cursor===1?"#aaa":"#333"}`,color:cursor===1?"#aaa":"#555",padding:"10px 24px",fontSize:9,fontFamily:"'Press Start 2P',monospace",cursor:"pointer"}}>{cursor===1?"▶ ":""}⇐ SELECT</button>
@@ -1687,6 +1740,10 @@ export default function FestivalSurvivor() {
           <div style={{color:"#aaa",fontSize:8}}>{rating}</div>
         </div>;
       })()}
+{xpResult&&<div style={{textAlign:"center",marginBottom:24}}>
+        <div style={{color:"#aa44ff",fontSize:9}}>+{xpResult.earned} XP</div>
+        {xpResult.levelUp&&<div style={{color:"#ffd84a",fontSize:9,marginTop:10,lineHeight:2,maxWidth:360}}>⬆ LEVEL {xpResult.levelUp}!<br/><span style={{color:"#ccc",fontSize:7}}>{LEVELS[xpResult.levelUp-1].perk}</span></div>}
+      </div>}
       <button onClick={()=>goTo("select")} style={{background:"transparent",border:"2px solid #00ff88",color:"#00ff88",padding:"12px 28px",fontSize:9,fontFamily:"'Press Start 2P',monospace",cursor:"pointer",textShadow:"0 0 10px #00ff88"}}>▶ PLAY AGAIN</button>
     </div>
   );

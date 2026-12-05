@@ -95,7 +95,7 @@ Using a PORTA tile opens `src/ui/PortaPotty.tsx` (modal type `porta`) instead of
 ## What's NOT Built Yet (Roadmap)
 1. ~~**Tutorial**~~ ✅ DONE at The Rusty Nail (see above)
 2. ~~**Concert attendance mechanic**~~ ✅ DONE — `SetPhase` schedules, heady points, boredom/surprise events, win screen rating
-3. **XP + leveling system** — earn XP from attending sets, surviving close calls, completing runs; each level unlocks something
+3. ~~**XP + leveling system**~~ ✅ DONE — XP per night = Heady + 20 for surviving + 10 for no strikes (half your Heady on a loss). `LEVELS` defines thresholds and perks (Lv2 +$20, Lv3 start with water, Lv4 +10% Heady, Lv5 bladder fills 15% slower, Lv6 crew cooldown halved, Lv7 +20% Heady). Perks read `levelRef`. XP is saved with rep, best Heady and crew in localStorage key `fs-save-v1`
 4. **Larger scrolling maps** — expand from 20×15 to 40×30+ with camera viewport staying centered and respecting map edges
 5. ~~**NPC dialogue**~~ ✅ DONE — speech bubbles: after each move (2.6s cooldown, not during the tutorial) a nearby dealer (35%), wook (30%), guard (20%) or visible crowd fan (9%) may speak. Fan lines react to state in this order: thirsty → needs the bathroom → cosmic → show over → live → set break → pre-show. Lines live in `FAN_CHATTER`, `GUARD_CHATTER`, `WOOK_CHATTER`, `DEALER_CHATTER`; `visibleFanTiles()` makes sure only fans actually drawn can talk; `drawBubbles` renders them in screen space
 6. ~~**Mobile version**~~ ✅ DONE (see Mobile section)
