@@ -105,11 +105,26 @@ Using a PORTA tile opens `src/ui/PortaPotty.tsx` (modal type `porta`) instead of
 5. ~~**NPC dialogue**~~ ✅ DONE — speech bubbles: after each move (2.6s cooldown, not during the tutorial) a nearby dealer (35%), wook (30%), guard (20%) or visible crowd fan (9%) may speak. Fan lines react to state in this order: thirsty → needs the bathroom → cosmic → show over → live → set break → pre-show. Walking up to Dusty at the bar always gets a tip from `MENTOR_TIPS`. Lines live in `FAN_CHATTER`, `GUARD_CHATTER`, `WOOK_CHATTER`, `DEALER_CHATTER`; `visibleFanTiles()` makes sure only fans actually drawn can talk; `drawBubbles` renders them in screen space
 6. ~~**Mobile version**~~ ✅ DONE (see Mobile section)
 
+### Ideas for next time
+- Enlarge the remaining 20×15 venues (Paramount, Fiddler's Green, High Sierra) the way Bonnaroo/Roskilde/Dick's were done
+- Proper multi-stage festivals: a per-stage schedule so you choose which set to catch (right now every stage plays at once)
+- Real lighting for stage-specific shows: the second/third stage band could differ from the main stage
+- A "Lot" economy at Dick's: sell grilled cheese or stickers on Shakedown Street for cash (PATH tiles already have a `work_lot` action)
+- Persist settings (sound) and add a "reset progress" button on the venue screen
+- Gamepad support (the D-pad/A/B layout maps directly)
+
+## Testing Tools
+Playwright test bots used during development live outside the repo (they were in the session scratchpad). The useful patterns:
+- Drive menus with Enter, wait for `text=SURVIVAL STATS` to know the game screen is up (the title also has a canvas, so don't wait for `canvas`)
+- Unlock everything with `localStorage.setItem("fs-save-v1", JSON.stringify({rep:999,best:{},crew:[],xp:0}))`
+- Path with BFS over the venue map (extract `VENUES` from App.tsx and define `parseMap` before `eval`) to walk to water, bathrooms or the stage deterministically
+- Phones: `devices['iPhone 13']` plus CDP `Input.dispatchTouchEvent` for real touch
+
 ## Common Gotchas
 - `index.css` sets `box-sizing: border-box` on everything. Screens use `width: 100%` plus padding, which overflowed phones before this
 - Map iteration: use `map.forEach((val, key) => {...})` not `for (const [k,v] of map)`
 - The RAF loop only depends on `[screen]`; it reads state through `renderDataRef`, so never read React state directly inside `drawGame`
-- Keyboard: the game wrapper div has `tabIndex={0}` and gets focus when the game screen opens; clicking the canvas re-focuses it
+- Keyboard: the game wrapper div has `tabIndex={0}` and gets focus when the game screen opens, whenever a window or the bag closes (clicking a window button would otherwise steal focus and kill the arrow keys), and when the canvas is clicked
 - Pop-ups vs messages: only events that need a decision open a modal (tile, dealer, homie, boredom choices, security strike, pause). Everything informational applies its effect immediately and calls `addLog`, which the canvas message box queues and types out. Don't add new info-only modals
 - `addLog` bumps `logSeqRef`; the renderer uses that sequence number to queue every new line, so always log through `addLog` (or bump the ref yourself when calling `setLog` directly)
 - Any open modal (including pause) stops guard patrols and wook wandering via `modalRef`; the renderer freezes animation when `paused` is set

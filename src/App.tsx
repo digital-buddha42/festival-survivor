@@ -1665,6 +1665,11 @@ export default function FestivalSurvivor() {
   },[stats,steps,bladder]);
 
   useEffect(()=>{ if(screen==="game") gameRef.current?.focus(); },[screen]);
+  // Clicking a window's button moves keyboard focus off the game; take it back when the window closes.
+  useEffect(()=>{
+    if(screen==="game"&&!modal&&!showInventory) gameRef.current?.focus();
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  },[modal,showInventory]);
 
   const StatBar = ({label,value,color,thick}:{label:string;value:number;color:string;thick?:boolean}) => (
     <div style={{marginBottom:6}}>
@@ -1788,6 +1793,10 @@ export default function FestivalSurvivor() {
         );
       }); })()}
       <button onClick={()=>goTo("crew")} style={{marginTop:8,background:"transparent",border:"1px solid #333",color:"#555",padding:"8px 20px",fontSize:8,fontFamily:"'Press Start 2P',monospace",cursor:"pointer"}}>← BACK</button>
+      {(rep>0||xp>0)&&<button onClick={()=>{
+        if(!window.confirm("Reset all progress? Rep, levels, perks and best scores will be erased.")) return;
+        setRep(0); setXp(0); setBestHeady({}); setCursor(0);
+      }} style={{marginTop:16,background:"transparent",border:"none",color:"#3a3a3a",padding:"6px",fontSize:6,fontFamily:"'Press Start 2P',monospace",cursor:"pointer"}}>reset progress</button>}
     </div>
   );
 
