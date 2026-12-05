@@ -45,7 +45,7 @@ const LINE_QUIPS = [
   "The girl behind you is narrating the wait to her phone.",
 ];
 
-const GRAFFITI = ["PHISH '97", "WOOK WAS HERE", "DUSTY <3", "NO TP. GOOD LUCK", "HOLD YOUR BREATH", "1, 2, 3... BREATHE"];
+const GRAFFITI = ["FYSH '97", "WOOK WAS HERE", "DUSTY <3", "NO TP. GOOD LUCK", "HOLD YOUR BREATH", "1, 2, 3... BREATHE"];
 
 interface Fly { ph: number; sp: number; r: number; }
 interface Splash { x: number; y: number; vx: number; vy: number; life: number; }

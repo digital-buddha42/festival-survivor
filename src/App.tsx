@@ -118,7 +118,7 @@ const VENUES = {
     wookCount:1,dealerPos:[{x:17,y:13}],
   },
   theater:{
-    name:"The Paramount",tier:1,location:"Downtown",emoji:"🎶",
+    name:"The Tantamount",tier:1,location:"Downtown",emoji:"🎶",
     difficulty:1,heat:68,repReward:30,
     desc:"Seated venue. Someone's always in your spot.",
     bands:["Opening Act","Main Event"],
@@ -147,10 +147,10 @@ const VENUES = {
     wookCount:2,dealerPos:[{x:15,y:15}],
   },
   amphitheater:{
-    name:"Fiddler's Green",tier:2,location:"Greenwood Village, CO",emoji:"🏟️",
+    name:"Fiddlesticks Green",tier:2,location:"The Suburbs, CO",emoji:"🏟️",
     difficulty:2,heat:80,repReward:50,
     desc:"Lawn rats vs pavilion snobs. You're lawn. Sneak down to the good seats.",
-    bands:["Opener","String Cheese Incident"],
+    bands:["Opener","The Mozzarella Stick Situation"],
     map:parseMap([
       "################################",
       "#.......SSSSSSSSSSSSSSSS.......#",
@@ -180,10 +180,10 @@ const VENUES = {
     wookCount:3,dealerPos:[{x:6,y:11},{x:24,y:18}],
   },
   smallFest:{
-    name:"High Sierra Music Fest",tier:2,location:"Quincy, CA",emoji:"🎪",
+    name:"Low Sierra Music Fest",tier:2,location:"The Foothills, CA",emoji:"🎪",
     difficulty:2,heat:85,repReward:60,
     desc:"First real camping fest. You're not ready.",
-    bands:["moe.","Leftover Salmon","Trey Anastasio Band"],
+    bands:["mo'.","Leftover Halibut","The Jam Sandwich"],
     map:parseMap([
       "##################################",
       "#..SSSSSSSSSS........SSSSSS......#",
@@ -210,10 +210,10 @@ const VENUES = {
     wookCount:4,dealerPos:[{x:2,y:13},{x:30,y:11}],
   },
   bonnaroo:{
-    name:"Bonnaroo",tier:3,location:"Manchester, TN",emoji:"🌻",
+    name:"Bananaroo",tier:3,location:"Middle of Nowhere, TN",emoji:"🌻",
     difficulty:3,heat:95,repReward:80,
     desc:"4 days of music in the Tennessee heat.",
-    bands:["Phish","String Cheese","moe.","Widespread Panic"],
+    bands:["Fysh","The Mozzarella Stick Situation","mo'.","Moderate Panic"],
     map:parseMap([
       "####################################",
       "#..TT..TT....SSSSSSSSSS....TT..TT..#",
@@ -245,10 +245,10 @@ const VENUES = {
     wookCount:6,dealerPos:[{x:33,y:13},{x:2,y:19},{x:31,y:22},{x:26,y:6}],
   },
   dicks:{
-    name:"Phish @ Dicks",tier:3,location:"Commerce City, CO",emoji:"🐟",
+    name:"Fysh @ Rick's",tier:3,location:"Commerce-ish City, CO",emoji:"🐟",
     difficulty:3,heat:75,repReward:80,
-    desc:"Phish under Colorado stars. Start in the lot on Shakedown Street.",
-    bands:["Phish"],
+    desc:"Fysh under Colorado stars. Start in the lot on Shakedown Alley.",
+    bands:["Fysh"],
     map:parseMap([
       "######################################",
       "#..........SSSSSSSSSSSSSSSS..........#",
@@ -282,10 +282,10 @@ const VENUES = {
     wookCount:6,dealerPos:[{x:35,y:19},{x:2,y:22},{x:26,y:24},{x:20,y:13}],
   },
   roskilde:{
-    name:"Roskilde Festival",tier:4,location:"Roskilde, Denmark",emoji:"🇩🇰",
+    name:"Rockskilde Festival",tier:4,location:"Somewhere in Denmark",emoji:"🇩🇰",
     difficulty:4,heat:65,repReward:100,
     desc:"8 days in Denmark — survive the mud!",
-    bands:["Radiohead","The National","Nick Cave"],
+    bands:["Radiohat","The Regional","The Cave Dwellers"],
     map:parseMap([
       "########################################",
       "#..SSSSSSSS.........SSSSS.......SSSS...#",
@@ -316,9 +316,9 @@ const VENUES = {
     securityPaths:[[[1,9],[37,9]],[[11,4],[21,4]],[[1,17],[11,17]],[[19,17],[19,22]],[[31,17],[38,17]]],
     wookCount:7,dealerPos:[{x:38,y:11},{x:2,y:13},{x:24,y:19},{x:36,y:6}],
   },
-  // Not on the venue list: you get here by choosing "hit the afters" after a night at Dick's.
+  // Not on the venue list: you get here by choosing "hit the afters" after a night at Rick's.
   dicksAfters:{
-    name:"The Afters",tier:5,location:"Commerce City, 12 AM",emoji:"🌙",
+    name:"The Afters",tier:5,location:"Commerce-ish City, 12 AM",emoji:"🌙",
     difficulty:3,heat:60,repReward:0,
     desc:"The show's over. The night isn't.",
     bands:["Late-night"],
@@ -351,9 +351,9 @@ const VENUES = {
     securityPaths:[[[1,6],[34,6]],[[34,16],[1,16]],[[17,8],[17,14]]],
     wookCount:5,dealerPos:[{x:6,y:21},{x:34,y:11}],
   },
-  bonnarooAfters:festAfters("Bonnaroo Campgrounds","Manchester, TN, 12 AM"),
-  smallFestAfters:festAfters("High Sierra Campground","Quincy, CA, 12 AM"),
-  roskildeAfters:festAfters("Roskilde Camping","Roskilde, DK, 12 AM"),
+  bonnarooAfters:festAfters("Bananaroo Campgrounds","Middle of Nowhere, TN, 12 AM"),
+  smallFestAfters:festAfters("Low Sierra Campground","The Foothills, CA, 12 AM"),
+  roskildeAfters:festAfters("Rockskilde Camping","Somewhere in Denmark, 12 AM"),
 };
 
 const TIER_NAMES: Record<number,string> = {1:"🍺 LOCAL",2:"🎪 REGIONAL",3:"🌻 NATIONAL",4:"🇩🇰 INTERNATIONAL"};
@@ -456,11 +456,11 @@ function nightEnd(key: string): number {
 const SHOW_OVER: SetPhase = { name: "Show's over", startStep: 0, endStep: 0, headyMult: 0 };
 
 // ─── The afters ───────────────────────────────────────────
-// Dick's is a three-night run. After nights 1 and 2 you can hit the afters: a night-time street map where
+// Rick's is a three-night run. After nights 1 and 2 you can hit the afters: a night-time street map where
 // the goal is to get to your hotel before sunrise. Whatever shape you're in at the end carries into the next show.
 const AFTERS_KEY = "dicksAfters";
 const RUN_NIGHTS = 3;
-// Multi-night runs: Dick's (city afters) and the camping festivals (campground afters).
+// Multi-night runs: Rick's (city afters) and the camping festivals (campground afters).
 const RUNS: Record<string, { afters: string; unit: string; city: boolean }> = {
   dicks: { afters: "dicksAfters", unit: "Night", city: true },
   bonnaroo: { afters: "bonnarooAfters", unit: "Day", city: false },
@@ -856,7 +856,7 @@ export default function FestivalSurvivor() {
   },[rep,bestHeady,crew,xp]);
   const [venue, setVenue] = useState<VenueData | null>(null);
   const isAfters = isAftersKey(venue?.key);
-  // Dick's three-night run and the afters between nights.
+  // Rick's three-night run and the afters between nights.
   const [run, setRun] = useState<RunState | null>(null);
   const runRef = useRef<RunState | null>(null);
   runRef.current = run;
@@ -994,7 +994,7 @@ export default function FestivalSurvivor() {
 
   useEffect(()=>()=>{ musicRef.current?.dispose(); musicRef.current=null; },[]);
 
-  // Dev-only shortcut for testing: localhost:3000/?afters (Dick's) or ?afters=bonnaroo jumps straight into the afters after night 1.
+  // Dev-only shortcut for testing: localhost:3000/?afters (Rick's) or ?afters=bonnaroo jumps straight into the afters after night 1.
   useEffect(()=>{
     if(process.env.NODE_ENV==="production"||!/[?&]afters/.test(window.location.search)) return;
     setAvatar(AVATARS[0]);
@@ -2157,7 +2157,7 @@ export default function FestivalSurvivor() {
   const randomEncounterRef = useRef(randomEncounter);
   randomEncounterRef.current = randomEncounter;
 
-  // From the win screen after a night at Dick's.
+  // From the win screen after a night at Rick's.
   const hitTheAfters = () => {
     const r=runRef.current;
     goToVenue((r?RUNS[r.venue].afters:AFTERS_KEY) as VenueKey,{stats:{...statsRef.current},inventory:inventoryRef.current,buzz:buzzRef.current,battery:batteryRef.current,headyBonus:0});

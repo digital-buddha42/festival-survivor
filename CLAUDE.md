@@ -26,7 +26,7 @@ Everything lives in **`src/App.tsx`**:
 - The show is "live" when the current `SetPhase.headyMult > 0`: band appears, beams sweep, fans cheer and bounce on the beat. Crowd density ramps up through pre-show
 - `npm`-free visual check: `validateTemplates()` returns any template rows that aren't 16 wide
 - `drawBanner` flashes a big centered announcement for ~2.5s whenever the phase changes (set starts, set break, "That's the show"); skipped for the initial Pre-show
-- `attract: true` in `RenderData` skips HUD, bubbles and banner; `src/ui/TitleScene.tsx` uses it to play a dimmed Dick's headliner behind the title screen
+- `attract: true` in `RenderData` skips HUD, bubbles and banner; `src/ui/TitleScene.tsx` uses it to play a dimmed Rick's headliner behind the title screen
 
 **`src/audio/music.ts`** — original chiptune soundtrack synthesized with Web Audio (no audio files, nothing licensed):
 - Three songs as note data: `PRESHOW` (soft pad "house music" between sets), `OPENER` (laid-back Am–F–C–G groove), `HEADLINER` (D mixolydian D–C–G–D jam with drums, bass, pulse-wave lead and arpeggios)
@@ -41,12 +41,15 @@ Everything lives in **`src/App.tsx`**:
 
 Rendering flow in App.tsx: a `useEffect` builds `renderDataRef` (map, positions, cone tiles, current phase, newest log line), and a `requestAnimationFrame` loop calls `drawFrame(ctx, renderDataRef.current, animRef.current)`. `handleKey` sets `animRef.current.lastDir` so the player sprite faces the pressed direction even when blocked.
 
+## Names (legal)
+Every band, venue and festival in the game is a parody/knockoff name: Fysh @ Rick's, Bananaroo, Rockskilde Festival, Low Sierra Music Fest, Fiddlesticks Green, The Tantamount (and bands like Fysh, mo'., The Mozzarella Stick Situation, Radiohat). **Never put real band, venue, festival or musician names in anything players can see** (venue names, descriptions, bands lists, chatter, graffiti, story lines), and not in code comments either. Internal keys (`dicks`, `bonnaroo`, `roskilde`, `smallFest`, `amphitheater`, `theater`, `dicksAfters`, ...) keep their old ids on purpose: saved best scores in `fs-save-v1` are keyed by them.
+
 ## Current Game Content
 **Venues (7, across 4 tiers; rep unlocks tiers at 0 / 50 / 150 / 300):**
-- Tier 1 Local: The Rusty Nail (dive bar, tutorial), The Paramount (theater)
-- Tier 2 Regional: Fiddler's Green (amphitheater), High Sierra Music Fest (camping fest)
-- Tier 3 National: Bonnaroo, Phish @ Dick's
-- Tier 4 International: Roskilde
+- Tier 1 Local: The Rusty Nail (dive bar, tutorial), The Tantamount (theater)
+- Tier 2 Regional: Fiddlesticks Green (amphitheater), Low Sierra Music Fest (camping fest)
+- Tier 3 National: Bananaroo, Fysh @ Rick's
+- Tier 4 International: Rockskilde
 
 **Avatars (5):** Dreadhead, Hippie, Raver, Deadhead, Cowboy — each with a unique perk
 
@@ -79,7 +82,7 @@ Rendering flow in App.tsx: a `useEffect` builds `renderDataRef` (map, positions,
 - Movement side effects run outside React state updaters (StrictMode would otherwise double-count steps and drain in dev)
 
 ## The Afters + 3-Night / 3-Day Runs
-`RUNS` lists the multi-night venues: Phish @ Dick's ("Night", city afters `dicksAfters`) and the camping festivals Bonnaroo, High Sierra (`smallFest`) and Roskilde ("Day", campground afters `bonnarooAfters` / `smallFestAfters` / `roskildeAfters`). Picking one starts a run (`run` state: `venue`, `night`, `nightHeady[]`, `aftersHeady[]`; `RUN_NIGHTS = 3`). Other venues clear `run`. Helpers: `isAftersKey()`, `isFestAfters()`, `runOfAfters()`, `spotsFor()`, `endingFor(kind, city)`.
+`RUNS` lists the multi-night venues: Fysh @ Rick's ("Night", city afters `dicksAfters`) and the camping festivals Bananaroo, Low Sierra (`smallFest`) and Rockskilde ("Day", campground afters `bonnarooAfters` / `smallFestAfters` / `roskildeAfters`). Picking one starts a run (`run` state: `venue`, `night`, `nightHeady[]`, `aftersHeady[]`; `RUN_NIGHTS = 3`). Other venues clear `run`. Helpers: `isAftersKey()`, `isFestAfters()`, `runOfAfters()`, `spotsFor()`, `endingFor(kind, city)`.
 - After nights 1 and 2 the win screen offers **HIT THE AFTERS** or **STRAIGHT TO THE HOTEL**. Night 3's win screen shows the run total (nights + afters Heady)
 - The afters is a hidden venue `dicksAfters` (tier 5, so it never shows on the select screen): a 36×23 night street map, theme `street` in the renderer (asphalt, sidewalks, buildings with lit windows, a sunrise tint from `RenderData.dawn`). The HUD corner shows a clock (`RenderData.clock`, `aftersClock(step)`: 3 minutes per step, midnight to sunrise at 6:15 = `AFTERS_END` 125)
 - Schedule: Midnight → Late-Night Set (headyMult 1.2, only counts inside the club: `zoneAt()` / `inClub()`) → 3 AM → First Light. `SetPhase.sub` sets the banner subtitle
@@ -91,7 +94,7 @@ Rendering flow in App.tsx: a `useEffect` builds `renderDataRef` (map, positions,
 - Test bot pattern: the choice modal root has `data-modal="choice"` and `data-title`, so a bot can tell an intended door from a random encounter
 
 ### Campground afters (festivals)
-- One shared 40×24 map `FEST_AFTERS_MAP` (built with `festAfters(name, location)`): a late-night stage up top, food/portas/water, signs for SILENT DISCO, SHOWERS, FIRST AID, four camps (A/B top, C/D bottom, `campAt(x,y)`) of 12 tents each, and campfire spots (`kind: "fire"`, drawn as a flickering fire with a big orange glow; the one labeled DRUM CIRCLE is a drum circle). Roskilde's uses the `mud` theme, the others `field`. Any afters map gets the night/sunrise tint (`RenderData.dawn`)
+- One shared 40×24 map `FEST_AFTERS_MAP` (built with `festAfters(name, location)`): a late-night stage up top, food/portas/water, signs for SILENT DISCO, SHOWERS, FIRST AID, four camps (A/B top, C/D bottom, `campAt(x,y)`) of 12 tents each, and campfire spots (`kind: "fire"`, drawn as a flickering fire with a big orange glow; the one labeled DRUM CIRCLE is a drum circle). Rockskilde's uses the `mud` theme, the others `field`. Any afters map gets the night/sunrise tint (`RenderData.dawn`)
 - Schedule `FEST_AFTERS_SCHEDULE`: Midnight → Late-Night Set → 3 AM → Sunrise Set (live, so dancing at the end = the "danced till sunrise" ending, `sunriseset`)
 - **Find your tent:** `initVenue` picks a random tent (`myTentRef`: x, y, camp, color from the renderer's `tentColor(x,y)`, the same variant the tile painter draws). The player only knows "Camp C, the blue one" (welcome message, sidebar and mobile strip). Tents can't be walked through in the campground: walking into one calls `openTent(x,y)`. The right one offers "crawl in and sleep" (bed ending); wrong ones give a nudge ("This is Camp A. Yours is Camp C." / "This one's green") plus a random funny outcome from `WRONG_TENTS` (each used once before repeating; one is an empty tent you can crash in = the wrong-tent ending). Camp signs offer "open the pin you dropped" (5% battery) which puts a yellow arrow on your tent (`tentPin` → `renderData.targets`)
 - Festival endings reuse the kinds with campground text (`FEST_ENDINGS`): made it to your tent, woke up in the wrong tent, sunrise on a cooler, passed out in a hammock, straight to your tent, plus `sunriseset` and `medic` (sleep on the first-aid cot)
@@ -120,7 +123,7 @@ Using a PORTA tile opens `src/ui/PortaPotty.tsx` (modal type `porta`) instead of
 1. ~~**Tutorial**~~ ✅ DONE at The Rusty Nail (see above)
 2. ~~**Concert attendance mechanic**~~ ✅ DONE — `SetPhase` schedules, heady points, boredom/surprise events, win screen rating
 3. ~~**XP + leveling system**~~ ✅ DONE — XP per night = Heady + 20 for surviving + 10 for no strikes (half your Heady on a loss). `LEVELS` defines thresholds and perks (Lv2 +$20, Lv3 start with water, Lv4 +10% Heady, Lv5 bladder fills 15% slower, Lv6 crew cooldown halved, Lv7 +20% Heady). Perks read `levelRef`. XP is saved with rep, best Heady and crew in localStorage key `fs-save-v1`
-4. ~~**Larger scrolling maps**~~ ✅ Bonnaroo (36×24: main stage, second stage, campgrounds, food court) Roskilde (40×24, three stages) High Sierra (34×19: main stage plus Grandstand stage side by side, food between them, a big campground and a services row), Fiddler's Green (32×22: pavilion seats inside the stage zone, a guarded walkway, and a lawn too far back for Heady, so the game is sneaking down from the lawn), The Paramount (24×18 theater: stage, two seat blocks split by a carpet aisle, cross aisle, lobby with bar, couches and restrooms), and Phish @ Dick's (38×26: stage, huge GA floor, side concourses, and Shakedown Street in the lot where you start) are big hand-drawn maps written as text grids via `parseMap()` (# wall, . grass, S stage, c crowd, V vendor, T tent, W water, = path, P porta). Nothing assumes 20×15 any more: all bounds come from `map.length` / `map[0].length`. Other venues could be enlarged the same way
+4. ~~**Larger scrolling maps**~~ ✅ Bananaroo (36×24: main stage, second stage, campgrounds, food court) Rockskilde (40×24, three stages) Low Sierra (34×19: main stage plus Grandstand stage side by side, food between them, a big campground and a services row), Fiddlesticks Green (32×22: pavilion seats inside the stage zone, a guarded walkway, and a lawn too far back for Heady, so the game is sneaking down from the lawn), The Tantamount (24×18 theater: stage, two seat blocks split by a carpet aisle, cross aisle, lobby with bar, couches and restrooms), and Fysh @ Rick's (38×26: stage, huge GA floor, side concourses, and Shakedown Alley in the lot where you start) are big hand-drawn maps written as text grids via `parseMap()` (# wall, . grass, S stage, c crowd, V vendor, T tent, W water, = path, P porta). Nothing assumes 20×15 any more: all bounds come from `map.length` / `map[0].length`. Other venues could be enlarged the same way
 5. ~~**NPC dialogue**~~ ✅ DONE — speech bubbles: after each move (2.6s cooldown, not during the tutorial) a nearby dealer (35%), wook (30%), guard (20%) or visible crowd fan (9%) may speak. Fan lines react to state in this order: thirsty → needs the bathroom → cosmic → show over → live → set break → pre-show. Walking up to Dusty at the bar gets a tip from `MENTOR_TIPS` in the message box (once per visit, `nearDustyRef`). Other NPC bubbles stay timed, longer for longer lines. Lines live in `FAN_CHATTER`, `GUARD_CHATTER`, `WOOK_CHATTER`, `DEALER_CHATTER`; `visibleFanTiles()` makes sure only fans actually drawn can talk; `drawBubbles` renders them in screen space
 6. ~~**Mobile version**~~ ✅ DONE (see Mobile section)
 
@@ -128,15 +131,15 @@ Using a PORTA tile opens `src/ui/PortaPotty.tsx` (modal type `porta`) instead of
 - Every venue except The Rusty Nail (the tutorial) is now a large hand-drawn map. When editing maps, keep dealers away from bathrooms, water, vendors and tents: next to a dealer, the dealer window wins over the tile you meant to use
 - Proper multi-stage festivals: a per-stage schedule so you choose which set to catch (right now every stage plays at once)
 - Real lighting for stage-specific shows: the second/third stage band could differ from the main stage
-- Afters for the other venues (a Paramount lobby bar, a Fiddler's Green parking lot), and a per-festival twist for each campground
-- A "Lot" economy at Dick's: sell grilled cheese or stickers on Shakedown Street for cash (PATH tiles already have a `work_lot` action)
+- Afters for the other venues (a Tantamount lobby bar, a Fiddlesticks Green parking lot), and a per-festival twist for each campground
+- A "Lot" economy at Rick's: sell grilled cheese or stickers on Shakedown Alley for cash (PATH tiles already have a `work_lot` action)
 - Persist settings (sound) and add a "reset progress" button on the venue screen
 - Gamepad support (the D-pad/A/B layout maps directly)
 
 ## Testing Tools
 Playwright test bots used during development live outside the repo (they were in the session scratchpad). The useful patterns:
 - Drive menus with Enter, wait for `text=SURVIVAL STATS` to know the game screen is up (the title also has a canvas, so don't wait for `canvas`)
-- Dev-only shortcut: `localhost:3000/?afters` jumps straight into the Dick's afters after Night 1, `?afters=bonnaroo` (or `smallFest`, `roskilde`) into a campground afters (ignored in production builds). Dev builds also expose `window.__fsTent()` (your tent) and `window.__fsPos()` (player position) for bots
+- Dev-only shortcut: `localhost:3000/?afters` jumps straight into the Rick's afters after Night 1, `?afters=bonnaroo` (or `smallFest`, `roskilde`) into a campground afters (ignored in production builds). Dev builds also expose `window.__fsTent()` (your tent) and `window.__fsPos()` (player position) for bots
 - Unlock everything with `localStorage.setItem("fs-save-v1", JSON.stringify({rep:999,best:{},crew:[],xp:0}))`
 - Path with BFS over the venue map (extract `VENUES` from App.tsx and define `parseMap` before `eval`) to walk to water, bathrooms or the stage deterministically
 - Phones: `devices['iPhone 13']` plus CDP `Input.dispatchTouchEvent` for real touch
