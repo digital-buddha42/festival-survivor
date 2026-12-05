@@ -18,7 +18,7 @@ const BEAT = 28;
 
 export interface RenderPhase { name: string; headyMult: number; isHeadliner?: boolean; sub?: string; }
 /** A door or signpost you bump into on the afters map, with a neon label. */
-export interface RenderSpot { x: number; y: number; kind: "door" | "sign"; label: string; color: string; }
+export interface RenderSpot { x: number; y: number; kind: "door" | "sign" | "fire"; label: string; color: string; }
 export interface RenderData {
   venueKey: string | null;
   map: number[][] | null;
@@ -350,6 +350,7 @@ for (let i = 0; i < 40; i++) {
 type Theme = "bar" | "theater" | "field" | "mud" | "street";
 function themeFor(key: string | null): Theme {
   if (key === "dicksAfters") return "street";
+  if (key === "roskildeAfters") return "mud";
   if (key === "diveBar") return "bar";
   if (key === "theater") return "theater";
   if (key === "roskilde") return "mud";
@@ -565,8 +566,26 @@ function tileCanvas(th: Theme, tile: number, v: number, front: boolean): HTMLCan
 
 // ─── afters doors and signposts ─────────────────────────────
 
+const TENT_COLORS = ["orange", "blue", "green", "yellow"];
+/** The color a tent tile is drawn in (the same variant the tile painter picks). */
+export function tentColor(x: number, y: number): string {
+  return TENT_COLORS[Math.floor(hash(x, y, 0) * 4)];
+}
+
 function drawSpotSprite(ctx: CanvasRenderingContext2D, sp: RenderSpot, th: Theme, frame: number) {
   const x = sp.x * N, y = sp.y * N;
+  if (sp.kind === "fire") {
+    ctx.drawImage(tileCanvas(th, T.GRASS, 1, false), x, y);
+    px(ctx, "#5a5a62", x + 2, y + 11, 12, 3); px(ctx, "#7a7a84", x + 3, y + 11, 3, 1); px(ctx, "#7a7a84", x + 10, y + 12, 3, 1);
+    px(ctx, "#6a3a1a", x + 3, y + 10, 10, 2); px(ctx, "#4a2810", x + 5, y + 9, 6, 1);
+    const f = Math.floor(frame / 6) % 3;
+    const h = [7, 9, 8][f], w = [6, 5, 7][f];
+    px(ctx, "#e04018", x + 8 - Math.ceil(w / 2), y + 10 - h + 3, w, h - 3);
+    px(ctx, "#f8a020", x + 7 - (f === 1 ? 1 : 0), y + 10 - h + 4, 3, h - 5);
+    px(ctx, "#fff0a0", x + 7, y + 7, 2, 2);
+    if (f === 2) px(ctx, "#f8a020", x + 10, y + 2, 1, 2);
+    return;
+  }
   if (sp.kind === "sign") {
     ctx.drawImage(tileCanvas(th, T.GRASS, 0, false), x, y);
     px(ctx, "#202028", x + 7, y + 6, 2, 10);
@@ -592,6 +611,7 @@ function drawSpotLabels(ctx: CanvasRenderingContext2D, spots: RenderSpot[], camX
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
   spots.forEach((sp, i) => {
+    if (!sp.label) return;
     const sx = (sp.x * N + 8 - camX) * SCALE, sy = (sp.y * N - (sp.kind === "sign" ? 8 : 4) - camY) * SCALE;
     if (sx < -60 || sx > cw + 60 || sy < -20 || sy > ch + 20) return;
     const w = ctx.measureText(sp.label).width + 10 * k, h = 13 * k;
@@ -1094,7 +1114,7 @@ export function drawFrame(ctx: CanvasRenderingContext2D, data: RenderData, anim:
     ctx.drawImage(sprite(f.look, pose, fr), f.x, f.y + oy);
   }
 
-  if (th === "street") {
+  if (data.dawn !== undefined) {
     // Deep blue night that warms into a pink-orange sunrise as the clock runs out.
     const d = Math.max(0, Math.min(1, data.dawn || 0));
     const mix = (a: number, b: number) => Math.round(a + (b - a) * d);
@@ -1110,8 +1130,10 @@ export function drawFrame(ctx: CanvasRenderingContext2D, data: RenderData, anim:
     if (active) drawBeams(ctx, r, frame, headliner);
   }
   info.glows.forEach(gl => glow(ctx, gl.x, gl.y, gl.r, gl.color, 0.2));
-  if (data.spots) data.spots.forEach(sp => glow(ctx, sp.x * N + 8, sp.y * N + 10, 30, sp.color, 0.16 + 0.04 * Math.sin(frame * 0.05 + sp.x)));
-  if (th === "street" && (data.dawn || 0) > 0.3) glow(ctx, camX + VW / 2, camY - 20, VW * 0.9, "#ff9a50", ((data.dawn || 0) - 0.3) * 0.35);
+  if (data.spots) data.spots.forEach(sp => sp.kind === "fire"
+    ? glow(ctx, sp.x * N + 8, sp.y * N + 8, 42, "#ff8a30", 0.3 + 0.08 * Math.sin(frame * 0.3 + sp.y) + 0.05 * Math.sin(frame * 0.71))
+    : glow(ctx, sp.x * N + 8, sp.y * N + 10, 30, sp.color, 0.16 + 0.04 * Math.sin(frame * 0.05 + sp.x)));
+  if (data.dawn !== undefined && data.dawn > 0.3) glow(ctx, camX + VW / 2, camY - 20, VW * 0.9, "#ff9a50", ((data.dawn || 0) - 0.3) * 0.35);
   data.dealers.forEach(d => glow(ctx, d.x * N + 8, d.y * N + 8, 14, "#b050ff", 0.18 + 0.08 * Math.sin(frame * 0.08)));
   ctx.restore();
 

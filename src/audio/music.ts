@@ -114,6 +114,9 @@ const VENUE_FLAVOR: Record<string, Flavor> = {
   bonnaroo: { transpose: 3, tempo: 1.08, swing: 0 },
   dicks: { transpose: -5, tempo: 0.94, swing: 0.06 },
   dicksAfters: { transpose: -7, tempo: 0.86, swing: 0.12 },
+  bonnarooAfters: { transpose: 0, tempo: 0.9, swing: 0.08 },
+  smallFestAfters: { transpose: -5, tempo: 0.88, swing: 0.1 },
+  roskildeAfters: { transpose: 2, tempo: 0.92, swing: 0.04 },
   roskilde: { transpose: 5, tempo: 1.12, swing: -0.08 },
 };
 const PLAIN: Flavor = { transpose: 0, tempo: 1, swing: 0 };

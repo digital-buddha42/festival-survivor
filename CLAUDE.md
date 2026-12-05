@@ -78,8 +78,8 @@ Rendering flow in App.tsx: a `useEffect` builds `renderDataRef` (map, positions,
 - Yellow bouncing arrows on the map come from `renderData.targets`
 - Movement side effects run outside React state updaters (StrictMode would otherwise double-count steps and drain in dev)
 
-## The Afters + Dick's 3-Night Run
-Picking Phish @ Dick's starts a 3-night run (`run` state: `night`, `nightHeady[]`, `aftersHeady[]`; `RUN_NIGHTS = 3`). Other venues clear `run`.
+## The Afters + 3-Night / 3-Day Runs
+`RUNS` lists the multi-night venues: Phish @ Dick's ("Night", city afters `dicksAfters`) and the camping festivals Bonnaroo, High Sierra (`smallFest`) and Roskilde ("Day", campground afters `bonnarooAfters` / `smallFestAfters` / `roskildeAfters`). Picking one starts a run (`run` state: `venue`, `night`, `nightHeady[]`, `aftersHeady[]`; `RUN_NIGHTS = 3`). Other venues clear `run`. Helpers: `isAftersKey()`, `isFestAfters()`, `runOfAfters()`, `spotsFor()`, `endingFor(kind, city)`.
 - After nights 1 and 2 the win screen offers **HIT THE AFTERS** or **STRAIGHT TO THE HOTEL**. Night 3's win screen shows the run total (nights + afters Heady)
 - The afters is a hidden venue `dicksAfters` (tier 5, so it never shows on the select screen): a 36×23 night street map, theme `street` in the renderer (asphalt, sidewalks, buildings with lit windows, a sunrise tint from `RenderData.dawn`). The HUD corner shows a clock (`RenderData.clock`, `aftersClock(step)`: 3 minutes per step, midnight to sunrise at 6:15 = `AFTERS_END` 125)
 - Schedule: Midnight → Late-Night Set (headyMult 1.2, only counts inside the club: `zoneAt()` / `inClub()`) → 3 AM → First Light. `SetPhase.sub` sets the banner subtitle
@@ -89,6 +89,13 @@ Picking Phish @ Dick's starts a 3-night run (`run` state: `night`, `nightHeady[]
 - **Endings** (`finishAfters(kind)`): bed, crash (Room 418), lobby, sunrise (clock ran out), passout (hydration or energy hit 0: no game over in the afters). `morningCarry()` turns the ending, time and buzz into next night's stats (earlier bed = more energy; buzz ≥ 40 = hangover). The `morning` screen shows the ending, "How the night went" (`storyRef` lines) and what you carry, then starts the next night via `initVenue("dicks", carry)`
 - **Phone battery** (only during a run): drains per step (more while filming in the glow during a set, more in the afters), needed for rides and crew calls (crew calls cost 4%). Diner/Gas N Go charge it; sleeping in your own bed refills it
 - Test bot pattern: the choice modal root has `data-modal="choice"` and `data-title`, so a bot can tell an intended door from a random encounter
+
+### Campground afters (festivals)
+- One shared 40×24 map `FEST_AFTERS_MAP` (built with `festAfters(name, location)`): a late-night stage up top, food/portas/water, signs for SILENT DISCO, SHOWERS, FIRST AID, four camps (A/B top, C/D bottom, `campAt(x,y)`) of 12 tents each, and campfire spots (`kind: "fire"`, drawn as a flickering fire with a big orange glow; the one labeled DRUM CIRCLE is a drum circle). Roskilde's uses the `mud` theme, the others `field`. Any afters map gets the night/sunrise tint (`RenderData.dawn`)
+- Schedule `FEST_AFTERS_SCHEDULE`: Midnight → Late-Night Set → 3 AM → Sunrise Set (live, so dancing at the end = the "danced till sunrise" ending, `sunriseset`)
+- **Find your tent:** `initVenue` picks a random tent (`myTentRef`: x, y, camp, color from the renderer's `tentColor(x,y)`, the same variant the tile painter draws). The player only knows "Camp C, the blue one" (welcome message, sidebar and mobile strip). Tents can't be walked through in the campground: walking into one calls `openTent(x,y)`. The right one offers "crawl in and sleep" (bed ending); wrong ones give a nudge ("This is Camp A. Yours is Camp C." / "This one's green") plus a random funny outcome from `WRONG_TENTS` (each used once before repeating; one is an empty tent you can crash in = the wrong-tent ending). Camp signs offer "open the pin you dropped" (5% battery) which puts a yellow arrow on your tent (`tentPin` → `renderData.targets`)
+- Festival endings reuse the kinds with campground text (`FEST_ENDINGS`): made it to your tent, woke up in the wrong tent, sunrise on a cooler, passed out in a hammock, straight to your tent, plus `sunriseset` and `medic` (sleep on the first-aid cot)
+- Encounters are tagged: the van and the scooter are city-only; festivals add a banana looking for another banana, a camp-stove grilled cheese, a kandi trade, a generator party, sunrise pancakes (after 3:45) and a tent stake
 
 ## Bathroom Minigame
 Using a PORTA tile opens `src/ui/PortaPotty.tsx` (modal type `porta`) instead of instantly emptying the bladder. It has its own canvas, RAF loop and window key listeners; `handleKey` ignores input while it's open.
@@ -121,7 +128,7 @@ Using a PORTA tile opens `src/ui/PortaPotty.tsx` (modal type `porta`) instead of
 - Every venue except The Rusty Nail (the tutorial) is now a large hand-drawn map. When editing maps, keep dealers away from bathrooms, water, vendors and tents: next to a dealer, the dealer window wins over the tile you meant to use
 - Proper multi-stage festivals: a per-stage schedule so you choose which set to catch (right now every stage plays at once)
 - Real lighting for stage-specific shows: the second/third stage band could differ from the main stage
-- Afters for festivals: walk back to the wrong campsite, someone's in your tent, sunrise DJ sets. The same `choice` / `applyFx` / spots system should carry over
+- Afters for the other venues (a Paramount lobby bar, a Fiddler's Green parking lot), and a per-festival twist for each campground
 - A "Lot" economy at Dick's: sell grilled cheese or stickers on Shakedown Street for cash (PATH tiles already have a `work_lot` action)
 - Persist settings (sound) and add a "reset progress" button on the venue screen
 - Gamepad support (the D-pad/A/B layout maps directly)
@@ -129,7 +136,7 @@ Using a PORTA tile opens `src/ui/PortaPotty.tsx` (modal type `porta`) instead of
 ## Testing Tools
 Playwright test bots used during development live outside the repo (they were in the session scratchpad). The useful patterns:
 - Drive menus with Enter, wait for `text=SURVIVAL STATS` to know the game screen is up (the title also has a canvas, so don't wait for `canvas`)
-- Dev-only shortcut: `localhost:3000/?afters` jumps straight into the afters after Night 1 (ignored in production builds)
+- Dev-only shortcut: `localhost:3000/?afters` jumps straight into the Dick's afters after Night 1, `?afters=bonnaroo` (or `smallFest`, `roskilde`) into a campground afters (ignored in production builds). Dev builds also expose `window.__fsTent()` (your tent) and `window.__fsPos()` (player position) for bots
 - Unlock everything with `localStorage.setItem("fs-save-v1", JSON.stringify({rep:999,best:{},crew:[],xp:0}))`
 - Path with BFS over the venue map (extract `VENUES` from App.tsx and define `parseMap` before `eval`) to walk to water, bathrooms or the stage deterministically
 - Phones: `devices['iPhone 13']` plus CDP `Input.dispatchTouchEvent` for real touch

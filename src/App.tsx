@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, useRef } from "react";
-import { drawFrame, createAnim, messagesIdle, messageShowing, advanceMessage, visibleFanTiles, AnimState, RenderData, RenderSpot, CANVAS_W, CANVAS_H, MOBILE_CANVAS_W, MOBILE_CANVAS_H } from "./pixel/renderer";
+import { drawFrame, createAnim, messagesIdle, messageShowing, advanceMessage, visibleFanTiles, tentColor, AnimState, RenderData, RenderSpot, CANVAS_W, CANVAS_H, MOBILE_CANVAS_W, MOBILE_CANVAS_H } from "./pixel/renderer";
 import { Music, Sfx } from "./audio/music";
 import PortaPotty, { PortaResult } from "./ui/PortaPotty";
 import TitleScene from "./ui/TitleScene";
@@ -45,6 +45,9 @@ const VENUE_ITEMS = {
   dicks:["water","granola","earplugs","flask","herbs","shrooms","molly"],
   roskilde:["water","granola","earplugs","flask","herbs","shrooms","molly"],
   dicksAfters:["water","granola","earplugs","flask","herbs","shrooms","molly"],
+  bonnarooAfters:["water","granola","earplugs","flask","herbs","shrooms","molly"],
+  smallFestAfters:["water","granola","earplugs","flask","herbs","shrooms"],
+  roskildeAfters:["water","granola","earplugs","flask","herbs","shrooms","molly"],
 };
 
 // Big maps are drawn as text: # wall/trees, . grass/floor, S stage, c crowd, V vendor, T tent, W water, = path, P porta.
@@ -52,6 +55,40 @@ const MAP_CODES: Record<string, number> = { "#": 4, ".": 0, S: 1, c: 2, V: 3, T:
 function parseMap(rows: string[]): number[][] {
   return rows.map(r => r.split("").map(ch => MAP_CODES[ch] ?? 0));
 }
+
+// The campground at night, shared by every festival's afters: a late-night stage up top, four camps of tents below.
+const FEST_AFTERS_MAP = parseMap([
+      "########################################",
+      "#.....SSSSSSSSSSSS.....P.P.P.....W.....#",
+      "#.....SSSSSSSSSSSS...................#.#",
+      "#.....cccccccccccc....V.V.V............#",
+      "#.....cccccccccccc............#...#....#",
+      "#.....cccccccccccc.....................#",
+      "#......................................#",
+      "#======================================#",
+      "##.................==.................##",
+      "#.T..T..T..T..T..T.==.T..T..T..T..T..T.#",
+      "#........#.........==.........#........#",
+      "#..................==..................#",
+      "#.T..T..T..T..T..T.==.T..T..T..T..T..T.#",
+      "#..................==..................#",
+      "#..................==..................#",
+      "#======================================#",
+      "##.................==.................##",
+      "#.T..T..T..T..T..T.==.T..T..T..T..T..T.#",
+      "#........#.........==.........#........#",
+      "#..................==..................#",
+      "#.T..T..T..T..T..T.==.T..T..T..T..T..T.#",
+      "#.........W........==........W.........#",
+      "#..................==..................#",
+      "########################################",
+]);
+const festAfters = (name: string, location: string) => ({
+  name, tier:5, location, emoji:"⛺", difficulty:3, heat:60, repReward:0,
+  desc:"The campground after dark.", bands:["Late-night"], map:FEST_AFTERS_MAP,
+  startPos:{x:19,y:6}, securityPaths:[[[1,7],[38,7]],[[38,15],[1,15]]],
+  wookCount:6, dealerPos:[{x:20,y:11},{x:3,y:22}],
+});
 
 const VENUES = {
   diveBar:{
@@ -314,6 +351,9 @@ const VENUES = {
     securityPaths:[[[1,6],[34,6]],[[34,16],[1,16]],[[17,8],[17,14]]],
     wookCount:5,dealerPos:[{x:6,y:21},{x:34,y:11}],
   },
+  bonnarooAfters:festAfters("Bonnaroo Campgrounds","Manchester, TN, 12 AM"),
+  smallFestAfters:festAfters("High Sierra Campground","Quincy, CA, 12 AM"),
+  roskildeAfters:festAfters("Roskilde Camping","Roskilde, DK, 12 AM"),
 };
 
 const TIER_NAMES: Record<number,string> = {1:"🍺 LOCAL",2:"🎪 REGIONAL",3:"🌻 NATIONAL",4:"🇩🇰 INTERNATIONAL"};
@@ -349,6 +389,13 @@ interface BoredomEventDef {
 }
 
 interface SurpriseEventDef { text: string; headyDelta: number; vibeDelta: number; }
+
+const FEST_AFTERS_SCHEDULE: SetPhase[] = [
+  {name:"Midnight",startStep:0,endStep:25,headyMult:0,sub:"FIND YOUR TENT. OR DON'T."},
+  {name:"Late-Night Set",startStep:25,endStep:65,headyMult:1.2,surpriseChance:0.3,sub:"THE LATE-NIGHT STAGE IS ON"},
+  {name:"3 AM",startStep:65,endStep:95,headyMult:0,sub:"NOTHING GOOD HAPPENS NOW"},
+  {name:"Sunrise Set",startStep:95,endStep:125,headyMult:0.9,surpriseChance:0.3,sub:"DANCE THE SUN UP"},
+];
 
 // Steps are the show clock (roughly a minute each). The night ends when the last phase ends.
 const VENUE_SCHEDULES: Record<string, SetPhase[]> = {
@@ -392,6 +439,9 @@ const VENUE_SCHEDULES: Record<string, SetPhase[]> = {
     {name:"3 AM",startStep:80,endStep:108,headyMult:0,sub:"NOTHING GOOD HAPPENS NOW"},
     {name:"First Light",startStep:108,endStep:125,headyMult:0,sub:"THE BIRDS ARE JUDGING YOU"},
   ],
+  bonnarooAfters:FEST_AFTERS_SCHEDULE,
+  smallFestAfters:FEST_AFTERS_SCHEDULE,
+  roskildeAfters:FEST_AFTERS_SCHEDULE,
   roskilde:[
     {name:"Pre-show",startStep:0,endStep:35,headyMult:0},
     {name:"Opener",startStep:35,endStep:75,headyMult:0.6,surpriseChance:0.15},
@@ -410,13 +460,24 @@ const SHOW_OVER: SetPhase = { name: "Show's over", startStep: 0, endStep: 0, hea
 // the goal is to get to your hotel before sunrise. Whatever shape you're in at the end carries into the next show.
 const AFTERS_KEY = "dicksAfters";
 const RUN_NIGHTS = 3;
+// Multi-night runs: Dick's (city afters) and the camping festivals (campground afters).
+const RUNS: Record<string, { afters: string; unit: string; city: boolean }> = {
+  dicks: { afters: "dicksAfters", unit: "Night", city: true },
+  bonnaroo: { afters: "bonnarooAfters", unit: "Day", city: false },
+  smallFest: { afters: "smallFestAfters", unit: "Day", city: false },
+  roskilde: { afters: "roskildeAfters", unit: "Day", city: false },
+};
+const isAftersKey = (key: string | null | undefined) => !!key && /Afters$/.test(key);
+const isFestAfters = (key: string | null | undefined) => isAftersKey(key) && key !== AFTERS_KEY;
+const runOfAfters = (key: string) => { let r = "dicks"; Object.keys(RUNS).forEach(k => { if (RUNS[k].afters === key) r = k; }); return r; };
 const AFTERS_END = 125; // each step is 3 minutes, so this is 6:15 AM
 const CLUB = { x0: 1, y0: 9, x1: 12, y1: 13, inside: { x: 11, y: 13 }, outside: { x: 14, y: 12 } };
 const inClub = (x: number, y: number) => x >= CLUB.x0 && x <= CLUB.x1 && y >= CLUB.y0 && y <= CLUB.y1;
 const HOTEL_OUT = { x: 27, y: 16 };
 const PARTY_OUT = { x: 7, y: 16 };
 const SHUTTLE_DROP = { x: 25, y: 16 };
-type SpotId = "rideshare" | "shuttle" | "club" | "diner" | "gas" | "party" | "hotel";
+type SpotId = "rideshare" | "shuttle" | "club" | "diner" | "gas" | "party" | "hotel"
+  | "disco" | "showers" | "medic" | "campA" | "campB" | "campC" | "campD" | "fireA" | "fireB" | "fireC" | "fireD";
 const AFTERS_SPOTS: (RenderSpot & { id: SpotId })[] = [
   { id: "rideshare", x: 17, y: 3, kind: "sign", label: "RIDES", color: "#ff5ad0" },
   { id: "shuttle", x: 3, y: 5, kind: "sign", label: "SHUTTLE", color: "#5ad0ff" },
@@ -426,6 +487,22 @@ const AFTERS_SPOTS: (RenderSpot & { id: SpotId })[] = [
   { id: "party", x: 7, y: 17, kind: "door", label: "THE PINES", color: "#ffb040" },
   { id: "hotel", x: 27, y: 17, kind: "door", label: "YOUR HOTEL", color: "#f8f0a0" },
 ];
+const FEST_SPOTS: (RenderSpot & { id: SpotId })[] = [
+  { id: "disco", x: 30, y: 4, kind: "sign", label: "SILENT DISCO", color: "#60f0ff" },
+  { id: "showers", x: 34, y: 4, kind: "sign", label: "SHOWERS", color: "#80b0ff" },
+  { id: "medic", x: 37, y: 2, kind: "sign", label: "FIRST AID", color: "#ff5050" },
+  { id: "campA", x: 1, y: 8, kind: "sign", label: "CAMP A", color: "#f8e070" },
+  { id: "campB", x: 38, y: 8, kind: "sign", label: "CAMP B", color: "#f8e070" },
+  { id: "campC", x: 1, y: 16, kind: "sign", label: "CAMP C", color: "#f8e070" },
+  { id: "campD", x: 38, y: 16, kind: "sign", label: "CAMP D", color: "#f8e070" },
+  { id: "fireA", x: 9, y: 10, kind: "fire", label: "", color: "#ff8a30" },
+  { id: "fireB", x: 30, y: 10, kind: "fire", label: "DRUM CIRCLE", color: "#ff8a30" },
+  { id: "fireC", x: 9, y: 18, kind: "fire", label: "", color: "#ff8a30" },
+  { id: "fireD", x: 30, y: 18, kind: "fire", label: "", color: "#ff8a30" },
+];
+const spotsFor = (key: string | null | undefined) => key === AFTERS_KEY ? AFTERS_SPOTS : isFestAfters(key) ? FEST_SPOTS : [];
+// Which camp a campground tile belongs to.
+function campAt(x: number, y: number): string { return (y < 15 ? (x < 19 ? "A" : "B") : (x < 19 ? "C" : "D")); }
 function aftersClock(step: number): string {
   const m = Math.min(step, AFTERS_END) * 3, h = Math.floor(m / 60), mm = m % 60;
   return `${h === 0 ? 12 : h}:${mm < 10 ? "0" : ""}${mm} AM`;
@@ -435,7 +512,7 @@ function zoneAt(map: number[][], key: string, x: number, y: number): boolean {
   return distToNearestStage(map, x, y) <= 5 && (key !== AFTERS_KEY || inClub(x, y));
 }
 
-type AftersEnding = "bed" | "crash" | "lobby" | "sunrise" | "passout" | "straight";
+type AftersEnding = "bed" | "crash" | "lobby" | "sunrise" | "passout" | "straight" | "sunriseset" | "medic";
 const ENDINGS: Record<AftersEnding, { emoji: string; title: string; text: string }> = {
   bed: { emoji: "🛏️", title: "MADE IT TO BED", text: "Face down on the hotel bed with your shoes on. Responsible, by tour standards." },
   crash: { emoji: "🛋️", title: "WOKE UP IN ROOM 418", text: "You woke up on a stranger's floor under a tapestry that isn't yours. Someone is making coffee in the ice bucket." },
@@ -443,10 +520,21 @@ const ENDINGS: Record<AftersEnding, { emoji: string; title: string; text: string
   sunrise: { emoji: "🌅", title: "THE SUN CAME UP", text: "You never found a bed. You watched the sunrise from a curb with a guy named Moondog. Moondog says hi." },
   passout: { emoji: "🛁", title: "YOU PASSED OUT", text: "You woke up in a bathtub at the wrong hotel. Your wallet is $40 lighter and you have a new friendship bracelet." },
   straight: { emoji: "😴", title: "STRAIGHT TO BED", text: "Lights out by 1 AM. You slept like a baby. The group chat is 300 messages deep and they all start with 'DUDE'." },
+  sunriseset: { emoji: "🌄", title: "DANCED TILL SUNRISE", text: "You danced the sun up with five hundred strangers. Zero sleep. Zero regrets." },
+  medic: { emoji: "⛑️", title: "WOKE UP IN FIRST AID", text: "A volunteer named Sunshine woke you with an electrolyte packet and zero judgment." },
 };
+// The campground tells the same endings differently.
+const FEST_ENDINGS: Partial<Record<AftersEnding, { emoji: string; title: string; text: string }>> = {
+  bed: { emoji: "⛺", title: "MADE IT TO YOUR TENT", text: "You crawled in fully clothed. A sleeping bag has never felt this good. Somebody nearby is still playing bongos." },
+  crash: { emoji: "🏕️", title: "WOKE UP IN THE WRONG TENT", text: "You woke up in a stranger's tent. They made you coffee on a camp stove. You're friends now." },
+  sunrise: { emoji: "🌅", title: "THE SUN CAME UP", text: "You never found your tent. You watched the sunrise sitting on a cooler. It was twenty feet away the whole time." },
+  passout: { emoji: "🪢", title: "PASSED OUT IN A HAMMOCK", text: "You woke up in a stranger's hammock with a glow stick necklace, a sunburn and $40 less than you remember." },
+  straight: { emoji: "😴", title: "STRAIGHT TO YOUR TENT", text: "Asleep by 12:30 with earplugs in. The campground partied without you. You heard all of it anyway." },
+};
+const endingFor = (kind: AftersEnding, city: boolean) => (!city && FEST_ENDINGS[kind]) || ENDINGS[kind];
 interface Carry { stats: Stats; inventory: Item[]; buzz: number; battery: number; headyBonus: number; }
-interface RunState { night: number; nightHeady: number[]; aftersHeady: number[]; }
-interface Morning { ending: AftersEnding; story: string[]; heady: number; clock: string | null; carry: Carry; hangover: boolean; }
+interface RunState { venue: string; night: number; nightHeady: number[]; aftersHeady: number[]; }
+interface Morning { city: boolean; ending: AftersEnding; story: string[]; heady: number; clock: string | null; carry: Carry; hangover: boolean; }
 // How you wake up: the earlier you got to a real bed, the more energy you get back.
 function morningCarry(kind: AftersEnding, s: Stats, buzz: number, battery: number, step: number, inventory: Item[], headyBonus: number): Carry {
   const rest = Math.max(0, (AFTERS_END - step) / AFTERS_END);
@@ -455,6 +543,8 @@ function morningCarry(kind: AftersEnding, s: Stats, buzz: number, battery: numbe
   else if (kind === "crash") { e += 20 + 25 * rest; h += 10; v += 10; }
   else if (kind === "lobby") { e += 25 + 20 * rest; h += 10; v -= 10; }
   else if (kind === "sunrise") { e += 10; v -= 10; }
+  else if (kind === "sunriseset") { e += 10; v += 20; }
+  else if (kind === "medic") { e += 30 + 20 * rest; h += 30; v -= 5; }
   else if (kind === "passout") { e = 35; h = 40; v -= 20; c -= 40; }
   else { e += 70; h += 30; v -= 10; b = 100; }
   if (buzz >= 40) e -= 15;
@@ -765,7 +855,7 @@ export default function FestivalSurvivor() {
     try { localStorage.setItem(SAVE_KEY, JSON.stringify({rep, best:bestHeady, crew, xp})); } catch(e) { /* storage unavailable */ }
   },[rep,bestHeady,crew,xp]);
   const [venue, setVenue] = useState<VenueData | null>(null);
-  const isAfters = venue?.key===AFTERS_KEY;
+  const isAfters = isAftersKey(venue?.key);
   // Dick's three-night run and the afters between nights.
   const [run, setRun] = useState<RunState | null>(null);
   const runRef = useRef<RunState | null>(null);
@@ -781,6 +871,10 @@ export default function FestivalSurvivor() {
   const headyBonusNextRef = useRef(0);
   const buzzRef = useRef(0);
   const inventoryRef = useRef<Item[]>([]);
+  const myTentRef = useRef<{x:number;y:number;camp:string;color:string}|null>(null);
+  const [tentPin, setTentPin] = useState<{x:number;y:number}|null>(null);
+  const checkedTentsRef = useRef<Set<string>>(new Set());
+  const wrongTentLinesRef = useRef<number[]>([]);
   const [playerPos, setPlayerPos] = useState({x:10,y:8});
   const [stats, setStats] = useState<Stats>({hydration:80,energy:80,vibe:60,cash:120});
   const [inventory, setInventory] = useState<Item[]>([]);
@@ -832,7 +926,7 @@ export default function FestivalSurvivor() {
   // A message on screen waits for the player: it blocks walking and freezes guards, wooks and the show clock.
   const msgUp = () => messageShowing(animRef.current, logSeqRef.current);
   const nextMsg = () => { if(advanceMessage(animRef.current)) sfx("select"); };
-  if(process.env.NODE_ENV!=="production") (window as unknown as Record<string,unknown>).__fsMsg = msgUp;
+  if(process.env.NODE_ENV!=="production") { (window as unknown as Record<string,unknown>).__fsMsg = msgUp; (window as unknown as Record<string,unknown>).__fsTent = () => myTentRef.current; (window as unknown as Record<string,unknown>).__fsPos = () => posRef.current; }
   const musicRef = useRef<Music | null>(null);
   const sfx = (n: Sfx) => musicRef.current?.sfx(n);
   const lastBumpRef = useRef(0);
@@ -888,7 +982,7 @@ export default function FestivalSurvivor() {
     if(screen!=="game"){ m.setTrack(null); return; }
     m.setVenue(venue?.key??null);
     const live=!!currentPhase&&currentPhase.headyMult>0;
-    if(venue?.key===AFTERS_KEY){ m.setTrack(live&&inStageZone?"opener":"preshow"); return; }
+    if(isAftersKey(venue?.key)){ m.setTrack(live&&inStageZone?"opener":"preshow"); return; }
     m.setTrack(!live?"preshow":(currentPhase!.isHeadliner||currentPhase!.headyMult>=1)?"headliner":"opener");
   // eslint-disable-next-line react-hooks/exhaustive-deps
   },[screen,currentPhase,inStageZone]);
@@ -900,13 +994,15 @@ export default function FestivalSurvivor() {
 
   useEffect(()=>()=>{ musicRef.current?.dispose(); musicRef.current=null; },[]);
 
-  // Dev-only shortcut for testing: localhost:3000/?afters jumps straight into the afters after Night 1.
+  // Dev-only shortcut for testing: localhost:3000/?afters (Dick's) or ?afters=bonnaroo jumps straight into the afters after night 1.
   useEffect(()=>{
     if(process.env.NODE_ENV==="production"||!/[?&]afters/.test(window.location.search)) return;
     setAvatar(AVATARS[0]);
-    const r={night:1,nightHeady:[50],aftersHeady:[]};
+    const which=(/[?&]afters=(\w+)/.exec(window.location.search)||[])[1]||"dicks";
+    const home=RUNS[which]?which:"dicks";
+    const r={venue:home,night:1,nightHeady:[50],aftersHeady:[]};
     runRef.current=r; setRun(r);
-    initVenue(AFTERS_KEY as VenueKey,{stats:{hydration:60,energy:20,vibe:60,cash:150},inventory:[],buzz:20,battery:50,headyBonus:0});
+    initVenue(RUNS[home].afters as VenueKey,{stats:{hydration:60,energy:20,vibe:60,cash:150},inventory:[],buzz:20,battery:50,headyBonus:0});
   // eslint-disable-next-line react-hooks/exhaustive-deps
   },[]);
 
@@ -986,18 +1082,19 @@ export default function FestivalSurvivor() {
         if(n) targets.push({x:Math.round(sx/n),y:maxY+2});
       }
     }
+    if(tentPin&&isFestAfters(venue?.key)) targets.push(tentPin);
     const span=currentPhase?Math.max(1,currentPhase.endStep-currentPhase.startStep):1;
     renderDataRef.current={
       venueKey:venue?.key??null, map:venue?.map??null, playerPos, guards, wooks, dealers,
       avatarId:avatar?.id??"dreads", coneSet:cs, phase:currentPhase,
       phaseProgress:currentPhase?Math.max(0,Math.min(1,(steps-currentPhase.startStep)/span)):0,
       messages:log, messageSeq:logSeqRef.current, paused:modal?.type==="pause", targets, mentor:mentorPos, bubbles, playerDancing:Date.now()<dancingUntilRef.current,
-      spots:venue?.key===AFTERS_KEY?AFTERS_SPOTS:undefined,
-      clock:venue?.key===AFTERS_KEY?aftersClock(steps):undefined,
-      dawn:venue?.key===AFTERS_KEY?Math.max(0,Math.min(1,(steps-80)/45)):undefined,
+      spots:isAftersKey(venue?.key)?spotsFor(venue?.key):undefined,
+      clock:isAftersKey(venue?.key)?aftersClock(steps):undefined,
+      dawn:isAftersKey(venue?.key)?Math.max(0,Math.min(1,(steps-80)/45)):undefined,
       nextHint:touchUiRef.current?"TAP A":"SPACE",
     };
-  },[venue,playerPos,guards,wooks,dealers,avatar,currentPhase,steps,log,modal,tut,mentorPos,bubbles]);
+  },[venue,playerPos,guards,wooks,dealers,avatar,currentPhase,steps,log,modal,tut,mentorPos,bubbles,tentPin]);
 
   useEffect(()=>{
     if(screen!=="game"){ cancelAnimationFrame(rafRef.current); return; }
@@ -1038,11 +1135,11 @@ export default function FestivalSurvivor() {
         else if(e.key==="Escape") go("crew");
       } else if(screen==="busted"||screen==="gameover"){
         if(e.key==="ArrowLeft"||e.key==="ArrowRight"){ e.preventDefault(); setCursor(c=>c===0?1:0); }
-        else if(e.key==="Enter"||e.key===" "){ e.preventDefault(); if(cursor===0){ if(venue) goVenue(venue.key===AFTERS_KEY?"dicks":venue.key); } else go("select"); }
+        else if(e.key==="Enter"||e.key===" "){ e.preventDefault(); if(cursor===0){ if(venue) goVenue((isAftersKey(venue.key)?runOfAfters(venue.key):venue.key) as VenueKey); } else go("select"); }
         else if(e.key==="Escape") go("select");
       } else if(screen==="win"){
         const r=runRef.current;
-        if(r&&venue?.key==="dicks"&&r.night<RUN_NIGHTS){
+        if(r&&venue&&r.venue===venue.key&&r.night<RUN_NIGHTS){
           if(["ArrowLeft","ArrowRight","ArrowUp","ArrowDown"].indexOf(e.key)>=0){ e.preventDefault(); setCursor(c=>c===0?1:0); }
           else if(e.key==="Enter"||e.key===" "){ e.preventDefault(); if(cursor===0) hitTheAfters(); else skipTheAfters(); }
         } else if(e.key==="Enter"||e.key===" "||e.key==="Escape"){ e.preventDefault(); go("select"); }
@@ -1134,8 +1231,18 @@ export default function FestivalSurvivor() {
 
   const initVenue = (key: VenueKey, carry?: Carry) => {
     getMusic().unlock();
-    if(key==="dicks"&&!carry){ const r={night:1,nightHeady:[],aftersHeady:[]}; runRef.current=r; setRun(r); }
-    else if(key!=="dicks"&&key!==AFTERS_KEY){ runRef.current=null; setRun(null); }
+    if(RUNS[key]&&!carry){ const r={venue:key,night:1,nightHeady:[],aftersHeady:[]}; runRef.current=r; setRun(r); }
+    else if(!RUNS[key]&&!isAftersKey(key)){ runRef.current=null; setRun(null); }
+    // Campground afters: your tent is a random tent each night; you only remember the camp and the color.
+    if(isFestAfters(key)){
+      const tents:{x:number;y:number}[]=[];
+      FEST_AFTERS_MAP.forEach((row,y)=>row.forEach((t,x)=>{ if(t===T.TENT) tents.push({x,y}); }));
+      const mine=tents[Math.floor(Math.random()*tents.length)];
+      myTentRef.current={...mine,camp:campAt(mine.x,mine.y),color:tentColor(mine.x,mine.y)};
+    } else myTentRef.current=null;
+    setTentPin(null);
+    checkedTentsRef.current=new Set();
+    wrongTentLinesRef.current=[];
     ticketRef.current="none";
     storyRef.current=[];
     aftersDoneRef.current=false;
@@ -1153,9 +1260,9 @@ export default function FestivalSurvivor() {
     setVenue({...v,key});
     setPlayerPos({...v.startPos});
     posRef.current={...v.startPos};
-    const perkCash=levelRef.current>=2&&key!==AFTERS_KEY?20:0;
+    const perkCash=levelRef.current>=2&&!isAftersKey(key)?20:0;
     // Walking out into the cold night air gives you a second wind, so a full show doesn't end the afters before it starts.
-    const initStats=carry?{...carry.stats,cash:carry.stats.cash+perkCash,energy:key===AFTERS_KEY?Math.min(100,Math.max(40,carry.stats.energy+25)):carry.stats.energy}:{hydration:80,energy:80,vibe:60,cash:120+perkCash};
+    const initStats=carry?{...carry.stats,cash:carry.stats.cash+perkCash,energy:isAftersKey(key)?Math.min(100,Math.max(40,carry.stats.energy+25)):carry.stats.energy}:{hydration:80,energy:80,vibe:60,cash:120+perkCash};
     setStats(initStats);
     statsRef.current=initStats;
     const water=ITEMS.find(i=>i.id==="water");
@@ -1170,7 +1277,7 @@ export default function FestivalSurvivor() {
     setBuzz(carry?carry.buzz:0);
     vibeMilestonesRef.current=new Set();
     thirstWarnedRef.current=new Set();
-    const startHeady=carry&&key!==AFTERS_KEY?carry.headyBonus:0;
+    const startHeady=carry&&!isAftersKey(key)?carry.headyBonus:0;
     setHeadyPoints(startHeady); headyPointsRef.current=startHeady;
     setCurrentPhase(null); currentPhaseRef.current=null;
     setArrivalStep(null); arrivalStepRef.current=null;
@@ -1199,11 +1306,24 @@ export default function FestivalSurvivor() {
       ];
       logSeqRef.current+=say.length;
       setLog(say.slice().reverse());
+    } else if(isFestAfters(key)){
+      setTutStep(null);
+      setMentorPos(null);
+      const t=myTentRef.current!;
+      const say=[
+        "🌙 Midnight. The main stage is dark, but the campground is just getting started.",
+        "😤 The cool night air hits you and you get a second wind. Energy up!",
+        `⛺ Find YOUR TENT before sunrise at 6:15. All you remember: CAMP ${t.camp}, the ${t.color.toUpperCase()} one.`,
+        "Walk into a tent to check if it's yours. Walk into signs and campfires to visit them.",
+        "The late-night stage starts at 1:15, and there's a sunrise set if you can last that long.",
+      ];
+      logSeqRef.current+=say.length;
+      setLog(say.slice().reverse());
     } else {
       setTutStep(null);
       setMentorPos(null);
       const r=runRef.current;
-      const first=r&&key==="dicks"&&carry?`🐟 Night ${r.night} of ${RUN_NIGHTS} at Dick's. Running on ${Math.round(initStats.energy)}% energy and $${initStats.cash}.`:`🎪 Welcome to ${v.name}!`;
+      const first=r&&r.venue===key&&carry?`${v.emoji} ${RUNS[key].unit} ${r.night} of ${RUN_NIGHTS} at ${v.name}. Running on ${Math.round(initStats.energy)}% energy and $${initStats.cash}.`:`🎪 Welcome to ${v.name}!`;
       const say=[first,ctlText(`Walk with the arrow keys. Space/Enter to interact, I for inventory, P to pause.`)];
       if(carry&&carry.headyBonus>0) say.push(`🎟️ That trade paid off: you start with +${carry.headyBonus} Heady.`);
       logSeqRef.current+=say.length;
@@ -1450,6 +1570,13 @@ export default function FestivalSurvivor() {
         const adj=getAdjacentTile(venue.map,posRef.current.x,posRef.current.y);
         const adjDealer=isAdjacentToDealer(posRef.current.x,posRef.current.y,dealers);
         if(adjDealer){ setModal({type:"dealer",dealer:adjDealer}); return; }
+        if(isFestAfters(venue.key)){
+          // Check the tent you're facing first, Pokémon style.
+          const fd={up:[0,-1],down:[0,1],left:[-1,0],right:[1,0]}[animRef.current.lastDir]||[0,1];
+          const fx=posRef.current.x+fd[0], fy=posRef.current.y+fd[1];
+          if(venue.map[fy]&&venue.map[fy][fx]===T.TENT){ openTent(fx,fy); return; }
+          if(adj&&adj.tile===T.TENT){ openTent(adj.pos.x,adj.pos.y); return; }
+        }
         if(adj){ setModal({type:"tile",tile:adj.tile}); return; }
       }
       return;
@@ -1501,8 +1628,10 @@ export default function FestivalSurvivor() {
     const prev=posRef.current;
     const newX=prev.x+dir.dx, newY=prev.y+dir.dy;
     if(!venue||newX<0||newX>=venue.map[0].length||newY<0||newY>=venue.map.length) return;
+    // In the campground afters, walking into a tent checks it (you can't just walk through people's tents).
+    if(venue&&isFestAfters(venue.key)&&venue.map[newY][newX]===T.TENT){ sfx("select"); openTent(newX,newY); return; }
     if(!venue||venue.map[newY][newX]===T.WALL){
-      const spot=venue&&venue.key===AFTERS_KEY?AFTERS_SPOTS.find(sp=>sp.x===newX&&sp.y===newY):undefined;
+      const spot=venue?spotsFor(venue.key).find(sp=>sp.x===newX&&sp.y===newY):undefined;
       if(spot){ sfx("select"); openSpot(spot.id); return; }
       if(Date.now()-lastBumpRef.current>400){ lastBumpRef.current=Date.now(); sfx("bump"); }
       return;
@@ -1554,9 +1683,9 @@ export default function FestivalSurvivor() {
       setBuzz(b=>Math.max(0,b-0.25));
       if(runRef.current&&!clockFrozen){
         const filming=isInZone&&!!currentPhaseRef.current&&currentPhaseRef.current.headyMult>0;
-        changeBattery(-(venue.key===AFTERS_KEY?0.25:0.14+(filming?0.12:0)));
+        changeBattery(-(isAftersKey(venue.key)?0.25:0.14+(filming?0.12:0)));
       }
-      if(venue.key===AFTERS_KEY&&!inClub(newX,newY)&&!modalRef.current&&ns-lastEncounterRef.current>=16&&Math.random()<0.2){
+      if(isAftersKey(venue.key)&&!isInZone&&!(venue.key===AFTERS_KEY&&inClub(newX,newY))&&!modalRef.current&&ns-lastEncounterRef.current>=16&&Math.random()<0.2){
         lastEncounterRef.current=ns;
         window.setTimeout(()=>{ if(!modalRef.current&&!aftersDoneRef.current) randomEncounterRef.current(); },300);
       }
@@ -1613,7 +1742,7 @@ export default function FestivalSurvivor() {
     }
     setModal(null);
     setTimeout(()=>{
-      if(venue?.key===AFTERS_KEY) return;
+      if(isAftersKey(venue?.key)) return;
       if(statsRef.current.hydration<=0||statsRef.current.energy<=0){ sfx("sad"); setScreen("gameover"); }
       if(venue&&stepRef.current>=nightEnd(venue.key)) endTheNight();
     },100);
@@ -1755,7 +1884,7 @@ export default function FestivalSurvivor() {
     const carry=morningCarry(kind,statsRef.current,buzzRef.current,batteryRef.current,stepRef.current,inventoryRef.current,headyBonusNextRef.current);
     setRun(r=>r?{...r,aftersHeady:[...r.aftersHeady,h]}:r);
     awardXp(h+10);
-    setMorning({ending:kind,story:storyRef.current.slice(),heady:h,clock:aftersClock(stepRef.current),carry,hangover:buzzRef.current>=40});
+    setMorning({city:!isFestAfters(venue?.key),ending:kind,story:storyRef.current.slice(),heady:h,clock:aftersClock(stepRef.current),carry,hangover:buzzRef.current>=40});
     sfx(kind==="bed"||kind==="crash"?"fanfare":"sad");
     setModal(null);
     goTo("morning");
@@ -1771,7 +1900,88 @@ export default function FestivalSurvivor() {
     {label:"🪑 Sleep in the lobby armchair",act:()=>finishAfters("lobby")},
   ]);
 
+  // ─── The campground afters ───
+  const WRONG_TENTS: (()=>void)[] = [
+    ()=>applyFx({vibe:-5,time:2,log:"⛺ Four people in sleeping bags stare at you. One of them says \"Dude.\" You zip it back up. -5 vibe"}),
+    ()=>applyFx({vibe:8,time:6,log:"⛺ Someone inside is playing a didgeridoo. You sit in the doorway and listen for a while. +8 vibe",story:"Opened the wrong tent and got a private didgeridoo concert."}),
+    ()=>applyFx({vibe:-8,time:2,log:"⛺ A couple. You zip it back up very, VERY fast. -8 vibe",story:"Opened the wrong tent. Zipped it back up very fast."}),
+    ()=>applyFx({vibe:-3,time:2,log:"🦝 A raccoon is eating someone's trail mix. It looks at you like YOU'RE the intruder. -3 vibe",story:"Got stared down by a raccoon in someone else's tent."}),
+    ()=>applyFx({hydration:25,time:2,sfx:"gulp",log:"🧊 Nobody's home, but there's a cooler of ice water by the door. You borrow one. +25 hydration"}),
+    ()=>applyFx({vibe:3,time:2,log:"✨ A guy in a full-body unitard hands you a glow stick and zips the tent back up. +3 vibe"}),
+    ()=>applyFx({vibe:3,time:4,log:"📱 Four people are watching tonight's set on a phone. In the tent. Two hundred yards from where it happened. +3 vibe"}),
+    ()=>applyFx({vibe:-4,time:2,log:"🤢 It smells like five days of festival in there. You recoil. -4 vibe"}),
+    ()=>ask("⛺","AN EMPTY TENT","Nobody's home, and the air mattress looks incredible. It's not yours. You're pretty sure it's not yours.","#f8e070",[
+      {label:"💤 Crash here anyway",hint:"Ends the night",act:()=>finishAfters("crash")},
+      {label:"🚶 Keep looking",act:()=>{}}]),
+  ];
+  const openTent = (x: number, y: number) => {
+    const mine=myTentRef.current;
+    if(!mine) return;
+    if(mine.x===x&&mine.y===y){
+      ask("⛺","THIS IS IT!",`Camp ${mine.camp}, the ${mine.color} one, your crew's flag tied to the pole. Home sweet home.`,"#80ff90",[
+        {label:"💤 Crawl in and sleep",hint:"Ends the night. Earlier = more energy tomorrow",act:()=>finishAfters("bed")},
+        {label:"🌙 Not yet. The night is young.",act:()=>{ setTentPin({x,y}); addLog("📍 You'll remember where it is this time. Probably."); }},
+      ]);
+      return;
+    }
+    const k=x+","+y;
+    if(checkedTentsRef.current.has(k)){ sfx("bump"); addLog("⛺ You already checked that one. Definitely not yours."); return; }
+    checkedTentsRef.current.add(k);
+    const color=tentColor(x,y), camp=campAt(x,y);
+    if(color!==mine.color||camp!==mine.camp){
+      // Wrong color or wrong camp: something funny happens, and you get a nudge.
+      const hint=camp!==mine.camp?`This is Camp ${camp}. Yours is Camp ${mine.camp}.`:`This one's ${color}. Yours is ${mine.color}.`;
+      addLog(`🤔 ${hint}`);
+    }
+    if(wrongTentLinesRef.current.length===0) wrongTentLinesRef.current=WRONG_TENTS.map((_,i)=>i).sort(()=>Math.random()-0.5);
+    const i=wrongTentLinesRef.current.pop() as number;
+    WRONG_TENTS[i]();
+  };
+  const openFestSpot = (id: SpotId) => {
+    const step=stepRef.current;
+    const mine=myTentRef.current;
+    if(id==="campA"||id==="campB"||id==="campC"||id==="campD"){
+      const c=id.slice(4);
+      const yours=!!mine&&mine.camp===c;
+      ask("🪧",`CAMP ${c}`,yours?`Rows of tents. They all look the same in the dark. Yours is in here somewhere: the ${mine!.color} one... right?`:`Rows of tents. They all look the same in the dark. This isn't your camp. You're in Camp ${mine?mine.camp:"?"}.`,"#f8e070",[
+        {label:"📍 Open the pin you dropped earlier",hint:"Uses 5% battery. Shows your tent",battery:5,act:()=>{ if(mine) setTentPin({x:mine.x,y:mine.y}); applyFx({battery:-5,log:"📍 There it is. Follow the yellow arrow."}); }},
+        nevermind]);
+    } else if(id==="disco"){
+      if(step>=95){ ask("🎧","SILENT DISCO","The silent disco packed up. One guy is still dancing, alone, to nothing. He's having the best night of anyone here.","#60f0ff",[
+        {label:"🕺 Join him",act:()=>applyFx({vibe:10,energy:-5,time:6,log:"🕺 Two people dancing to silence at 5 AM. A movement is born. +10 vibe",story:"Danced to absolutely nothing with a stranger after the silent disco closed."})},
+        nevermind]); return; }
+      ask("🎧","SILENT DISCO","Three hundred people in glowing headphones, dancing in total silence and singing three different songs at once.","#60f0ff",[
+        {label:"🎧 Rent headphones ($10)",hint:"+Heady, costs energy",cash:10,act:()=>{
+          if(Math.random()<0.5) applyFx({cash:-10,heady:6,vibe:15,energy:-10,time:18,log:"🎧 You found the good channel. Everyone on blue is your best friend now. +6 Heady",story:"Owned the blue channel at the silent disco."});
+          else applyFx({cash:-10,heady:3,vibe:8,energy:-10,time:18,log:"🎧 You were on the wrong channel the entire time. Still fun. +3 Heady",story:"Spent the silent disco on the wrong channel. Still fun."});
+        }},
+        {label:"🤫 Dance without headphones",hint:"Free",act:()=>applyFx({vibe:8,energy:-5,time:8,log:"🤫 You danced at the silent disco with no headphones. Nobody noticed. +8 vibe",story:"Danced at the silent disco without headphones. Nobody noticed."})},
+        nevermind]);
+    } else if(id==="showers"){
+      ask("🚿","SHOWERS","The shower line is 40 minutes long at 3 AM. Somehow.","#80b0ff",[
+        {label:"🚿 Hot shower ($8)",hint:"+20 energy, +15 vibe, takes a while",cash:8,act:()=>applyFx({cash:-8,energy:20,vibe:15,time:14,log:"🚿 Hot water. You are reborn. +20 energy, +15 vibe",story:"Hot shower at 3 AM. Reborn."})},
+        {label:"🥶 Free cold shower",hint:"Fast. Loud.",act:()=>applyFx({energy:12,vibe:4,time:5,sfx:"gasp",log:"🥶 You screamed. The whole row screamed with you. +12 energy",story:"Took a free cold shower at 3 AM. Screamed."})},
+        nevermind]);
+    } else if(id==="medic"){
+      ask("⛑️","FIRST AID","The volunteers have seen absolutely everything tonight. They offer you water and a cot, no questions asked.","#ff5050",[
+        {label:"💧 Water and a sit-down",hint:"+30 water, +10 energy",act:()=>applyFx({hydration:30,energy:10,time:10,sfx:"gulp",log:"⛑️ Two waters and an electrolyte packet. A volunteer named Sunshine gives you a thumbs up. +30 water"})},
+        {label:"🛏️ Sleep on the cot",hint:"Ends the night here",act:()=>finishAfters("medic")},
+        nevermind]);
+    } else if(id==="fireB"){
+      ask("🥁","DRUM CIRCLE","Forty people, one rhythm, zero drummers who know each other. Somebody hands you a bucket.","#ff8a30",[
+        {label:"🥁 Drum",hint:"+Heady, costs energy",act:()=>applyFx({heady:8,vibe:15,energy:-12,time:20,log:"🥁 You locked in with forty strangers. For one minute, it was perfect. +8 Heady",story:"Played a bucket in a 3 AM drum circle."})},
+        {label:"🔥 Warm up by the fire",act:()=>applyFx({energy:8,vibe:6,time:8,log:"🔥 You warm your hands and nod along. +8 energy"})},
+        nevermind]);
+    } else {
+      ask("🔥","CAMPFIRE","Someone's got an acoustic guitar and only knows the first half of every song. Nobody minds.","#ff8a30",[
+        {label:"🔥 Sit by the fire",hint:"+energy, +vibe",act:()=>applyFx({energy:8,vibe:8,time:10,log:"🔥 Warm hands, good people, half-songs. +8 energy, +8 vibe"})},
+        {label:"🎸 Lead a singalong",hint:"+Heady",act:()=>applyFx({heady:5,vibe:12,energy:-5,time:15,log:"🎸 You led a singalong. You knew half the words. So did everyone. +5 Heady",story:"Led a campfire singalong. Knew half the words. So did everyone."})},
+        nevermind]);
+    }
+  };
+
   const openSpot = (id: SpotId) => {
+    if(isFestAfters(venue?.key)){ openFestSpot(id); return; }
     const step=stepRef.current;
     if(id==="rideshare"){
       ask("🚗","RIDESHARE PICKUP","Surge pricing is 4.8x. Three hundred people are refreshing the same app and yelling 'IS THAT US?' at every car.","#ff5ad0",[
@@ -1881,8 +2091,9 @@ export default function FestivalSurvivor() {
   // Things that happen to you on the street. Each one at most once a night.
   const randomEncounter = () => {
     const step=stepRef.current;
+    const fest=isFestAfters(venue?.key);
     const pool: {id:string;ok:boolean;run:()=>void}[] = [
-      {id:"van",ok:step<90,run:()=>ask("🚐","THE CLIPBOARD KID","A kid with a clipboard swears there's an afterparty 'at a house in Aurora, the band might show up.' His van is running. The sliding door is held on with a bungee cord.","#ffd84a",[
+      {id:"van",ok:!fest&&step<90,run:()=>ask("🚐","THE CLIPBOARD KID","A kid with a clipboard swears there's an afterparty 'at a house in Aurora, the band might show up.' His van is running. The sliding door is held on with a bungee cord.","#ffd84a",[
         {label:"🚐 Get in the van",act:()=>{
           if(Math.random()<0.35) applyFx({heady:15,vibe:20,energy:-15,time:30,to:{x:20,y:21},log:"🚐 It was REAL. A guy from the light crew DJ'd. You high-fived the drummer's cousin. +15 Heady",story:"Got in a stranger's van to an afterparty in Aurora. It was real."});
           else applyFx({energy:15,vibe:-8,time:35,to:PARTY_OUT,log:"🚐 It was his mom's house. She made everyone nachos and asked if you're eating enough. +15 energy",story:"Got in a stranger's van. It was his mom's house. Great nachos."});
@@ -1895,7 +2106,7 @@ export default function FestivalSurvivor() {
           else addLog("🧙 Tastes like cinnamon and bad decisions. +15 vibe");
         }},
         {label:"🙅 Absolutely not",act:()=>applyFx({vibe:2,log:"🧙 The wizard respects your decision. +2 vibe"})}])},
-      {id:"scooter",ok:true,run:()=>ask("🛴","SCOOTER GUY","A guy offers you a ride on his rental scooter. There are already two people on it.","#60d0ff",[
+      {id:"scooter",ok:!fest,run:()=>ask("🛴","SCOOTER GUY","A guy offers you a ride on his rental scooter. There are already two people on it.","#60d0ff",[
         {label:"🛴 Hop on",act:()=>{
           if(Math.random()<0.5) applyFx({time:4,vibe:8,to:HOTEL_OUT,log:"🛴 Three people, one scooter, zero helmets. At your hotel in four minutes. +8 vibe",story:"Rode a rental scooter three-deep to the hotel."});
           else applyFx({energy:-12,vibe:-4,time:6,sfx:"bump",log:"🛴 You all ate it at the first curb. Everyone's fine. Mostly. -12 energy",story:"Crashed a three-person scooter at the first curb."});
@@ -1917,6 +2128,26 @@ export default function FestivalSurvivor() {
         {label:"🌯 One burrito ($9)",cash:9,act:()=>applyFx({cash:-9,energy:20,hydration:5,sfx:"coin",log:"🌯 Wrapped in foil, heavy as a brick, perfect. +20 energy"})},
         {label:"🚶 Pass",act:()=>{}}])},
     ];
+    if(fest) pool.push(
+      {id:"banana",ok:true,run:()=>ask("🍌","BANANA EMERGENCY","A man in a banana costume grabs your arm. 'Have you seen my friend? He's also a banana.'","#f8e070",[
+        {label:"🍌 Help him look",act:()=>applyFx({vibe:12,time:10,log:"🍌 You found the other banana asleep in a hammock. A reunion for the ages. +12 vibe",story:"Helped a banana find another banana at 2 AM."})},
+        {label:"🙅 Not my circus",act:()=>{}}])},
+      {id:"stove",ok:true,run:()=>ask("🧀","CAMP STOVE","A campsite of strangers is making grilled cheese on a camp stove and handing them to anyone who walks by.","#ffb040",[
+        {label:"🧀 Take one",act:()=>applyFx({energy:15,vibe:4,log:"🧀 Perfectly burnt. +15 energy"})},
+        {label:"🚶 Pass",act:()=>{}}])},
+      {id:"kandi",ok:true,run:()=>ask("🌈","KANDI TRADE","A raver in light-up shoes holds out a beaded bracelet. 'Trade?'","#ff70f0",[
+        {label:"🌈 Trade",act:()=>applyFx({vibe:10,log:"🌈 Peace, love, unity, respect, and a bracelet that says CHAOS. +10 vibe",story:"Traded kandi with a stranger. PLUR."})},
+        {label:"🙅 Pass",act:()=>{}}])},
+      {id:"generator",ok:step<100,run:()=>ask("🪩","GENERATOR PARTY","One campsite has a full sound system, a fog machine and a disco ball hanging from a canopy.","#c080ff",[
+        {label:"🪩 Dance",hint:"+Heady, costs energy",act:()=>applyFx({heady:6,vibe:12,energy:-12,time:15,log:"🪩 You danced under a canopy disco ball until the generator ran out of gas. +6 Heady",story:"Danced at a generator party until it ran out of gas."})},
+        {label:"🚶 Pass",act:()=>{}}])},
+      {id:"pancakes",ok:step>=75,run:()=>ask("🥞","SUNRISE PANCAKES","Your neighbors are making pancakes for anyone who's still awake. That's you.","#ffb040",[
+        {label:"🥞 Pull up a chair",act:()=>applyFx({energy:20,hydration:5,time:10,log:"🥞 Pancakes on a camp griddle as the sky goes pink. +20 energy",story:"Ate sunrise pancakes with the neighbors."})},
+        {label:"🚶 Keep moving",act:()=>{}}])},
+      {id:"stake",ok:true,run:()=>ask("🪢","TENT STAKE","You trip over a tent stake. Then another one. Then the first one again.","#aaaaaa",[
+        {label:"😬 Apologize to the tent",act:()=>applyFx({vibe:2,energy:-3,log:"😬 The tent forgives you. -3 energy"})},
+        {label:"😤 Get up",act:()=>applyFx({energy:-3})}])},
+    );
     const open=pool.filter(e=>e.ok&&!encountersSeenRef.current.has(e.id));
     if(!open.length) return;
     const e=open[Math.floor(Math.random()*open.length)];
@@ -1928,12 +2159,13 @@ export default function FestivalSurvivor() {
 
   // From the win screen after a night at Dick's.
   const hitTheAfters = () => {
-    goToVenue(AFTERS_KEY as VenueKey,{stats:{...statsRef.current},inventory:inventoryRef.current,buzz:buzzRef.current,battery:batteryRef.current,headyBonus:0});
+    const r=runRef.current;
+    goToVenue((r?RUNS[r.venue].afters:AFTERS_KEY) as VenueKey,{stats:{...statsRef.current},inventory:inventoryRef.current,buzz:buzzRef.current,battery:batteryRef.current,headyBonus:0});
   };
   const skipTheAfters = () => {
     const carry=morningCarry("straight",statsRef.current,buzzRef.current,batteryRef.current,0,inventoryRef.current,0);
     setRun(r=>r?{...r,aftersHeady:[...r.aftersHeady,0]}:r);
-    setMorning({ending:"straight",story:[],heady:0,clock:null,carry,hangover:buzzRef.current>=40});
+    setMorning({city:!!runRef.current&&RUNS[runRef.current.venue].city,ending:"straight",story:[],heady:0,clock:null,carry,hangover:buzzRef.current>=40});
     goTo("morning");
   };
   const startNextNight = () => {
@@ -1941,7 +2173,7 @@ export default function FestivalSurvivor() {
     if(!morning||!r) { goTo("select"); return; }
     const next={...r,night:r.night+1};
     runRef.current=next; setRun(next);
-    goToVenue("dicks",morning.carry);
+    goToVenue(r.venue as VenueKey,morning.carry);
   };
 
   // The last set ended: give the player a beat to see the house lights before the win screen.
@@ -1960,7 +2192,7 @@ export default function FestivalSurvivor() {
     if(venue){
       const h=Math.round(headyPoints);
       setFinalHeady(h);
-      if(runRef.current&&venue.key==="dicks") setRun(r=>r?{...r,nightHeady:[...r.nightHeady,h]}:r);
+      if(runRef.current&&runRef.current.venue===venue.key) setRun(r=>r?{...r,nightHeady:[...r.nightHeady,h]}:r);
       awardXp(h+20+(strikes===0?10:0));
       const prevBest=bestHeady[venue.key];
       setNewBest(prevBest===undefined||h>prevBest);
@@ -2009,7 +2241,7 @@ export default function FestivalSurvivor() {
     const schedule=VENUE_SCHEDULES[venue.key];
     if(!schedule) return;
     const end=nightEnd(venue.key);
-    const phase=steps>=end?(venue.key===AFTERS_KEY?schedule[schedule.length-1]:SHOW_OVER):(schedule.find(p=>steps>=p.startStep&&steps<p.endStep)||null);
+    const phase=steps>=end?(isAftersKey(venue.key)?schedule[schedule.length-1]:SHOW_OVER):(schedule.find(p=>steps>=p.startStep&&steps<p.endStep)||null);
     setCurrentPhase(phase);
     currentPhaseRef.current=phase;
   },[steps,venue]);
@@ -2079,7 +2311,7 @@ export default function FestivalSurvivor() {
     }
 
     // Surprise events — once per phase, based on surpriseChance
-    if(phase&&phase.surpriseChance&&!surpriseFiredRef.current.has(phase.startStep)&&(venue.key!==AFTERS_KEY||inZone)){
+    if(phase&&phase.surpriseChance&&!surpriseFiredRef.current.has(phase.startStep)&&(!isAftersKey(venue.key)||inZone)){
       if(Math.random()<phase.surpriseChance){
         surpriseFiredRef.current.add(phase.startStep);
         const isOpener=!phase.isHeadliner&&phase.headyMult>0;
@@ -2094,9 +2326,9 @@ export default function FestivalSurvivor() {
 
   useEffect(()=>{
     if(screen==="game"&&venue){
-      if(venue.key===AFTERS_KEY){
+      if(isAftersKey(venue.key)){
         if(stats.hydration<=0||stats.energy<=0) finishAfters("passout");
-        else if(steps>=nightEnd(venue.key)) finishAfters("sunrise");
+        else if(steps>=nightEnd(venue.key)) finishAfters(isFestAfters(venue.key)&&inStageZoneRef.current?"sunriseset":"sunrise");
       } else {
         if((stats.hydration<=0||stats.energy<=0)&&!showOverRef.current){ sfx("sad"); setScreen("gameover"); }
         if(steps>=nightEnd(venue.key)) endTheNight();
@@ -2280,7 +2512,7 @@ export default function FestivalSurvivor() {
       </div>}
       
       <div style={{display:"flex",gap:16}}>
-        <button onClick={()=>{setCursor(0);if(venue) goToVenue(venue.key===AFTERS_KEY?"dicks":venue.key);}} style={{background:"transparent",border:`2px solid ${cursor===0?"#ff4444":"#333"}`,color:cursor===0?"#ff4444":"#555",padding:"10px 24px",fontSize:9,fontFamily:"'Press Start 2P',monospace",cursor:"pointer"}}>{cursor===0?"▶ ":""}↺ TRY AGAIN</button>
+        <button onClick={()=>{setCursor(0);if(venue) goToVenue((isAftersKey(venue.key)?runOfAfters(venue.key):venue.key) as VenueKey);}} style={{background:"transparent",border:`2px solid ${cursor===0?"#ff4444":"#333"}`,color:cursor===0?"#ff4444":"#555",padding:"10px 24px",fontSize:9,fontFamily:"'Press Start 2P',monospace",cursor:"pointer"}}>{cursor===0?"▶ ":""}↺ TRY AGAIN</button>
         <button onClick={()=>{setCursor(1);goTo("select");}} style={{background:"transparent",border:`2px solid ${cursor===1?"#aaa":"#333"}`,color:cursor===1?"#aaa":"#555",padding:"10px 24px",fontSize:9,fontFamily:"'Press Start 2P',monospace",cursor:"pointer"}}>{cursor===1?"▶ ":""}⇐ SELECT</button>
       </div>
     </div>
@@ -2299,16 +2531,20 @@ export default function FestivalSurvivor() {
       </div>}
       
       <div style={{display:"flex",gap:16}}>
-        <button onClick={()=>{setCursor(0);if(venue) goToVenue(venue.key===AFTERS_KEY?"dicks":venue.key);}} style={{background:"transparent",border:`2px solid ${cursor===0?"#ff4444":"#333"}`,color:cursor===0?"#ff4444":"#555",padding:"10px 24px",fontSize:9,fontFamily:"'Press Start 2P',monospace",cursor:"pointer"}}>{cursor===0?"▶ ":""}↺ TRY AGAIN</button>
+        <button onClick={()=>{setCursor(0);if(venue) goToVenue((isAftersKey(venue.key)?runOfAfters(venue.key):venue.key) as VenueKey);}} style={{background:"transparent",border:`2px solid ${cursor===0?"#ff4444":"#333"}`,color:cursor===0?"#ff4444":"#555",padding:"10px 24px",fontSize:9,fontFamily:"'Press Start 2P',monospace",cursor:"pointer"}}>{cursor===0?"▶ ":""}↺ TRY AGAIN</button>
         <button onClick={()=>{setCursor(1);goTo("select");}} style={{background:"transparent",border:`2px solid ${cursor===1?"#aaa":"#333"}`,color:cursor===1?"#aaa":"#555",padding:"10px 24px",fontSize:9,fontFamily:"'Press Start 2P',monospace",cursor:"pointer"}}>{cursor===1?"▶ ":""}⇐ SELECT</button>
       </div>
     </div>
   );
 
-  const inRun=!!run&&venue?.key==="dicks";
+  const inRun=!!run&&!!venue&&venue.key===run.venue;
+  const runUnit=run?RUNS[run.venue].unit:"Night";
+  const runCity=run?RUNS[run.venue].city:true;
 
   if(screen==="morning"&&morning){
-    const end=ENDINGS[morning.ending];
+    const end=endingFor(morning.ending,morning.city);
+    const unit=run?RUNS[run.venue].unit:"Night";
+    const homeName=run?VENUES[run.venue as VenueKey].name:"";
     const c=morning.carry;
     const nextNight=(run?.night??1)+1;
     const bar=(icon:string,label:string,v:number,color:string)=>(
@@ -2322,7 +2558,7 @@ export default function FestivalSurvivor() {
       <div style={{width:"100%",minHeight:"100vh",background:"linear-gradient(180deg,#120c26 0%,#3a1c4a 38%,#a2465a 72%,#f0904a 92%,#f8c860 100%)",display:"flex",flexDirection:"column",alignItems:"center",justifyContent:"center",fontFamily:"'Press Start 2P',monospace",padding:20,animation:"fadeIn 0.4s ease"}}>
         <style>{`${pf} @keyframes fadeIn{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:translateY(0)}} @keyframes rise{from{transform:translateY(10px)}to{transform:translateY(0)}}`}</style>
         <div style={{width:"100%",maxWidth:460,display:"flex",flexDirection:"column",alignItems:"center",textAlign:"center",gap:14}}>
-          <div style={{color:"#f8d8a0",fontSize:7,letterSpacing:3}}>THE MORNING AFTER NIGHT {nextNight-1}{morning.clock?` · ${morning.clock}`:""}</div>
+          <div style={{color:"#f8d8a0",fontSize:7,letterSpacing:3}}>THE MORNING AFTER {unit.toUpperCase()} {nextNight-1}{morning.clock?` · ${morning.clock}`:""}</div>
           <div style={{fontSize:56,animation:"rise 1.2s ease"}}>{end.emoji}</div>
           <h1 style={{color:"#fff4d8",fontSize:14,lineHeight:1.6,textShadow:"0 2px 0 #3a1c4a"}}>{end.title}</h1>
           <p style={{color:"#f0e0d0",fontSize:8,lineHeight:2}}>{end.text}</p>
@@ -2333,7 +2569,7 @@ export default function FestivalSurvivor() {
           {morning.ending!=="straight"&&<div style={{color:"#e0c0ff",fontSize:8}}>✨ AFTERS HEADY: {morning.heady}{xpResult?` · +${xpResult.earned} XP`:""}</div>}
           {morning.ending!=="straight"&&xpResult?.levelUp&&<div style={{color:"#ffd84a",fontSize:8,lineHeight:2}}>⬆ LEVEL {xpResult.levelUp}! <span style={{color:"#eee",fontSize:7}}>{LEVELS[xpResult.levelUp-1].perk}</span></div>}
           <div style={{width:"100%",background:"rgba(10,6,20,0.6)",border:"2px solid #6878a0",padding:"12px 14px",display:"flex",flexDirection:"column",gap:7}}>
-            <div style={{color:"#aab8e0",fontSize:7,letterSpacing:2,marginBottom:4,textAlign:"left"}}>YOU BRING TO NIGHT {nextNight}</div>
+            <div style={{color:"#aab8e0",fontSize:7,letterSpacing:2,marginBottom:4,textAlign:"left"}}>YOU BRING TO {unit.toUpperCase()} {nextNight}</div>
             {bar("⚡","ENERGY",c.stats.energy,c.stats.energy<35?"#ff5050":"#ffcc00")}
             {bar("💧","WATER",c.stats.hydration,"#00aaff")}
             {bar("🎵","VIBE",c.stats.vibe,"#00ff88")}
@@ -2342,7 +2578,7 @@ export default function FestivalSurvivor() {
             {morning.hangover&&<div style={{color:"#ff9090",fontSize:7,textAlign:"left"}}>🤕 Hangover: -15 energy</div>}
             {c.headyBonus>0&&<div style={{color:"#e0c0ff",fontSize:7,textAlign:"left"}}>🎟️ Better spot: start with +{c.headyBonus} Heady</div>}
           </div>
-          <button onClick={startNextNight} style={{background:"rgba(10,6,20,0.5)",border:"2px solid #fff4d8",color:"#fff4d8",padding:"12px 28px",fontSize:9,fontFamily:"'Press Start 2P',monospace",cursor:"pointer",marginTop:4}}>▶ NIGHT {nextNight} AT DICK'S</button>
+          <button onClick={startNextNight} style={{background:"rgba(10,6,20,0.5)",border:"2px solid #fff4d8",color:"#fff4d8",padding:"12px 28px",fontSize:9,fontFamily:"'Press Start 2P',monospace",cursor:"pointer",marginTop:4}}>▶ {unit.toUpperCase()} {nextNight} · {homeName.toUpperCase()}</button>
         </div>
       </div>
     );
@@ -2355,8 +2591,8 @@ export default function FestivalSurvivor() {
       <div style={{position:"relative",zIndex:1,display:"flex",flexDirection:"column",alignItems:"center",textAlign:"center"}}>
       <style>{`${pf} @keyframes rainbow{0%{color:#ff6b35}33%{color:#00ff88}66%{color:#00aaff}100%{color:#ff6b35}} @keyframes fadeIn{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:translateY(0)}}`}</style>
       <div style={{fontSize:64,marginBottom:24}}>🎉</div>
-      <h1 style={{fontSize:16,marginBottom:16,animation:"rainbow 2s infinite"}}>{inRun?`NIGHT ${run!.night} SURVIVED!`:"YOU SURVIVED!"}</h1>
-      <p style={{color:"#00ff88",fontSize:9,marginBottom:8}}>{venue?.name} — {inRun?`NIGHT ${run!.night} OF ${RUN_NIGHTS}`:"COMPLETE"}</p>
+      <h1 style={{fontSize:16,marginBottom:16,animation:"rainbow 2s infinite"}}>{inRun?`${runUnit.toUpperCase()} ${run!.night} SURVIVED!`:"YOU SURVIVED!"}</h1>
+      <p style={{color:"#00ff88",fontSize:9,marginBottom:8}}>{venue?.name} — {inRun?`${runUnit.toUpperCase()} ${run!.night} OF ${RUN_NIGHTS}`:"COMPLETE"}</p>
       <p style={{color:"#666",fontSize:8,marginBottom:4}}>Vibe: {Math.round(stats.vibe)}% | Cash: ${stats.cash} | Strikes: {strikes}</p>
       <p style={{color:"#ff6b35",fontSize:9,marginBottom:16}}>REP: {rep} pts</p>
       {finalHeady>0&&(()=>{
@@ -2374,19 +2610,19 @@ export default function FestivalSurvivor() {
       </div>}
       {inRun&&run!.night<RUN_NIGHTS?(
         <div style={{display:"flex",flexDirection:"column",alignItems:"center",gap:12,maxWidth:420}}>
-          <p style={{color:"#ccc",fontSize:8,lineHeight:2}}>The house lights are up. The night isn't over.<br/><span style={{color:"#888",fontSize:7}}>Whatever shape you're in tonight, you bring to Night {run!.night+1}.</span></p>
+          <p style={{color:"#ccc",fontSize:8,lineHeight:2}}>The house lights are up. The night isn't over.<br/><span style={{color:"#888",fontSize:7}}>Whatever shape you're in tonight, you bring to {runUnit} {run!.night+1}.</span></p>
           <button onClick={()=>{setCursor(0);hitTheAfters();}} style={{...btnStyle(cursor===0?"#b070ff":"#444",cursor===0?"#d0a0ff":"#777"),fontSize:9,padding:"12px 20px",textShadow:cursor===0?"0 0 10px #b070ff":"none"}}>{cursor===0?"▶ ":""}🌙 HIT THE AFTERS</button>
-          <div style={{color:"#666",fontSize:6,lineHeight:1.8,marginTop:-6}}>Late-night show, a party in Room 418, terrible decisions.<br/>Get to your hotel before sunrise.</div>
-          <button onClick={()=>{setCursor(1);skipTheAfters();}} style={{...btnStyle(cursor===1?"#f8f0a0":"#333",cursor===1?"#f8f0a0":"#666"),fontSize:8}}>{cursor===1?"▶ ":""}🛏️ STRAIGHT TO THE HOTEL</button>
+          <div style={{color:"#666",fontSize:6,lineHeight:1.8,marginTop:-6}}>{runCity?<>Late-night show, a party in Room 418, terrible decisions.<br/>Get to your hotel before sunrise.</>:<>Late-night stage, a sunrise set, the wrong tent.<br/>Find your tent before sunrise.</>}</div>
+          <button onClick={()=>{setCursor(1);skipTheAfters();}} style={{...btnStyle(cursor===1?"#f8f0a0":"#333",cursor===1?"#f8f0a0":"#666"),fontSize:8}}>{cursor===1?"▶ ":""}{runCity?"🛏️ STRAIGHT TO THE HOTEL":"⛺ STRAIGHT TO YOUR TENT"}</button>
           <div style={{color:"#555",fontSize:6,marginTop:-6}}>Full night's sleep. Massive FOMO.</div>
         </div>
       ):inRun?(
         <div style={{display:"flex",flexDirection:"column",alignItems:"center",gap:14}}>
           <div style={{border:"2px solid #b070ff",padding:"14px 22px",boxShadow:"0 0 20px #b070ff44",minWidth:260}}>
-            <div style={{color:"#d0a0ff",fontSize:9,marginBottom:12,letterSpacing:2}}>🐟 3-NIGHT RUN COMPLETE</div>
+            <div style={{color:"#d0a0ff",fontSize:9,marginBottom:12,letterSpacing:2}}>{venue?.emoji} 3-{runUnit.toUpperCase()} RUN COMPLETE</div>
             {[0,1,2].map(i=>(
               <div key={i} style={{fontSize:7,lineHeight:2.2}}>
-                <div style={{display:"flex",justifyContent:"space-between",color:"#ccc"}}><span>Night {i+1}</span><span>{run!.nightHeady[i]??0} Heady</span></div>
+                <div style={{display:"flex",justifyContent:"space-between",color:"#ccc"}}><span>{runUnit} {i+1}</span><span>{run!.nightHeady[i]??0} Heady</span></div>
                 {i<2&&<div style={{display:"flex",justifyContent:"space-between",color:"#887aa8"}}><span>&nbsp;&nbsp;Afters {i+1}</span><span>{run!.aftersHeady[i]??0} Heady</span></div>}
               </div>
             ))}
@@ -2465,12 +2701,13 @@ export default function FestivalSurvivor() {
           {setStreak>0&&<span style={{color:"#00ff88"}}>🎸 x{streakMult}</span>}
           {crewShield&&<span style={{color:"#9933ff"}}>🛡️ SHIELD</span>}
           <span>{isAfters?`🕐 ${aftersClock(steps)}`:`${steps}/${nightEnd(venue.key)}`}</span>
+          {isAfters&&myTentRef.current&&<span style={{color:"#f8e070"}}>⛺ {myTentRef.current.camp} · {myTentRef.current.color.toUpperCase()}</span>}
         </div>
       </div>
     );
     const topBar=(
       <div style={{width:"100%",display:"flex",justifyContent:"space-between",alignItems:"center",gap:8}}>
-        <div style={{color:"#00ff88",fontSize:8,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{venue.emoji} {venue.name}{run&&!isAfters?` ${run.night}/${RUN_NIGHTS}`:""}</div>
+        <div style={{color:"#00ff88",fontSize:8,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{venue.emoji} {venue.name}{run&&!isAfters?` ${RUNS[run.venue].unit.toUpperCase()} ${run.night}/${RUN_NIGHTS}`:""}</div>
         <div style={{display:"flex",gap:8,alignItems:"center",flexShrink:0}}>
           {bladder>=75&&<span style={{color:bladder>=90?"#ff4444":"#ffaa00",fontSize:8,animation:bladder>=90?"blink 0.6s infinite":"none"}}>🚽!</span>}
           <span style={{color:"#ff4444",fontSize:8}}>{"⚠️".repeat(strikes)}{"·".repeat(Math.max(0,3-strikes))}</span>
@@ -2530,7 +2767,7 @@ export default function FestivalSurvivor() {
         {layout==="desktop"&&(<>
         {/* Header */}
         <div style={{width:"100%",maxWidth:900,display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:6}}>
-          <div style={{color:"#00ff88",fontSize:9}}>{venue.emoji} {venue.name}{run&&<span style={{color:"#d0a0ff",fontSize:7,marginLeft:10}}>{isAfters?`AFTER NIGHT ${run.night}`:`NIGHT ${run.night}/${RUN_NIGHTS}`}</span>}</div>
+          <div style={{color:"#00ff88",fontSize:9}}>{venue.emoji} {venue.name}{run&&<span style={{color:"#d0a0ff",fontSize:7,marginLeft:10}}>{isAfters?`AFTER ${RUNS[run.venue].unit.toUpperCase()} ${run.night}`:`${RUNS[run.venue].unit.toUpperCase()} ${run.night}/${RUN_NIGHTS}`}</span>}</div>
           <div style={{display:"flex",gap:12,alignItems:"center"}}>
             {setStreak>0&&(
               <div style={{color:setStreak>=12?"#ff4444":setStreak>=8?"#ffaa00":"#00ff88",fontSize:8,
@@ -2585,7 +2822,8 @@ export default function FestivalSurvivor() {
               {run&&<StatBar label="🔋 PHONE" value={battery} color={battery<20?"#ff4444":"#80e0a0"}/>}
               <div style={{marginTop:6,display:"flex",flexDirection:"column",gap:3}}>
                 {isAfters
-                  ? <div style={{color:"#d0a0ff",fontSize:7}}>🕐 {aftersClock(steps)} · sunrise 6:15</div>
+                  ? <><div style={{color:"#d0a0ff",fontSize:7}}>🕐 {aftersClock(steps)} · sunrise 6:15</div>
+                    {myTentRef.current&&<div style={{color:"#f8e070",fontSize:7}}>⛺ Your tent: Camp {myTentRef.current.camp}, {myTentRef.current.color}</div>}</>
                   : <div style={{color:"#555",fontSize:7}}>show clock: {steps}/{nightEnd(venue.key)}</div>}
                 {buzz>=15&&<div style={{color:buzz<40?"#f0e080":buzz<70?"#ffa050":"#ff70f0",fontSize:7}}>🍺 {buzzLabel(buzz)}</div>}
                 {currentPhase&&<div style={{color:"#aa44ff",fontSize:7}}>
@@ -2600,7 +2838,7 @@ export default function FestivalSurvivor() {
             </div>
             <div style={{background:"#111",border:"1px solid #222",padding:10}}>
               <div style={{color:"#666",fontSize:7,marginBottom:6,letterSpacing:2}}>MAP KEY</div>
-              {isAfters&&<div style={{color:"#d0a0ff",fontSize:6,lineHeight:1.8,marginBottom:8}}>🚪 Walk into a neon door or sign to go in</div>}
+              {isAfters&&<div style={{color:"#d0a0ff",fontSize:6,lineHeight:1.8,marginBottom:8}}>{isFestAfters(venue.key)?"🪧 Walk into a tent to check if it's yours. Walk into signs and campfires to visit":"🚪 Walk into a neon door or sign to go in"}</div>}
               {[["🎸","Stage"],["🌮","Vendor"],["⛺","Camp"],["💧","Water"],["🚽","Porta"],["👮","Security"],["🧟","Wook"],["🤫","Dealer"]].map(([e,l])=>(
                 <div key={l} style={{display:"flex",gap:6,marginBottom:3,alignItems:"center"}}>
                   <span style={{fontSize:11}}>{e}</span><span style={{color:"#555",fontSize:6}}>{l}</span>
