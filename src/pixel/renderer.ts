@@ -15,7 +15,6 @@ export const CANVAS_H = VIEW_H * N * SCALE;
 export const MOBILE_CANVAS_W = 10 * N * SCALE;
 export const MOBILE_CANVAS_H = 9 * N * SCALE;
 const BEAT = 28;
-const MSG_FRAMES = 330;
 
 export interface RenderPhase { name: string; headyMult: number; isHeadliner?: boolean; sub?: string; }
 /** A door or signpost you bump into on the afters map, with a neon label. */
@@ -45,6 +44,8 @@ export interface RenderData {
   clock?: string;
   /** 0 = deep night, 1 = full sunrise. */
   dawn?: number;
+  /** What to press to continue a message, e.g. "SPACE" or "TAP A". */
+  nextHint?: string;
 }
 
 interface Actor { x: number; y: number; dir: Dir; walk: number; moving: boolean; }
@@ -833,27 +834,33 @@ function wrap(ctx: CanvasRenderingContext2D, text: string, maxW: number): string
   return lines;
 }
 
-/** True once every queued message has been shown and the current one has had time to be read. */
+// Messages stay up until the player dismisses them (Space / A / tap), Pokémon style.
+/** True while a message is on screen or waiting. Pass the app's log sequence to count lines not drawn yet. */
+export function messageShowing(anim: AnimState, seq?: number): boolean {
+  return !!anim.msgText || anim.msgQueue.length > 0 || (seq !== undefined && seq !== anim.msgSeq);
+}
+/** True once every message has been read and dismissed. */
 export function messagesIdle(anim: AnimState): boolean {
-  if (anim.msgQueue.length > 0) return false;
-  if (!anim.msgText) return true;
-  return anim.frame - anim.msgStart > anim.msgText.length / 1.4 + 75;
+  return !messageShowing(anim);
+}
+/** First press finishes the typing, the next one moves on to the next line. */
+export function advanceMessage(anim: AnimState): boolean {
+  if (!anim.msgText) return false;
+  const typed = (anim.frame - anim.msgStart) * 1.4 >= anim.msgText.length;
+  if (!typed) { anim.msgStart = anim.frame - Math.ceil(anim.msgText.length / 1.4) - 1; return true; }
+  anim.msgText = anim.msgQueue.length > 0 ? (anim.msgQueue.shift() as string) : null;
+  anim.msgStart = anim.frame;
+  return true;
 }
 
 function nextMessage(data: RenderData, anim: AnimState) {
   if (data.messageSeq !== anim.msgSeq) {
     const n = Math.max(0, Math.min(data.messages.length, data.messageSeq - anim.msgSeq));
     for (let i = n - 1; i >= 0; i--) anim.msgQueue.push(data.messages[i]);
-    if (anim.msgQueue.length > 8) anim.msgQueue.splice(0, anim.msgQueue.length - 8);
+    if (anim.msgQueue.length > 12) anim.msgQueue.splice(0, anim.msgQueue.length - 12);
     anim.msgSeq = data.messageSeq;
   }
-  const age = anim.frame - anim.msgStart;
-  const typed = !anim.msgText || age * 1.4 >= anim.msgText.length;
-  const expired = age > MSG_FRAMES;
-  if (!anim.msgText || expired || (anim.msgQueue.length > 0 && typed && age > 100)) {
-    if (anim.msgQueue.length > 0) { anim.msgText = anim.msgQueue.shift() as string; anim.msgStart = anim.frame; }
-    else if (expired) anim.msgText = null;
-  }
+  if (!anim.msgText && anim.msgQueue.length > 0) { anim.msgText = anim.msgQueue.shift() as string; anim.msgStart = anim.frame; }
 }
 
 function drawHud(ctx: CanvasRenderingContext2D, data: RenderData, anim: AnimState, playerScreenY: number) {
@@ -878,7 +885,7 @@ function drawHud(ctx: CanvasRenderingContext2D, data: RenderData, anim: AnimStat
     lines = lines.slice(0, 3);
   }
   const lineH = Math.round(24 * fk);
-  const bh = Math.round(28 * k) + lineH * Math.max(2, lines.length);
+  const bh = Math.round(40 * k) + lineH * Math.max(2, lines.length);
   const boxOnTop = playerScreenY > ch * 0.55;
   const showBox = !!anim.msgText;
 
@@ -905,11 +912,22 @@ function drawHud(ctx: CanvasRenderingContext2D, data: RenderData, anim: AnimStat
       ctx.fillText(ln.slice(0, Math.max(0, left)), bx + Math.round(22 * k), by + Math.round(33 * k) + i * lineH);
       left -= ln.length;
     });
-    if (left > 0 && Math.floor(anim.frame / 20) % 2 === 0) {
-      const ax = bx + bw - Math.round(26 * k), ay = by + bh - Math.round(22 * k), a = Math.round(6 * k);
-      ctx.beginPath();
-      ctx.moveTo(ax - a, ay); ctx.lineTo(ax + a, ay); ctx.lineTo(ax, ay + a);
-      ctx.closePath(); ctx.fill();
+    if (left > 0) {
+      // Fully typed: show how to continue, and how many lines are still waiting.
+      const more = anim.msgQueue.length;
+      const hint = (data.nextHint || "SPACE") + (more > 0 ? ` (${more} more)` : "");
+      ctx.font = `${Math.round(8 * k)}px 'Press Start 2P', monospace`;
+      ctx.fillStyle = "#6878a0";
+      ctx.textAlign = "right";
+      ctx.fillText(hint, bx + bw - Math.round(40 * k), by + bh - Math.round(15 * k));
+      ctx.textAlign = "left";
+      ctx.fillStyle = "#202028";
+      if (Math.floor(anim.frame / 20) % 2 === 0) {
+        const ax = bx + bw - Math.round(26 * k), ay = by + bh - Math.round(22 * k), a = Math.round(6 * k);
+        ctx.beginPath();
+        ctx.moveTo(ax - a, ay); ctx.lineTo(ax + a, ay); ctx.lineTo(ax, ay + a);
+        ctx.closePath(); ctx.fill();
+      }
     }
   }
 

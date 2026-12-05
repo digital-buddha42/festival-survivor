@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, useRef } from "react";
-import { drawFrame, createAnim, messagesIdle, visibleFanTiles, AnimState, RenderData, RenderSpot, CANVAS_W, CANVAS_H, MOBILE_CANVAS_W, MOBILE_CANVAS_H } from "./pixel/renderer";
+import { drawFrame, createAnim, messagesIdle, messageShowing, advanceMessage, visibleFanTiles, AnimState, RenderData, RenderSpot, CANVAS_W, CANVAS_H, MOBILE_CANVAS_W, MOBILE_CANVAS_H } from "./pixel/renderer";
 import { Music, Sfx } from "./audio/music";
 import PortaPotty, { PortaResult } from "./ui/PortaPotty";
 import TitleScene from "./ui/TitleScene";
@@ -828,6 +828,11 @@ export default function FestivalSurvivor() {
   const modalRef = useRef<Modal | null>(null);
   const securityCooldownRef = useRef(0);
   const logSeqRef = useRef(0);
+  const nearDustyRef = useRef(false);
+  // A message on screen waits for the player: it blocks walking and freezes guards, wooks and the show clock.
+  const msgUp = () => messageShowing(animRef.current, logSeqRef.current);
+  const nextMsg = () => { if(advanceMessage(animRef.current)) sfx("select"); };
+  if(process.env.NODE_ENV!=="production") (window as unknown as Record<string,unknown>).__fsMsg = msgUp;
   const musicRef = useRef<Music | null>(null);
   const sfx = (n: Sfx) => musicRef.current?.sfx(n);
   const lastBumpRef = useRef(0);
@@ -839,7 +844,7 @@ export default function FestivalSurvivor() {
   const addBubble = (x: number, y: number, text: string) => {
     const id = ++bubbleIdRef.current;
     setBubbles(b => [...b.slice(-1), {id,x,y,text}]);
-    window.setTimeout(() => setBubbles(b => b.filter(x2 => x2.id !== id)), 3400);
+    window.setTimeout(() => setBubbles(b => b.filter(x2 => x2.id !== id)), Math.min(7000, 2600 + text.length * 70));
   };
   const streakRef = useRef(0);
   const [layout, setLayout] = useState<Layout>(()=>getLayout());
@@ -927,7 +932,7 @@ export default function FestivalSurvivor() {
   useEffect(()=>{
     if(screen!=="game") return;
     const id=window.setInterval(()=>{
-      if(modalRef.current||showInventoryRef.current||showOverRef.current) return;
+      if(modalRef.current||showInventoryRef.current||showOverRef.current||msgUp()) return;
       if(tutRef.current!==null&&tutRef.current<TUT.ZONE) return;
       if(!inStageZoneRef.current||Date.now()-lastMoveRef.current<1000) return;
       dancingUntilRef.current=Date.now()+1600;
@@ -939,13 +944,17 @@ export default function FestivalSurvivor() {
   // Someone nearby says something now and then: dealers whisper, wooks mooch, guards grumble, fans react.
   useEffect(()=>{
     if(screen!=="game"||!venue||modal||tutRef.current!==null) return;
-    if(Date.now()-lastChatterRef.current<2600) return;
     const near=(o:{x:number;y:number},r:number)=>Math.abs(o.x-playerPos.x)+Math.abs(o.y-playerPos.y)<=r;
     const pick=(a:string[])=>a[Math.floor(Math.random()*a.length)];
+    // Walking up to Dusty gets you a tip in the message box (once per visit), so you actually get to read it.
+    const byDusty=!!mentorPos&&near(mentorPos,1);
+    if(byDusty&&!nearDustyRef.current) addLog(`${MENTOR}: ${pick(MENTOR_TIPS)}`);
+    nearDustyRef.current=byDusty;
+    if(byDusty||msgUp()) return;
+    if(Date.now()-lastChatterRef.current<2600) return;
     const d=dealers.find(o=>near(o,1)), w=wooks.find(o=>near(o,2)), g=guards.find(o=>near(o,2));
     let say: {x:number;y:number;text:string}|null=null;
-    if(mentorPos&&near(mentorPos,1)) say={x:mentorPos.x,y:mentorPos.y,text:`${MENTOR}: ${pick(MENTOR_TIPS)}`};
-    else if(d&&Math.random()<0.35) say={x:d.x,y:d.y,text:pick(DEALER_CHATTER)};
+    if(d&&Math.random()<0.35) say={x:d.x,y:d.y,text:pick(DEALER_CHATTER)};
     else if(w&&Math.random()<0.3) say={x:w.x,y:w.y,text:pick(WOOK_CHATTER)};
     else if(g&&Math.random()<0.2) say={x:g.x,y:g.y,text:pick(GUARD_CHATTER)};
     else if(Math.random()<0.09){
@@ -986,6 +995,7 @@ export default function FestivalSurvivor() {
       spots:venue?.key===AFTERS_KEY?AFTERS_SPOTS:undefined,
       clock:venue?.key===AFTERS_KEY?aftersClock(steps):undefined,
       dawn:venue?.key===AFTERS_KEY?Math.max(0,Math.min(1,(steps-80)/45)):undefined,
+      nextHint:touchUiRef.current?"TAP A":"SPACE",
     };
   },[venue,playerPos,guards,wooks,dealers,avatar,currentPhase,steps,log,modal,tut,mentorPos,bubbles]);
 
@@ -1218,7 +1228,7 @@ export default function FestivalSurvivor() {
   useEffect(()=>{
     if(screen!=="game"||!venue) return;
     const tick = setInterval(()=>{
-      if(modalRef.current||guardsAsleep()) return;
+      if(modalRef.current||guardsAsleep()||msgUp()) return;
       setGuards(prev=>prev.map(g=>{
         const path=g.path;
         let pathDir=g.pathDir;
@@ -1237,7 +1247,7 @@ export default function FestivalSurvivor() {
   useEffect(()=>{
     if(screen!=="game"||!venue) return;
     const tick = setInterval(()=>{
-      if(modalRef.current||wooksAsleep()) return;
+      if(modalRef.current||wooksAsleep()||msgUp()) return;
       setWooks(prev=>prev.map(w=>{
         const dirs=[{dx:0,dy:0},{dx:1,dy:0},{dx:-1,dy:0},{dx:0,dy:1},{dx:0,dy:-1}];
         const d=dirs[Math.floor(Math.random()*dirs.length)];
@@ -1256,7 +1266,7 @@ export default function FestivalSurvivor() {
     for(const g of guards){
       const cone=getConePositions(g,venue.map);
       if(cone.some(c=>c.x===playerPos.x&&c.y===playerPos.y)){
-        handleSecurityCheck();
+        handleSecurityCheck(g);
         return;
       }
     }
@@ -1301,7 +1311,7 @@ export default function FestivalSurvivor() {
     }
   },[wooks,playerPos]);
 
-  const handleSecurityCheck = () => {
+  const handleSecurityCheck = (guard?: Guard) => {
     if(modal||Date.now()<securityCooldownRef.current) return;
     securityCooldownRef.current=Date.now()+6000;
     const redItems=inventory.filter(i=>i.risk===2);
@@ -1318,7 +1328,9 @@ export default function FestivalSurvivor() {
       sfx("whistle");
       addLog(`👮 Security found your ${item.name}. Confiscated, $30 fine.`);
     } else {
-      addLog("👮 Security looked you over. You're clean.");
+      // Nothing found: just a passing remark, so it doesn't stop the game like a message would.
+      if(guard) addBubble(guard.x,guard.y,"👮 You're clean. Move along.");
+      else addLog("👮 Security looked you over. You're clean.");
     }
   };
 
@@ -1390,6 +1402,11 @@ export default function FestivalSurvivor() {
     if(e.key==="Escape"){
       if(modal&&(modal.type==="tile"||modal.type==="dealer"||modal.type==="homie"||modal.type==="pause"||modal.type==="choice")){ setModal(null); return; }
       if(showInventory){ setShowInventory(false); return; }
+      return;
+    }
+    if(!modal&&!showInventory&&msgUp()){
+      const blocked=["Enter"," ","ArrowUp","ArrowDown","ArrowLeft","ArrowRight","w","a","s","d"];
+      if(blocked.indexOf(e.key)>=0){ e.preventDefault(); if(e.key==="Enter"||e.key===" ") nextMsg(); }
       return;
     }
     if(e.key==="Enter"||e.key===" "){
@@ -1934,7 +1951,7 @@ export default function FestivalSurvivor() {
     if(showOverRef.current) return;
     showOverRef.current=true;
     addLog("🎆 House lights up. That's the show!");
-    window.setTimeout(()=>handleWinRef.current(),2600);
+    later(()=>handleWinRef.current(),1200);
   };
 
   const handleWin = () => {
@@ -2471,7 +2488,7 @@ export default function FestivalSurvivor() {
       </div>
     );
     const mobileCanvas=(
-      <canvas ref={canvasRef} width={MOBILE_CANVAS_W} height={MOBILE_CANVAS_H}
+      <canvas ref={canvasRef} width={MOBILE_CANVAS_W} height={MOBILE_CANVAS_H} onPointerDown={()=>{ if(!modal&&msgUp()) nextMsg(); }}
         style={landscape
           ? {display:"block",height:"calc(100dvh - 56px)",maxHeight:"calc(100vh - 56px)",width:"auto",maxWidth:"100%",border:"3px solid #283040",borderRadius:4,imageRendering:"pixelated"}
           : {display:"block",width:"100%",maxWidth:"calc(52dvh * 1.111)",height:"auto",margin:"0 auto",border:"3px solid #283040",borderRadius:4,imageRendering:"pixelated"}}/>
@@ -2533,7 +2550,7 @@ export default function FestivalSurvivor() {
         <div style={{display:"flex",gap:10,width:"100%",maxWidth:900}}>
           {/* Map — Three.js mount */}
           <div style={{flex:"0 0 auto"}}>
-            <canvas ref={canvasRef} width={CANVAS_W} height={CANVAS_H} onClick={()=>gameRef.current?.focus()} style={{display:"block",border:"4px solid #283040",borderRadius:4,imageRendering:"pixelated"}}/>
+            <canvas ref={canvasRef} width={CANVAS_W} height={CANVAS_H} onClick={()=>{ gameRef.current?.focus(); if(!modal&&msgUp()) nextMsg(); }} style={{display:"block",border:"4px solid #283040",borderRadius:4,imageRendering:"pixelated"}}/>
             {/* Mobile controls */}
             <div style={{marginTop:6,display:"flex",flexDirection:"column",alignItems:"center",gap:3}}>
               <button onPointerDown={e=>{e.preventDefault();handleKey({key:"ArrowUp",preventDefault:()=>{}});}} style={{width:40,height:32,background:"#111",border:"1px solid #333",color:"#fff",cursor:"pointer",fontFamily:"'Press Start 2P',monospace",fontSize:11}}>▲</button>
@@ -2867,7 +2884,7 @@ export default function FestivalSurvivor() {
         {/* HUD HINTS */}
         {layout==="desktop"&&<div style={{width:"100%",maxWidth:900,marginTop:4,display:"flex",justifyContent:"center",gap:16,color:"#777",fontSize:7,fontFamily:"'Press Start 2P',monospace",letterSpacing:1}}>
           <span>[↑↓←→] MOVE</span>
-          <span>[SPC] INTERACT</span>
+          <span>[SPC] INTERACT / NEXT</span>
           <span>[I] INVENTORY</span>
           <span>[P] PAUSE</span>
           <span>[M] {muted?"SOUND OFF":"SOUND ON"}</span>
