@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, useRef } from "react";
-import { drawFrame, createAnim, AnimState, RenderData, CANVAS_W, CANVAS_H } from "./pixel/renderer";
+import { drawFrame, createAnim, messagesIdle, AnimState, RenderData, CANVAS_W, CANVAS_H } from "./pixel/renderer";
 import { Music } from "./audio/music";
 
 const COLS = 20, ROWS = 15;
@@ -327,6 +327,46 @@ const WOOK_ENCOUNTERS: { text: string; effect: WookEffect }[] = [
   {text:"🧟 You out-weird the wook. They back off, dropping a $10 bill.",effect:{cash:10}},
 ];
 
+// The Rusty Nail doubles as the tutorial. The show clock is held until the player reaches the ZONE step.
+const TUTORIAL_VENUE = "diveBar";
+const TUT = { MOVE: 0, WATER: 1, BAR: 2, WOOK: 3, SECURITY: 4, ZONE: 5, SHOW: 6 };
+const MENTOR = "Dusty";
+const MENTOR_BAR_SPOT = { x: 2, y: 5 };
+const TUTORIAL_STEPS: { objective: string; say: string[] }[] = [
+  { objective: "Walk around with the arrow keys", say: [
+    "🎪 Welcome to The Rusty Nail. Your first show!",
+    `${MENTOR}: Name's ${MENTOR}. Been on tour since before you were born. Stick with me, kid.`,
+    `${MENTOR}: Walk around with the arrow keys and get your legs under you.`,
+  ]},
+  { objective: "Drink at the water jug on the right wall (walk up to it, press Space)", say: [
+    `${MENTOR}: Rule one: hydrate. You lose water with every step, and faster in a packed crowd.`,
+    `${MENTOR}: Water jug's on the right wall. Walk up to it and hit Space.`,
+  ]},
+  { objective: "Buy something at the bar on the left wall (Space)", say: [
+    `${MENTOR}: Atta kid. Your cash is up top.`,
+    `${MENTOR}: Bar's on the left wall. Grab a burrito for energy or a beer for vibe.`,
+  ]},
+  { objective: "Hang out and mingle", say: [
+    `${MENTOR}: Now go ahead and mingle. What could go wrong?`,
+  ]},
+  { objective: `Hold ${MENTOR}'s flask`, say: [
+    `${MENTOR}: Heh. Now you know a valuable lesson about wooks. Dreads, beard, no shoes, big smile: keep your distance.`,
+    `${MENTOR}: Here, hold my flask for a sec, kid. Gotta tie my shoe.`,
+  ]},
+  { objective: "Get into the orange glow in front of the stage", say: [
+    `${MENTOR}: ...and that was MY flask. Now you know a valuable lesson about security. Clean pockets, and stay out of the red light.`,
+    `${MENTOR}: Doors are open and the clock's running. Time passes as you move. Let's grab a spot in the orange glow up front. A few rows back is the sweet spot.`,
+  ]},
+  { objective: "Dance in the glow until the band comes on", say: [
+    `✨ ${MENTOR}: This is the vibe zone. Being here while a band plays earns HEADY points. That's what tonight's about.`,
+    `${MENTOR}: Keep moving around in the glow to pass the time until the band comes on.`,
+  ]},
+];
+const TUTORIAL_DONE = [
+  "🎸 The band's on! Stay in the glow to rack up Heady.",
+  `${MENTOR}: Watch your water and your bladder. Bathrooms are on the right. I'll be at the bar. Go have the night of your life, kid.`,
+];
+
 const pf = `@import url('https://fonts.googleapis.com/css2?family=Press+Start+2P&display=swap');`;
 
 interface ItemEffect { hydration?: number; energy?: number; vibe?: number; cash?: number; }
@@ -469,7 +509,7 @@ export default function FestivalSurvivor() {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const rafRef = useRef<number>(0);
   const animRef = useRef<AnimState>(createAnim());
-  const renderDataRef = useRef<RenderData>({venueKey:null,map:null,playerPos:{x:10,y:8},guards:[],wooks:[],dealers:[],avatarId:"dreads",coneSet:new Set(),phase:null,phaseProgress:0,messages:[],messageSeq:0,paused:false});
+  const renderDataRef = useRef<RenderData>({venueKey:null,map:null,playerPos:{x:10,y:8},guards:[],wooks:[],dealers:[],avatarId:"dreads",coneSet:new Set(),phase:null,phaseProgress:0,messages:[],messageSeq:0,paused:false,targets:[],mentor:null});
   const stepRef = useRef(0);
   const posRef = useRef({x:10,y:8});
   const statsRef = useRef(stats);
@@ -487,6 +527,26 @@ export default function FestivalSurvivor() {
   const securityCooldownRef = useRef(0);
   const logSeqRef = useRef(0);
   const musicRef = useRef<Music | null>(null);
+  const streakRef = useRef(0);
+  const [tut, setTut] = useState<number | null>(null);
+  const tutRef = useRef<number | null>(null);
+  const tutMovesRef = useRef(0);
+  const [mentorPos, setMentorPos] = useState<{x:number;y:number}|null>(null);
+  // During the tutorial, guards and wooks stay put until their scripted lesson has played.
+  const guardsAsleep = () => tutRef.current!==null&&tutRef.current<=TUT.SECURITY;
+  const wooksAsleep = () => tutRef.current!==null&&tutRef.current<=TUT.WOOK;
+  const wookCollisionOff = () => tutRef.current!==null&&tutRef.current<TUT.WOOK;
+
+  useEffect(()=>{
+    if(tutRef.current===TUT.ZONE&&inStageZone) advanceTut(TUT.ZONE);
+  },[inStageZone,tut]);
+
+  useEffect(()=>{
+    const live=!!currentPhase&&currentPhase.headyMult>0;
+    if(!live||tutRef.current===null||tutRef.current<TUT.ZONE) return;
+    setTutStep(null);
+    TUTORIAL_DONE.forEach(addLog);
+  },[currentPhase,tut]);
   const [muted, setMuted] = useState(()=>{ try { return localStorage.getItem("fs-muted")==="1"; } catch(e) { return false; } });
 
   useEffect(()=>{
@@ -514,15 +574,27 @@ export default function FestivalSurvivor() {
   useEffect(()=>{ setInventoryCursor(0); },[showInventory]);
 
   useEffect(()=>{
-    const cs=venue?new Set(guards.flatMap(g=>getConePositions(g,venue.map)).map(c=>`${c.x},${c.y}`)):new Set<string>();
+    const asleep=tut!==null&&tut<TUT.SECURITY;
+    const cs=venue&&!asleep?new Set(guards.flatMap(g=>getConePositions(g,venue.map)).map(c=>`${c.x},${c.y}`)):new Set<string>();
+    const targets:{x:number;y:number}[]=[];
+    if(venue&&tut!==null){
+      const want=tut===TUT.WATER?T.WATER:tut===TUT.BAR?T.VENDOR:-1;
+      if(want>=0) venue.map.forEach((row,y)=>row.forEach((t,x)=>{ if(t===want) targets.push({x,y}); }));
+      if(tut===TUT.SECURITY) guards.forEach(g=>targets.push({x:g.x,y:g.y}));
+      if(tut===TUT.ZONE){
+        let sx=0,n=0,maxY=0;
+        venue.map.forEach((row,y)=>row.forEach((t,x)=>{ if(t===T.STAGE){ sx+=x; n++; maxY=Math.max(maxY,y); } }));
+        if(n) targets.push({x:Math.round(sx/n),y:maxY+2});
+      }
+    }
     const span=currentPhase?Math.max(1,currentPhase.endStep-currentPhase.startStep):1;
     renderDataRef.current={
       venueKey:venue?.key??null, map:venue?.map??null, playerPos, guards, wooks, dealers,
       avatarId:avatar?.id??"dreads", coneSet:cs, phase:currentPhase,
       phaseProgress:currentPhase?Math.max(0,Math.min(1,(steps-currentPhase.startStep)/span)):0,
-      messages:log, messageSeq:logSeqRef.current, paused:modal?.type==="pause",
+      messages:log, messageSeq:logSeqRef.current, paused:modal?.type==="pause", targets, mentor:mentorPos,
     };
-  },[venue,playerPos,guards,wooks,dealers,avatar,currentPhase,steps,log,modal]);
+  },[venue,playerPos,guards,wooks,dealers,avatar,currentPhase,steps,log,modal,tut,mentorPos]);
 
   useEffect(()=>{
     if(screen!=="game"){ cancelAnimationFrame(rafRef.current); return; }
@@ -575,6 +647,75 @@ export default function FestivalSurvivor() {
 
   const addLog = (msg: string) => { logSeqRef.current++; setLog(p=>[msg,...p].slice(0,5)); };
 
+  const setTutStep = (n: number | null) => {
+    tutRef.current=n; tutMovesRef.current=0; setTut(n);
+    if(n===null) setMentorPos(m=>m?{...MENTOR_BAR_SPOT}:m);
+  };
+  // Runs fn after ms, then keeps waiting while paused or while the message box still has lines to show.
+  const later = (fn: ()=>void, ms: number) => {
+    window.setTimeout(()=>{ if(modalRef.current||!messagesIdle(animRef.current)) later(fn,400); else fn(); },ms);
+  };
+  const openSpotNear = (p: {x:number;y:number}, offsets: number[][]) => {
+    for(const [dx,dy] of offsets){
+      const x=p.x+dx, y=p.y+dy;
+      if(venue&&x>0&&y>0&&x<COLS-1&&y<ROWS-1&&venue.map[y][x]!==T.WALL) return {x,y};
+    }
+    return {x:p.x,y:p.y};
+  };
+  const startWookLesson = () => {
+    later(()=>{
+      if(tutRef.current!==TUT.WOOK) return;
+      const s=openSpotNear(posRef.current,[[3,0],[-3,0],[0,3],[0,-3],[2,0],[-2,0],[0,2],[0,-2]]);
+      setWooks(ws=>ws.map((w,i)=>i===0?{...w,x:s.x,y:s.y}:w));
+      addLog("🧟 Someone with dreads down to their knees is shuffling your way...");
+      later(()=>{
+        if(tutRef.current!==TUT.WOOK) return;
+        const q=posRef.current;
+        setWooks(ws=>ws.map((w,i)=>i===0?{...w,x:q.x,y:q.y}:w));
+      },2200);
+    },1500);
+  };
+  const startSecurityLesson = () => {
+    const flask=ITEMS.find(i=>i.id==="flask");
+    if(flask) setInventory(inv=>[...inv,{...flask,uid:Date.now()}]);
+    securityCooldownRef.current=Date.now()+60000;
+    later(()=>{
+      if(tutRef.current!==TUT.SECURITY) return;
+      const p=posRef.current;
+      const s=openSpotNear(p,[[2,0],[-2,0],[0,2],[0,-2],[1,0],[-1,0]]);
+      const dir:Dir=s.x>p.x?"left":s.x<p.x?"right":s.y>p.y?"up":"down";
+      setGuards(gs=>gs.map((g,i)=>i===0?{...g,x:s.x,y:s.y,dir}:g));
+      addLog(`👮 "Evening. Mind if I check your pockets?"`);
+      later(()=>{
+        if(tutRef.current!==TUT.SECURITY) return;
+        setInventory(inv=>inv.filter(i=>i.id!=="flask"));
+        setStats(st=>({...st,cash:Math.max(0,st.cash-15)}));
+        addLog("👮 Security found the flask. Confiscated, plus a $15 fine.");
+        setGuards(gs=>gs.map(g=>({...g,pathIdx:0,pathDir:1,x:g.path[0][0],y:g.path[0][1]})));
+        securityCooldownRef.current=Date.now()+5000;
+        advanceTut(TUT.SECURITY);
+      },3000);
+    },2500);
+  };
+  const advanceTut = (from: number) => {
+    if(tutRef.current!==from) return;
+    const n=from+1;
+    if(n<TUTORIAL_STEPS.length){
+      setTutStep(n);
+      TUTORIAL_STEPS[n].say.forEach(addLog);
+      if(n===TUT.WOOK) startWookLesson();
+      if(n===TUT.SECURITY) startSecurityLesson();
+    }
+    else { setTutStep(null); TUTORIAL_DONE.forEach(addLog); }
+  };
+  const skipTutorial = () => {
+    if(tutRef.current===null) return;
+    setTutStep(null);
+    securityCooldownRef.current=0;
+    addLog(`Tutorial skipped. ${MENTOR} heads to the bar. Doors are open: get a good spot before the band comes on!`);
+    gameRef.current?.focus();
+  };
+
   const getMusic = () => {
     if(!musicRef.current) musicRef.current=new Music(muted);
     return musicRef.current;
@@ -593,7 +734,7 @@ export default function FestivalSurvivor() {
     setStrikes(0);
     setSteps(0);
     stepRef.current=0;
-    setSetStreak(0);
+    setSetStreak(0); streakRef.current=0;
     setHomieCooldown(0);
     setCrewShield(false);
     setBladder(0);
@@ -609,8 +750,18 @@ export default function FestivalSurvivor() {
     headlinerBonusAppliedRef.current=false;
     setModal(null);
     setShowInventory(false);
-    logSeqRef.current+=2;
-    setLog([`Walk with the arrow keys. Space/Enter to interact, I for inventory, P to pause.`,`🎪 Welcome to ${v.name}!`]);
+    if(key===TUTORIAL_VENUE){
+      setTutStep(TUT.MOVE);
+      setMentorPos({x:v.startPos.x+1,y:v.startPos.y});
+      const say=TUTORIAL_STEPS[TUT.MOVE].say;
+      logSeqRef.current+=say.length;
+      setLog(say.slice().reverse());
+    } else {
+      setTutStep(null);
+      setMentorPos(null);
+      logSeqRef.current+=2;
+      setLog([`Walk with the arrow keys. Space/Enter to interact, I for inventory, P to pause.`,`🎪 Welcome to ${v.name}!`]);
+    }
     setGuards(v.securityPaths.map((path,i)=>({
       id:i, pathIdx:0, pathDir:1,
       x:path[0][0], y:path[0][1], path, dir:"right",
@@ -630,7 +781,7 @@ export default function FestivalSurvivor() {
   useEffect(()=>{
     if(screen!=="game"||!venue) return;
     const tick = setInterval(()=>{
-      if(modalRef.current) return;
+      if(modalRef.current||guardsAsleep()) return;
       setGuards(prev=>prev.map(g=>{
         const path=g.path;
         let ni=g.pathIdx+g.pathDir;
@@ -649,7 +800,7 @@ export default function FestivalSurvivor() {
   useEffect(()=>{
     if(screen!=="game"||!venue) return;
     const tick = setInterval(()=>{
-      if(modalRef.current) return;
+      if(modalRef.current||wooksAsleep()) return;
       setWooks(prev=>prev.map(w=>{
         const dirs=[{dx:0,dy:0},{dx:1,dy:0},{dx:-1,dy:0},{dx:0,dy:1},{dx:0,dy:-1}];
         const d=dirs[Math.floor(Math.random()*dirs.length)];
@@ -664,7 +815,7 @@ export default function FestivalSurvivor() {
 
   // Guard cone check
   useEffect(()=>{
-    if(screen!=="game"||!venue||modal) return;
+    if(screen!=="game"||!venue||modal||guardsAsleep()) return;
     for(const g of guards){
       const cone=getConePositions(g,venue.map);
       if(cone.some(c=>c.x===playerPos.x&&c.y===playerPos.y)){
@@ -676,9 +827,16 @@ export default function FestivalSurvivor() {
 
   // Wook collision
   useEffect(()=>{
-    if(screen!=="game"||!venue||modal) return;
+    if(screen!=="game"||!venue||modal||wookCollisionOff()) return;
     for(const w of wooks){
       if(w.x===playerPos.x&&w.y===playerPos.y){
+        if(tutRef.current===TUT.WOOK){
+          setStats(p=>({...p,cash:Math.max(0,p.cash-6),vibe:Math.max(0,p.vibe-5)}));
+          addLog(`🧟 "Heyyy maaan, can I bum a smoke?" He wanders off with half your pack of cigarettes. -$6, -5 vibe`);
+          setWooks(prev=>prev.map(wk=>wk.id===w.id?{...wk,x:17,y:8}:wk));
+          advanceTut(TUT.WOOK);
+          return;
+        }
         if(crewShield){
           setCrewShield(false);
           addLog("🛡️ Your crew blocked the wook! Shield used up.");
@@ -870,52 +1028,57 @@ export default function FestivalSurvivor() {
     e.preventDefault();
     const dn:{[k:string]:Dir}={ArrowUp:"up",ArrowDown:"down",ArrowLeft:"left",ArrowRight:"right",w:"up",s:"down",a:"left",d:"right"};
     if(dn[e.key]) animRef.current.lastDir=dn[e.key];
-    setPlayerPos(prev=>{
-      const newX=prev.x+dir.dx, newY=prev.y+dir.dy;
-      if(newX<0||newX>=COLS||newY<0||newY>=ROWS) return prev;
-      if(!venue||venue.map[newY][newX]===T.WALL) return prev;
-      const ns=stepRef.current+1;
-      stepRef.current=ns;
-      setSteps(ns);
-      // Stage zone tracking
-      const stageDist=distToNearestStage(venue.map,newX,newY);
-      const isInZone=stageDist<=5;
-      setInStageZone(isInZone);
-      inStageZoneRef.current=isInZone;
-      if(isInZone&&arrivalStepRef.current===null){
-        setArrivalStep(ns);
-        arrivalStepRef.current=ns;
-      }
-      const atStage=venue.map[newY][newX]===T.STAGE||venue.map[newY][newX]===T.CROWD;
-      setSetStreak(streak=>{
-        const next=atStage?streak+1:0;
-        const mult=Math.min(5,1+Math.floor(next/4));
-        const baseDrain=venue.heat>85?0.4:0.25;
-        const crowdMult=atStage?1+Math.min(0.8,next/40):1;
-        const hd=baseDrain*crowdMult;
-        const ed=(avatar?.id==="raver"?0.15:0.2)*crowdMult;
-        const vibeGain=atStage?0.1*mult:-0.05;
-        setStats(p=>({
-          ...p,
-          hydration:Math.max(0,p.hydration-hd),
-          energy:Math.max(0,p.energy-ed),
-          vibe:Math.max(0,Math.min(100,p.vibe+vibeGain)),
-        }));
-        return next;
-      });
-      if(venue&&venue.map[newY][newX]===T.STAGE&&ns%25<2){
-        const sm=STAGE_MOMENTS[Math.floor(Math.random()*STAGE_MOMENTS.length)];
-        addLog(`${sm} +15 vibe`);
-        setStats(p=>({...p,vibe:Math.min(100,p.vibe+15)}));
-      }
-      // Grass cash find — ~2.5% chance per step on grass
-      if(venue.map[newY][newX]===T.GRASS&&Math.random()<0.025){
-        const found=1+Math.floor(Math.random()*5);
-        setStats(p=>({...p,cash:p.cash+found}));
-        addLog(`💵 Found $${found} crumpled in the grass!`);
-      }
-      return {x:newX,y:newY};
-    });
+    // Side effects live outside state updaters so StrictMode's double-invoke can't count a step twice.
+    const prev=posRef.current;
+    const newX=prev.x+dir.dx, newY=prev.y+dir.dy;
+    if(newX<0||newX>=COLS||newY<0||newY>=ROWS) return;
+    if(!venue||venue.map[newY][newX]===T.WALL) return;
+    posRef.current={x:newX,y:newY};
+    setPlayerPos({x:newX,y:newY});
+    const clockFrozen=tutRef.current!==null&&tutRef.current<TUT.ZONE;
+    const ns=clockFrozen?stepRef.current:stepRef.current+1;
+    if(!clockFrozen){ stepRef.current=ns; setSteps(ns); }
+    // Stage zone tracking
+    const stageDist=distToNearestStage(venue.map,newX,newY);
+    const isInZone=stageDist<=5;
+    setInStageZone(isInZone);
+    inStageZoneRef.current=isInZone;
+    if(isInZone&&arrivalStepRef.current===null&&!clockFrozen){
+      setArrivalStep(ns);
+      arrivalStepRef.current=ns;
+    }
+    const atStage=venue.map[newY][newX]===T.STAGE||venue.map[newY][newX]===T.CROWD;
+    const next=atStage?streakRef.current+1:0;
+    streakRef.current=next;
+    setSetStreak(next);
+    const mult=Math.min(5,1+Math.floor(next/4));
+    const baseDrain=venue.heat>85?0.4:0.25;
+    const crowdMult=atStage?1+Math.min(0.8,next/40):1;
+    const hd=baseDrain*crowdMult;
+    const ed=(avatar?.id==="raver"?0.15:0.2)*crowdMult;
+    const vibeGain=atStage?0.1*mult:-0.05;
+    setStats(p=>({
+      ...p,
+      hydration:Math.max(0,p.hydration-hd),
+      energy:Math.max(0,p.energy-ed),
+      vibe:Math.max(0,Math.min(100,p.vibe+vibeGain)),
+    }));
+    if(!clockFrozen&&venue.map[newY][newX]===T.STAGE&&ns%25<2){
+      const sm=STAGE_MOMENTS[Math.floor(Math.random()*STAGE_MOMENTS.length)];
+      addLog(`${sm} +15 vibe`);
+      setStats(p=>({...p,vibe:Math.min(100,p.vibe+15)}));
+    }
+    // Grass cash find — ~2.5% chance per step on grass
+    if(venue.map[newY][newX]===T.GRASS&&Math.random()<0.025){
+      const found=1+Math.floor(Math.random()*5);
+      setStats(p=>({...p,cash:p.cash+found}));
+      addLog(`💵 Found $${found} crumpled in the grass!`);
+    }
+    if(tutRef.current!==null){
+      setMentorPos({x:prev.x,y:prev.y});
+      tutMovesRef.current++;
+      if(tutRef.current===TUT.MOVE&&tutMovesRef.current>=4) advanceTut(TUT.MOVE);
+    }
   },[modal,showInventory,venue,dealers,avatar,modalCursor,inventory,inventoryCursor]);
 
   const resolveModal = () => {
@@ -946,6 +1109,7 @@ export default function FestivalSurvivor() {
       setStats(p=>({...p,hydration:Math.min(100,p.hydration+40)}));
       setBladder(b=>Math.min(100,b+20));
       addLog("💧 Refilled at the water station! +40 hydration");
+      advanceTut(TUT.WATER);
     }
     if(tile===T.VENDOR&&action==="burrito"){
       const cost=avatar?.id==="cowboy"?6:8;
@@ -956,6 +1120,7 @@ export default function FestivalSurvivor() {
       if(statsRef.current.cash>=14){ setStats(p=>({...p,vibe:Math.min(100,p.vibe+10),hydration:Math.max(0,p.hydration-10),cash:p.cash-14})); setBladder(b=>Math.min(100,b+25)); addLog("🍺 Beer! +10 vibe, -$14 🚽↑"); }
       else addLog("😬 Not enough cash.");
     }
+    if(tile===T.VENDOR&&(action==="burrito"||action==="beer")) advanceTut(TUT.BAR);
     if(tile===T.TENT&&action==="rest"){
       setStats(p=>({...p,energy:Math.min(100,p.energy+25)}));
       setBladder(b=>Math.max(0,b-30));
@@ -1263,7 +1428,7 @@ export default function FestivalSurvivor() {
                 <div key={key} className={`vc${locked?" locked":""}`} onClick={()=>{ if(!locked){ setCursor(flatIdx); goToVenue(key as VenueKey); } }}
                   style={{background:isSelected?"#0d1a0d":"#111",border:`2px solid ${isSelected?"#00ff88":"#333"}`,padding:16,width:175,cursor:"pointer",transition:"all 0.2s"}}>
                   <div style={{fontSize:28,marginBottom:8}}>{v.emoji}</div>
-                  <div style={{color:isSelected?"#00ff88":"#fff",fontSize:9,marginBottom:4}}>{isSelected?"▶ ":""}{v.name}</div>
+                  <div style={{color:isSelected?"#00ff88":"#fff",fontSize:9,marginBottom:4}}>{isSelected?"▶ ":""}{v.name}{key===TUTORIAL_VENUE&&<span style={{color:"#ffd84a",fontSize:6,marginLeft:6}}>TUTORIAL</span>}</div>
                   <div style={{color:"#888",fontSize:7,marginBottom:8}}>{v.location}</div>
                   <div style={{color:"#aaa",fontSize:6,lineHeight:1.8,marginBottom:8}}>{v.desc}</div>
                   <div style={{display:"flex",gap:2,marginBottom:8}}>
@@ -1378,6 +1543,13 @@ export default function FestivalSurvivor() {
 
           {/* Sidebar */}
           <div style={{flex:1,display:"flex",flexDirection:"column",gap:8}}>
+            {tut!==null&&(
+              <div style={{background:"#1a1600",border:"2px solid #ffd84a",padding:10,boxShadow:"0 0 16px #ffd84a33"}}>
+                <div style={{color:"#ffd84a",fontSize:7,letterSpacing:2,marginBottom:6}}>TUTORIAL {tut+1}/{TUTORIAL_STEPS.length}</div>
+                <div style={{color:"#fff",fontSize:8,lineHeight:1.8,marginBottom:8}}>▶ {TUTORIAL_STEPS[tut].objective}</div>
+                <button onClick={skipTutorial} style={{background:"transparent",border:"1px solid #555",color:"#999",padding:"4px 8px",fontSize:6,fontFamily:"'Press Start 2P',monospace",cursor:"pointer"}}>SKIP TUTORIAL</button>
+              </div>
+            )}
             <div style={{background:"#111",border:"1px solid #222",padding:10}}>
               <div style={{color:"#666",fontSize:7,marginBottom:8,letterSpacing:2}}>SURVIVAL STATS</div>
               <StatBar label="💧 HYDRATION" value={stats.hydration} color={stats.hydration<25?"#ff4444":stats.hydration<50?"#ffaa00":"#00aaff"} thick={true}/>

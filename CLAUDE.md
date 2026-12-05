@@ -63,8 +63,17 @@ Rendering flow in App.tsx: a `useEffect` builds `renderDataRef` (map, positions,
 - The warm glow in front of each stage marks the heady "vibe zone"; it pulses on the beat during sets
 - The Rusty Nail map was redesigned as a real bar: stage on the back wall, dance floor in front, bar on the left, bathrooms right, entrance at the bottom
 
+## Tutorial (The Rusty Nail)
+`TUTORIAL_VENUE = "diveBar"` always runs the tutorial; a SKIP TUTORIAL button sits in the yellow objective panel at the top of the sidebar.
+- Mentor **Dusty** (constant `MENTOR`) follows one tile behind the player (`mentorPos` = the player's previous tile) and narrates through the message box. When the tutorial ends or is skipped he parks at the bar (`MENTOR_BAR_SPOT`). Don't rename him back to "Jam Father"
+- Steps (`TUT`): MOVE (4 moves) → WATER (drink) → BAR (burrito/beer) → WOOK (scripted: a wook walks up and takes half your cigarettes, then Dusty's "valuable lesson about wooks") → SECURITY (scripted: Dusty hands you his flask, a guard walks over and confiscates it, then Dusty's "...that was MY flask" lesson) → ZONE (get in the glow) → SHOW (dance until the band comes on)
+- The show clock (`steps`) is frozen until ZONE, so pre-show can't run out while learning. Guards stay asleep until the security lesson finishes; wooks don't wander until after theirs
+- Scripted beats use `later()`, which waits for pause/modals and for the message box to finish (`messagesIdle`) so lines never get skipped
+- Yellow bouncing arrows on the map come from `renderData.targets`
+- Movement side effects run outside React state updaters (StrictMode would otherwise double-count steps and drain in dev)
+
 ## What's NOT Built Yet (Roadmap)
-1. **Tutorial/demo for first two venues** — GTA-style onboarding, walk player through mechanics one at a time, disable security initially at The Rusty Nail
+1. ~~**Tutorial**~~ ✅ DONE at The Rusty Nail (see above)
 2. ~~**Concert attendance mechanic**~~ ✅ DONE — `SetPhase` schedules, heady points, boredom/surprise events, win screen rating
 3. **XP + leveling system** — earn XP from attending sets, surviving close calls, completing runs; each level unlocks something
 4. **Larger scrolling maps** — expand from 20×15 to 40×30+ with camera viewport staying centered and respecting map edges

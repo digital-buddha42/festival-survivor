@@ -29,6 +29,8 @@ export interface RenderData {
   messages: string[];
   messageSeq: number;
   paused: boolean;
+  targets: { x: number; y: number }[];
+  mentor: { x: number; y: number } | null;
 }
 
 interface Actor { x: number; y: number; dir: Dir; walk: number; moving: boolean; }
@@ -290,7 +292,8 @@ const AVATAR_LOOKS: Record<string, Look> = {
 };
 const GUARD_LOOK: Look = { hair: "#2a2020", skin: "#d8a070", shirt: "#22263a", pants: "#202030", shoes: "#101010", hat: "cap", stripe: true };
 const WOOK_LOOK: Look = { hair: "#7a5a2a", skin: "#d8c8a0", shirt: ["#8a6a3a", "#6a7a3a", "#9a4a2a"], pants: "#5a4a30", shoes: "#3a2a1a", dreads: true, beard: true };
-const DEALER_LOOK: Look = { hair: "#3b1b5c", skin: "#5a4050", eye: "#e090ff", shirt: "#2a1440", pants: "#1a1020", shoes: "#101010" };
+const MENTOR_LOOK: Look = { hair: "#d0d0d0", skin: "#e0a878", shirt: ["#c87a5a", "#d8b45a", "#7aa86a", "#6a8ab8"], pants: "#4a5a8a", shoes: "#3a2a1a", beard: true };
+const DEALER_LOOK: Look ={ hair: "#3b1b5c", skin: "#5a4050", eye: "#e090ff", shirt: "#2a1440", pants: "#1a1020", shoes: "#101010" };
 
 const BAND_HEAD = {
   singer: { hair: "#f0e8d0", skin: "#f0c8a0", shirt: "#f8f8f8", pants: "#202028", shoes: "#101010" } as Look,
@@ -738,11 +741,18 @@ function wrap(ctx: CanvasRenderingContext2D, text: string, maxW: number): string
   return lines;
 }
 
+/** True once every queued message has been shown and the current one has had time to be read. */
+export function messagesIdle(anim: AnimState): boolean {
+  if (anim.msgQueue.length > 0) return false;
+  if (!anim.msgText) return true;
+  return anim.frame - anim.msgStart > anim.msgText.length / 1.4 + 75;
+}
+
 function nextMessage(data: RenderData, anim: AnimState) {
   if (data.messageSeq !== anim.msgSeq) {
     const n = Math.max(0, Math.min(data.messages.length, data.messageSeq - anim.msgSeq));
     for (let i = n - 1; i >= 0; i--) anim.msgQueue.push(data.messages[i]);
-    if (anim.msgQueue.length > 4) anim.msgQueue.splice(0, anim.msgQueue.length - 4);
+    if (anim.msgQueue.length > 8) anim.msgQueue.splice(0, anim.msgQueue.length - 8);
     anim.msgSeq = data.messageSeq;
   }
   const age = anim.frame - anim.msgStart;
@@ -848,6 +858,7 @@ export function drawFrame(ctx: CanvasRenderingContext2D, data: RenderData, anim:
   data.guards.forEach(g => { occupied[g.x + "," + g.y] = true; });
   data.wooks.forEach(w => { occupied[w.x + "," + w.y] = true; });
   data.dealers.forEach(d => { occupied[d.x + "," + d.y] = true; });
+  if (data.mentor) occupied[data.mentor.x + "," + data.mentor.y] = true;
 
   const bounce = Math.max(0, 1 - beatPhase * 2.5);
   for (const f of info.fans) {
@@ -891,9 +902,20 @@ export function drawFrame(ctx: CanvasRenderingContext2D, data: RenderData, anim:
   data.guards.forEach(g => draws.push({ a: track(anim, "g" + g.id, g.x, g.y, g.dir), look: GUARD_LOOK, bob: 0 }));
   data.wooks.forEach(w => draws.push({ a: track(anim, "w" + w.id, w.x, w.y), look: WOOK_LOOK, bob: Math.round(Math.sin(frame * 0.12 + w.id) * 0.8) }));
   data.dealers.forEach(d => draws.push({ a: track(anim, "d" + d.id, d.x, d.y), look: DEALER_LOOK, bob: 0 }));
+  if (data.mentor) draws.push({ a: track(anim, "mentor", data.mentor.x, data.mentor.y), look: MENTOR_LOOK, bob: 0 });
   draws.push({ a: player, look: AVATAR_LOOKS[data.avatarId] || AVATAR_LOOKS.dreads, bob: 0 });
   draws.sort((p, q) => p.a.y - q.a.y);
   draws.forEach(d => drawActor(ctx, d.a, d.look, d.bob));
+
+  const hop = Math.round(Math.abs(Math.sin(frame * 0.09)) * 3);
+  data.targets.forEach(t => {
+    const ax = t.x * N + 4, ay = t.y * N - 15 - hop;
+    px(ctx, OUT, ax, ay, 9, 4); px(ctx, OUT, ax + 1, ay + 4, 7, 1); px(ctx, OUT, ax + 2, ay + 5, 5, 1);
+    px(ctx, OUT, ax + 3, ay + 6, 3, 1); px(ctx, OUT, ax + 4, ay + 7, 1, 1);
+    px(ctx, "#ffd84a", ax + 1, ay + 1, 7, 2); px(ctx, "#ffd84a", ax + 2, ay + 3, 5, 1);
+    px(ctx, "#ffd84a", ax + 3, ay + 4, 3, 1); px(ctx, "#ffd84a", ax + 4, ay + 5, 1, 1);
+    px(ctx, "#fff6c0", ax + 1, ay + 1, 3, 1);
+  });
 
   if (active && !data.paused) {
     for (const r of info.regions) {
