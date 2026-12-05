@@ -114,6 +114,7 @@ Using a PORTA tile opens `src/ui/PortaPotty.tsx` (modal type `porta`) instead of
 - `addLog` bumps `logSeqRef`; the renderer uses that sequence number to queue every new line, so always log through `addLog` (or bump the ref yourself when calling `setLog` directly)
 - Any open modal (including pause) stops guard patrols and wook wandering via `modalRef`; the renderer freezes animation when `paused` is set
 - Security checks have a 6-second cooldown (`securityCooldownRef`) so standing in a cone doesn't spam messages
+- `securityPaths` are waypoints; `expandPath()` turns them into tile-by-tile routes and guards step every 600ms, bouncing at the ends (they used to teleport between waypoints)
 
 ## Session Startup Checklist
 1. `git checkout claude/implement-commands-DbNrH && git pull`

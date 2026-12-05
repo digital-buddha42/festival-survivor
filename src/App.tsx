@@ -477,6 +477,18 @@ function btnStyle(color: string, textColor?: string) {
   };
 }
 
+// Patrol routes are written as waypoints; guards walk them one tile at a time.
+function expandPath(path: number[][]): number[][] {
+  const out: number[][] = [];
+  path.forEach(([wx, wy]) => {
+    if (!out.length) { out.push([wx, wy]); return; }
+    let [x, y] = out[out.length - 1];
+    while (x !== wx) { x += Math.sign(wx - x); out.push([x, y]); }
+    while (y !== wy) { y += Math.sign(wy - y); out.push([x, y]); }
+  });
+  return out.length > 1 ? out : [path[0], path[0]];
+}
+
 function getConePositions(guard: Guard, map: number[][]) {
   const {x,y,dir} = guard;
   const coneLength = 3, coneWidth = 2;
@@ -947,7 +959,7 @@ export default function FestivalSurvivor() {
     }
     setGuards(v.securityPaths.map((path,i)=>({
       id:i, pathIdx:0, pathDir:1,
-      x:path[0][0], y:path[0][1], path, dir:"right",
+      x:path[0][0], y:path[0][1], path:expandPath(path), dir:"right",
     })));
     const ws = Array.from({length:v.wookCount},(_,i)=>{
       let wx,wy;
@@ -967,15 +979,15 @@ export default function FestivalSurvivor() {
       if(modalRef.current||guardsAsleep()) return;
       setGuards(prev=>prev.map(g=>{
         const path=g.path;
-        let ni=g.pathIdx+g.pathDir;
-        if(ni>=path.length){ni=path.length-2; return {...g,pathIdx:ni,pathDir:-1,x:path[ni][0],y:path[ni][1],dir:"left"};}
-        if(ni<0){ni=1; return {...g,pathIdx:ni,pathDir:1,x:path[ni][0],y:path[ni][1],dir:"right"};}
-        const [nx,ny]=path[ni];
+        let pathDir=g.pathDir;
+        let ni=g.pathIdx+pathDir;
+        if(ni>=path.length||ni<0){ pathDir=-pathDir; ni=g.pathIdx+pathDir; }
+        const [nx,ny]=path[Math.max(0,Math.min(path.length-1,ni))];
         const dx=nx-g.x, dy=ny-g.y;
-        const dir=dx>0?"right":dx<0?"left":dy>0?"down":"up";
-        return {...g,pathIdx:ni,x:nx,y:ny,dir};
+        const dir:Dir=dx>0?"right":dx<0?"left":dy>0?"down":dy<0?"up":g.dir;
+        return {...g,pathIdx:Math.max(0,Math.min(path.length-1,ni)),pathDir,x:nx,y:ny,dir};
       }));
-    },1800);
+    },600);
     return ()=>clearInterval(tick);
   },[screen,venue]);
 
