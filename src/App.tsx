@@ -195,28 +195,39 @@ const VENUES = {
   dicks:{
     name:"Phish @ Dicks",tier:3,location:"Commerce City, CO",emoji:"🐟",
     difficulty:3,heat:75,repReward:80,
-    desc:"3 nights of Phish under Colorado stars.",
+    desc:"Phish under Colorado stars. Start in the lot on Shakedown Street.",
     bands:["Phish"],
-    map:[
-      [4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4],
-      [4,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,4],
-      [4,0,5,5,5,0,0,0,1,1,1,1,1,0,0,5,5,5,0,4],
-      [4,0,5,0,5,0,0,0,1,1,1,1,1,0,0,5,0,5,0,4],
-      [4,0,5,5,5,0,3,0,0,0,0,0,0,0,3,5,5,5,0,4],
-      [4,0,0,0,0,7,7,7,7,7,7,7,7,7,0,0,0,0,0,4],
-      [4,0,3,0,0,7,2,2,2,2,2,2,2,7,0,0,3,0,0,4],
-      [4,0,0,0,0,7,2,2,2,2,2,2,2,7,0,0,0,0,0,4],
-      [4,0,0,0,0,7,2,2,2,2,2,2,2,7,0,0,0,0,0,4],
-      [4,0,8,0,0,7,7,7,7,7,7,7,7,7,0,0,8,0,0,4],
-      [4,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,4],
-      [4,0,0,6,6,6,0,0,0,0,0,0,6,6,6,0,0,0,0,4],
-      [4,0,3,0,0,0,0,0,0,3,0,0,0,0,0,0,3,0,0,4],
-      [4,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,4],
-      [4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4],
-    ],
-    startPos:{x:10,y:8},
-    securityPaths:[[[1,5],[18,5],[18,5],[1,5]],[[5,3],[13,3],[13,3],[5,3]]],
-    wookCount:3,dealerPos:[{x:18,y:3},{x:1,y:12},{x:11,y:13}],
+    map:parseMap([
+      "######################################",
+      "#..........SSSSSSSSSSSSSSSS..........#",
+      "#..W.......SSSSSSSSSSSSSSSS.......W..#",
+      "#..........SSSSSSSSSSSSSSSS..........#",
+      "#..P..=.========================.=..P#",
+      "#..P..=.cccccccccccccccccccccc..=...P#",
+      "#..V..=.cccccccccccccccccccccc..=..V.#",
+      "#.....=.cccccccccccccccccccccc..=....#",
+      "#..V..=.cccccccccccccccccccccc..=..V.#",
+      "#.....=.cccccccccccccccccccccc..=....#",
+      "#..W..=.cccccccccccccccccccccc..=..W.#",
+      "#.....=.cccccccccccccccccccccc..=....#",
+      "#..P..=........................=..P..#",
+      "#..P..=........................=..P..#",
+      "#====================================#",
+      "#..V..V..V..V......W......V..V..V..V.#",
+      "#....................................#",
+      "##################==##################",
+      "#..T.T..V....=.........=....V..T.T...#",
+      "#..T.T.......=..V...V..=.......T.T...#",
+      "#.............=========..............#",
+      "#..V....T.T...=...W...=...T.T....V...#",
+      "#.............=.......=..............#",
+      "#..T.T..V.....=..V.V..=.....V..T.T...#",
+      "#.............=.......=..............#",
+      "################==####################",
+    ]),
+    startPos:{x:16,y:24},
+    securityPaths:[[[6,4],[6,13]],[[8,4],[29,4]],[[32,4],[32,13]],[[1,14],[36,14]],[[14,18],[14,24]]],
+    wookCount:6,dealerPos:[{x:35,y:19},{x:2,y:22},{x:26,y:24},{x:20,y:13}],
   },
   roskilde:{
     name:"Roskilde Festival",tier:4,location:"Roskilde, Denmark",emoji:"🇩🇰",
@@ -318,11 +329,11 @@ const VENUE_SCHEDULES: Record<string, SetPhase[]> = {
     {name:"Headliner",startStep:70,endStep:180,headyMult:1.5,surpriseChance:0.2,isHeadliner:true},
   ],
   dicks:[
-    {name:"Pre-show",startStep:0,endStep:30,headyMult:0},
-    {name:"Set 1",startStep:30,endStep:100,headyMult:1.5,surpriseChance:0.25,isHeadliner:true},
-    {name:"Set Break",startStep:100,endStep:120,headyMult:0},
-    {name:"Set 2",startStep:120,endStep:200,headyMult:2.0,surpriseChance:0.3},
-    {name:"Encore",startStep:200,endStep:225,headyMult:2.5,surpriseChance:0.4},
+    {name:"Pre-show",startStep:0,endStep:40,headyMult:0},
+    {name:"Set 1",startStep:40,endStep:110,headyMult:1.5,surpriseChance:0.25,isHeadliner:true},
+    {name:"Set Break",startStep:110,endStep:130,headyMult:0},
+    {name:"Set 2",startStep:130,endStep:210,headyMult:2.0,surpriseChance:0.3},
+    {name:"Encore",startStep:210,endStep:235,headyMult:2.5,surpriseChance:0.4},
   ],
   roskilde:[
     {name:"Pre-show",startStep:0,endStep:35,headyMult:0},
@@ -661,6 +672,7 @@ export default function FestivalSurvivor() {
   const [positionQuality, setPositionQuality] = useState(0);
   const gameRef = useRef<HTMLDivElement>(null);
   const vibeMilestonesRef = useRef<Set<number>>(new Set());
+  const thirstWarnedRef = useRef<Set<number>>(new Set());
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const rafRef = useRef<number>(0);
   const animRef = useRef<AnimState>(createAnim());
@@ -975,6 +987,7 @@ export default function FestivalSurvivor() {
     setBladder(0);
     setBuzz(0);
     vibeMilestonesRef.current=new Set();
+    thirstWarnedRef.current=new Set();
     setHeadyPoints(0); headyPointsRef.current=0;
     setCurrentPhase(null); currentPhaseRef.current=null;
     setArrivalStep(null); arrivalStepRef.current=null;
@@ -1625,6 +1638,15 @@ export default function FestivalSurvivor() {
         setBladder(0);
         setStats(p=>({...p,vibe:Math.max(0,p.vibe-40),cash:Math.max(0,p.cash-15)}));
         addLog("💦 Nature called and you didn't make it. -40 vibe, -$15 for emergency shorts.");
+      }
+      // Thirst warnings, once each per night, so new players learn water matters before it's too late.
+      if(stats.hydration<30&&!thirstWarnedRef.current.has(30)){
+        thirstWarnedRef.current.add(30);
+        addLog("💧 You're getting thirsty. Find a water station soon!");
+      } else if(stats.hydration<15&&!thirstWarnedRef.current.has(15)){
+        thirstWarnedRef.current.add(15);
+        sfx("bump");
+        addLog("🥵 You're seriously dehydrated. Drink NOW or you're done for the night!");
       }
       // Vibe milestones — one-time cash rewards per run
       if(!modal){
