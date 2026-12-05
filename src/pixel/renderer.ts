@@ -35,6 +35,8 @@ export interface RenderData {
   targets: { x: number; y: number }[];
   mentor: { x: number; y: number } | null;
   bubbles: { id: number; x: number; y: number; text: string }[];
+  /** Title-screen backdrop: no HUD, no message box. */
+  attract?: boolean;
 }
 
 interface Actor { x: number; y: number; dir: Dir; walk: number; moving: boolean; }
@@ -1014,6 +1016,7 @@ export function drawFrame(ctx: CanvasRenderingContext2D, data: RenderData, anim:
   ctx.restore();
 
   ctx.setTransform(1, 0, 0, 1, 0, 0);
+  if (data.attract) return;
   drawBubbles(ctx, data, anim, camX, camY);
   drawHud(ctx, data, anim, (player.y + 8 - camY) * SCALE);
 }

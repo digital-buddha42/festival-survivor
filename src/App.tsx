@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback, useRef } from "react";
 import { drawFrame, createAnim, messagesIdle, visibleFanTiles, AnimState, RenderData, CANVAS_W, CANVAS_H, MOBILE_CANVAS_W, MOBILE_CANVAS_H } from "./pixel/renderer";
 import { Music, Sfx } from "./audio/music";
 import PortaPotty, { PortaResult } from "./ui/PortaPotty";
+import TitleScene from "./ui/TitleScene";
 
 const COLS = 20, ROWS = 15;
 const T = { GRASS:0,STAGE:1,CROWD:2,VENDOR:3,WALL:4,TENT:5,WATER:6,PATH:7,PORTA:8 };
@@ -1579,9 +1580,11 @@ export default function FestivalSurvivor() {
   // ---- SCREENS ----
 
   if(screen==="title") return (
-    <div style={{width:"100%",minHeight:"100vh",background:"#0a0a0a",display:"flex",flexDirection:"column",alignItems:"center",justifyContent:"center",fontFamily:"'Press Start 2P',monospace",animation:"fadeIn 0.3s ease"}}>
+    <div style={{width:"100%",minHeight:"100vh",background:"#0a0a0a",display:"flex",flexDirection:"column",alignItems:"center",justifyContent:"center",fontFamily:"'Press Start 2P',monospace",animation:"fadeIn 0.3s ease",position:"relative",overflow:"hidden"}}>
+      <TitleScene map={VENUES.dicks.map} venueKey="dicks" avatarId={avatar?.id??"deadhead"}/>
+      <div style={{position:"absolute",inset:0,background:"radial-gradient(ellipse at center, rgba(10,10,10,0.35) 0%, rgba(10,10,10,0.92) 75%)",pointerEvents:"none"}}/>
       <style>{`${pf} @keyframes flicker{0%,100%{opacity:1}92%{opacity:1}93%{opacity:.4}95%{opacity:1}97%{opacity:.7}} @keyframes pulse{0%,100%{transform:scale(1)}50%{transform:scale(1.05)}} @keyframes fadeIn{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:translateY(0)}}`}</style>
-      <div style={{textAlign:"center",padding:40}}>
+      <div style={{textAlign:"center",padding:40,position:"relative",zIndex:1}}>
         <div style={{fontSize:56,marginBottom:16,animation:"pulse 2s infinite"}}>🎪</div>
         <h1 style={{color:"#00ff88",fontSize:20,letterSpacing:2,animation:"flicker 4s infinite",marginBottom:8,textShadow:"0 0 20px #00ff88"}}>FESTIVAL</h1>
         <h1 style={{color:"#ff6b35",fontSize:14,letterSpacing:4,marginBottom:40,textShadow:"0 0 20px #ff6b35"}}>SURVIVOR</h1>
