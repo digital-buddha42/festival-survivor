@@ -65,6 +65,10 @@ Rendering flow in App.tsx: a `useEffect` builds `renderDataRef` (map, positions,
 - Map iteration: use `map.forEach((val, key) => {...})` not `for (const [k,v] of map)`
 - The RAF loop only depends on `[screen]`; it reads state through `renderDataRef`, so never read React state directly inside `drawGame`
 - Keyboard: the game wrapper div has `tabIndex={0}` and gets focus when the game screen opens; clicking the canvas re-focuses it
+- Pop-ups vs messages: only events that need a decision open a modal (tile, dealer, homie, boredom choices, security strike, pause). Everything informational applies its effect immediately and calls `addLog`, which the canvas message box queues and types out. Don't add new info-only modals
+- `addLog` bumps `logSeqRef`; the renderer uses that sequence number to queue every new line, so always log through `addLog` (or bump the ref yourself when calling `setLog` directly)
+- Any open modal (including pause) stops guard patrols and wook wandering via `modalRef`; the renderer freezes animation when `paused` is set
+- Security checks have a 6-second cooldown (`securityCooldownRef`) so standing in a cone doesn't spam messages
 
 ## Session Startup Checklist
 1. `git checkout claude/implement-commands-DbNrH && git pull`

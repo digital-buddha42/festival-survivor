@@ -26,7 +26,9 @@ export interface RenderData {
   coneSet: Set<string>;
   phase: RenderPhase | null;
   phaseProgress: number;
-  message: string | null;
+  messages: string[];
+  messageSeq: number;
+  paused: boolean;
 }
 
 interface Actor { x: number; y: number; dir: Dir; walk: number; moving: boolean; }
@@ -40,10 +42,12 @@ export interface AnimState {
   particles: Particle[];
   msgText: string | null;
   msgStart: number;
+  msgQueue: string[];
+  msgSeq: number;
 }
 
 export function createAnim(): AnimState {
-  return { frame: 0, lastDir: "down", cam: { x: 0, y: 0 }, venueKey: null, actors: {}, particles: [], msgText: null, msgStart: 0 };
+  return { frame: 0, lastDir: "down", cam: { x: 0, y: 0 }, venueKey: null, actors: {}, particles: [], msgText: null, msgStart: 0, msgQueue: [], msgSeq: 0 };
 }
 
 // ─── helpers ────────────────────────────────────────────────
@@ -734,43 +738,69 @@ function wrap(ctx: CanvasRenderingContext2D, text: string, maxW: number): string
   return lines;
 }
 
-function drawHud(ctx: CanvasRenderingContext2D, data: RenderData, anim: AnimState) {
+function nextMessage(data: RenderData, anim: AnimState) {
+  if (data.messageSeq !== anim.msgSeq) {
+    const n = Math.max(0, Math.min(data.messages.length, data.messageSeq - anim.msgSeq));
+    for (let i = n - 1; i >= 0; i--) anim.msgQueue.push(data.messages[i]);
+    if (anim.msgQueue.length > 4) anim.msgQueue.splice(0, anim.msgQueue.length - 4);
+    anim.msgSeq = data.messageSeq;
+  }
+  const age = anim.frame - anim.msgStart;
+  const typed = !anim.msgText || age * 1.4 >= anim.msgText.length;
+  const expired = age > MSG_FRAMES;
+  if (!anim.msgText || expired || (anim.msgQueue.length > 0 && typed && age > 100)) {
+    if (anim.msgQueue.length > 0) { anim.msgText = anim.msgQueue.shift() as string; anim.msgStart = anim.frame; }
+    else if (expired) anim.msgText = null;
+  }
+}
+
+function drawHud(ctx: CanvasRenderingContext2D, data: RenderData, anim: AnimState, playerScreenY: number) {
+  nextMessage(data, anim);
+  const age = anim.frame - anim.msgStart;
+  const bh = 76, bw = CANVAS_W - 20, bx = 10;
+  const boxOnTop = playerScreenY > CANVAS_H * 0.55;
+  const showBox = !!anim.msgText;
+
   const ph = data.phase;
   const live = !!ph && ph.headyMult > 0;
   const label = !ph ? "DOORS OPEN" : live ? (ph.isHeadliner ? "♪ HEADLINER LIVE" : "♪ OPENER LIVE") : ph.name.toUpperCase();
   ctx.font = "11px 'Press Start 2P', monospace";
   ctx.textBaseline = "middle";
   const w = Math.ceil(ctx.measureText(label).width) + 34;
-  pokeBox(ctx, 10, 10, w, 36);
+  const ly = showBox && boxOnTop ? CANVAS_H - 46 : 10;
+  pokeBox(ctx, 10, ly, w, 36);
   ctx.fillStyle = live ? "#c02848" : "#202028";
-  ctx.fillText(label, 27, 29);
+  ctx.fillText(label, 27, ly + 19);
 
-  if (data.message !== anim.msgText) { anim.msgText = data.message; anim.msgStart = anim.frame; }
-  const age = anim.frame - anim.msgStart;
-  if (!anim.msgText || age > MSG_FRAMES) return;
-  const bx = 10, bh = 92, by = CANVAS_H - bh - 10, bw = CANVAS_W - 20;
-  pokeBox(ctx, bx, by, bw, bh);
-  ctx.font = "13px 'Press Start 2P', monospace";
-  ctx.fillStyle = "#202028";
-  ctx.textBaseline = "alphabetic";
-  const lines = wrap(ctx, anim.msgText, bw - 56).slice(0, 2);
-  let left = Math.floor(age * 1.4);
-  lines.forEach((ln, i) => {
-    const shown = ln.slice(0, Math.max(0, left));
-    left -= ln.length;
-    ctx.fillText(shown, bx + 26, by + 40 + i * 28);
-  });
-  if (left > 0 && Math.floor(anim.frame / 20) % 2 === 0) {
-    ctx.beginPath();
-    ctx.moveTo(bx + bw - 34, by + bh - 28); ctx.lineTo(bx + bw - 22, by + bh - 28); ctx.lineTo(bx + bw - 28, by + bh - 21);
-    ctx.closePath(); ctx.fill();
+  if (showBox && anim.msgText) {
+    const by = boxOnTop ? 10 : CANVAS_H - bh - 10;
+    pokeBox(ctx, bx, by, bw, bh);
+    ctx.font = "12px 'Press Start 2P', monospace";
+    ctx.fillStyle = "#202028";
+    ctx.textBaseline = "alphabetic";
+    const lines = wrap(ctx, anim.msgText, bw - 60).slice(0, 2);
+    let left = Math.floor(age * 1.4);
+    lines.forEach((ln, i) => {
+      ctx.fillText(ln.slice(0, Math.max(0, left)), bx + 24, by + 33 + i * 24);
+      left -= ln.length;
+    });
+    if (left > 0 && Math.floor(anim.frame / 20) % 2 === 0) {
+      ctx.beginPath();
+      ctx.moveTo(bx + bw - 32, by + bh - 24); ctx.lineTo(bx + bw - 20, by + bh - 24); ctx.lineTo(bx + bw - 26, by + bh - 17);
+      ctx.closePath(); ctx.fill();
+    }
+  }
+
+  if (data.paused) {
+    ctx.fillStyle = "rgba(8,6,20,0.55)";
+    ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
   }
 }
 
 // ─── frame ──────────────────────────────────────────────────
 
 export function drawFrame(ctx: CanvasRenderingContext2D, data: RenderData, anim: AnimState) {
-  anim.frame++;
+  if (!data.paused) anim.frame++;
   const map = data.map;
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.imageSmoothingEnabled = false;
@@ -790,7 +820,7 @@ export function drawFrame(ctx: CanvasRenderingContext2D, data: RenderData, anim:
   const density = !ph ? 0.45 : active ? 1 : 0.45 + 0.5 * data.phaseProgress;
 
   const snap = anim.venueKey !== data.venueKey;
-  if (snap) { anim.venueKey = data.venueKey; anim.actors = {}; anim.particles = []; }
+  if (snap) { anim.venueKey = data.venueKey; anim.actors = {}; anim.particles = []; anim.msgQueue = []; anim.msgText = null; }
 
   const player = track(anim, "p", data.playerPos.x, data.playerPos.y, anim.lastDir);
   const VW = VIEW_W * N, VH = VIEW_H * N, MW = cols * N, MH = rows * N;
@@ -865,7 +895,7 @@ export function drawFrame(ctx: CanvasRenderingContext2D, data: RenderData, anim:
   draws.sort((p, q) => p.a.y - q.a.y);
   draws.forEach(d => drawActor(ctx, d.a, d.look, d.bob));
 
-  if (active) {
+  if (active && !data.paused) {
     for (const r of info.regions) {
       if (Math.random() < (headliner ? 0.45 : 0.15)) {
         anim.particles.push({
@@ -880,7 +910,7 @@ export function drawFrame(ctx: CanvasRenderingContext2D, data: RenderData, anim:
   ctx.globalCompositeOperation = "lighter";
   for (let i = anim.particles.length - 1; i >= 0; i--) {
     const p = anim.particles[i];
-    p.x += p.vx; p.y += p.vy; p.vy += 0.03; p.life -= 0.012;
+    if (!data.paused) { p.x += p.vx; p.y += p.vy; p.vy += 0.03; p.life -= 0.012; }
     if (p.life <= 0 || anim.particles.length > 160) { anim.particles.splice(i, 1); continue; }
     ctx.globalAlpha = p.life;
     px(ctx, p.color, Math.round(p.x), Math.round(p.y));
@@ -888,5 +918,5 @@ export function drawFrame(ctx: CanvasRenderingContext2D, data: RenderData, anim:
   ctx.restore();
 
   ctx.setTransform(1, 0, 0, 1, 0, 0);
-  drawHud(ctx, data, anim);
+  drawHud(ctx, data, anim, (player.y + 8 - camY) * SCALE);
 }

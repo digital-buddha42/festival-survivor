@@ -315,7 +315,7 @@ const HEADLINER_SURPRISES: SurpriseEventDef[] = [
   {text:"BUST OUT! They played a song from 1993!",headyDelta:25,vibeDelta:0},
 ];
 
-const WOOK_ENCOUNTERS = [
+const WOOK_ENCOUNTERS: { text: string; effect: WookEffect }[] = [
   {text:"🧟 A wook asks to 'borrow' $10. You hesitate... they already have it.",effect:{cash:-10}},
   {text:"🧟 Wook grabs your lighter and vanishes into the crowd.",effect:{}},
   {text:"🧟 Wook bear hugs you for 3 minutes. You lose track of time.",effect:{steps:-8}},
@@ -335,21 +335,15 @@ interface Guard { id: number; pathIdx: number; pathDir: number; x: number; y: nu
 interface Wook { id: number; x: number; y: number; }
 interface Dealer { id: number; x: number; y: number; }
 interface WookEffect { cash?: number; vibe?: number; hydration?: number; steps?: number; }
-interface WookEncounterType { text: string; effect: WookEffect; }
 interface Stats { hydration: number; energy: number; vibe: number; cash: number; }
 interface HomieOption { label: string; desc: string; effect: Partial<Stats>; log?: string; riskAdd?: Item; shield?: boolean; }
 type Modal =
-  | { type: "wook"; enc: WookEncounterType }
-  | { type: "security"; severity: string; item?: Item; newStrikes?: number }
+  | { type: "security"; item: Item; newStrikes: number }
   | { type: "tile"; tile: number }
   | { type: "dealer"; dealer: Dealer }
-  | { type: "stage"; text: string }
   | { type: "homie"; homie: string; options: HomieOption[] }
-  | { type: "accident" }
   | { type: "pause" }
-  | { type: "vibemilestone"; threshold: number; bonus: number }
-  | { type: "boredom"; idx: number }
-  | { type: "surprise"; text: string; headyDelta: number; vibeDelta: number };
+  | { type: "boredom"; idx: number };
 type VenueKey = keyof typeof VENUES;
 type VenueData = typeof VENUES[VenueKey] & { key: VenueKey };
 type AvatarData = typeof AVATARS[number];
@@ -474,7 +468,7 @@ export default function FestivalSurvivor() {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const rafRef = useRef<number>(0);
   const animRef = useRef<AnimState>(createAnim());
-  const renderDataRef = useRef<RenderData>({venueKey:null,map:null,playerPos:{x:10,y:8},guards:[],wooks:[],dealers:[],avatarId:"dreads",coneSet:new Set(),phase:null,phaseProgress:0,message:null});
+  const renderDataRef = useRef<RenderData>({venueKey:null,map:null,playerPos:{x:10,y:8},guards:[],wooks:[],dealers:[],avatarId:"dreads",coneSet:new Set(),phase:null,phaseProgress:0,messages:[],messageSeq:0,paused:false});
   const stepRef = useRef(0);
   const posRef = useRef({x:10,y:8});
   const statsRef = useRef(stats);
@@ -489,6 +483,8 @@ export default function FestivalSurvivor() {
   const headlinerBonusAppliedRef = useRef(false);
   const crewShieldRef = useRef(false);
   const modalRef = useRef<Modal | null>(null);
+  const securityCooldownRef = useRef(0);
+  const logSeqRef = useRef(0);
 
   useEffect(()=>{ statsRef.current=stats; },[stats]);
   useEffect(()=>{ posRef.current=playerPos; },[playerPos]);
@@ -505,9 +501,9 @@ export default function FestivalSurvivor() {
       venueKey:venue?.key??null, map:venue?.map??null, playerPos, guards, wooks, dealers,
       avatarId:avatar?.id??"dreads", coneSet:cs, phase:currentPhase,
       phaseProgress:currentPhase?Math.max(0,Math.min(1,(steps-currentPhase.startStep)/span)):0,
-      message:log[0]??null,
+      messages:log, messageSeq:logSeqRef.current, paused:modal?.type==="pause",
     };
-  },[venue,playerPos,guards,wooks,dealers,avatar,currentPhase,steps,log]);
+  },[venue,playerPos,guards,wooks,dealers,avatar,currentPhase,steps,log,modal]);
 
   useEffect(()=>{
     if(screen!=="game"){ cancelAnimationFrame(rafRef.current); return; }
@@ -558,7 +554,7 @@ export default function FestivalSurvivor() {
     return ()=>window.removeEventListener("keydown",handleMenuKey);
   },[screen,cursor,rep,venue]);
 
-  const addLog = (msg: string) => setLog(p=>[msg,...p].slice(0,5));
+  const addLog = (msg: string) => { logSeqRef.current++; setLog(p=>[msg,...p].slice(0,5)); };
 
   const initVenue = (key: VenueKey) => {
     const v = VENUES[key];
@@ -588,7 +584,8 @@ export default function FestivalSurvivor() {
     headlinerBonusAppliedRef.current=false;
     setModal(null);
     setShowInventory(false);
-    setLog([`🎪 Welcome to ${v.name}!`,`Space/Enter near tiles to interact. I = inventory.`]);
+    logSeqRef.current+=2;
+    setLog([`Walk with the arrow keys. Space/Enter to interact, I for inventory, P to pause.`,`🎪 Welcome to ${v.name}!`]);
     setGuards(v.securityPaths.map((path,i)=>({
       id:i, pathIdx:0, pathDir:1,
       x:path[0][0], y:path[0][1], path, dir:"right",
@@ -608,6 +605,7 @@ export default function FestivalSurvivor() {
   useEffect(()=>{
     if(screen!=="game"||!venue) return;
     const tick = setInterval(()=>{
+      if(modalRef.current) return;
       setGuards(prev=>prev.map(g=>{
         const path=g.path;
         let ni=g.pathIdx+g.pathDir;
@@ -626,6 +624,7 @@ export default function FestivalSurvivor() {
   useEffect(()=>{
     if(screen!=="game"||!venue) return;
     const tick = setInterval(()=>{
+      if(modalRef.current) return;
       setWooks(prev=>prev.map(w=>{
         const dirs=[{dx:0,dy:0},{dx:1,dy:0},{dx:-1,dy:0},{dx:0,dy:1},{dx:0,dy:-1}];
         const d=dirs[Math.floor(Math.random()*dirs.length)];
@@ -664,7 +663,15 @@ export default function FestivalSurvivor() {
         const resist=avatar?.id==="hippie"&&Math.random()<0.2;
         if(!resist){
           const enc=WOOK_ENCOUNTERS[Math.floor(Math.random()*WOOK_ENCOUNTERS.length)];
-          setModal({type:"wook",enc});
+          setStats(p=>{
+            const n={...p};
+            if(enc.effect.cash) n.cash=Math.max(0,n.cash+enc.effect.cash);
+            if(enc.effect.vibe) n.vibe=Math.max(0,Math.min(100,n.vibe+enc.effect.vibe));
+            if(enc.effect.hydration) n.hydration=Math.max(0,Math.min(100,n.hydration+enc.effect.hydration));
+            return n;
+          });
+          if(enc.effect.steps) stepRef.current=Math.max(0,stepRef.current+enc.effect.steps);
+          addLog(enc.text);
         }
         setWooks(prev=>prev.map(wk=>wk.id===w.id?{...wk,x:1+Math.floor(Math.random()*(COLS-2)),y:1+Math.floor(Math.random()*(ROWS-2))}:wk));
         return;
@@ -673,17 +680,21 @@ export default function FestivalSurvivor() {
   },[wooks,playerPos]);
 
   const handleSecurityCheck = () => {
-    if(modal) return;
+    if(modal||Date.now()<securityCooldownRef.current) return;
+    securityCooldownRef.current=Date.now()+6000;
     const redItems=inventory.filter(i=>i.risk===2);
     const yellowItems=inventory.filter(i=>i.risk===1);
     if(redItems.length>0){
       const newStrikes=strikes+1;
       setStrikes(newStrikes);
-      setModal({type:"security",severity:"red",item:redItems[0],newStrikes});
+      setModal({type:"security",item:redItems[0],newStrikes});
     } else if(yellowItems.length>0){
-      setModal({type:"security",severity:"yellow",item:yellowItems[0]});
+      const item=yellowItems[0];
+      setInventory(p=>p.filter(i=>i.id!==item.id));
+      setStats(p=>({...p,cash:Math.max(0,p.cash-30)}));
+      addLog(`👮 Security found your ${item.name}. Confiscated, $30 fine.`);
     } else {
-      setModal({type:"security",severity:"green"});
+      addLog("👮 Security looked you over. You're clean.");
     }
   };
 
@@ -738,7 +749,11 @@ export default function FestivalSurvivor() {
 
   const handleKey = useCallback((e:{key:string;preventDefault:()=>void})=>{
     if(e.key==="i"||e.key==="I"){ setShowInventory(p=>!p); return; }
-    if(e.key==="p"||e.key==="P"){ if(!modal) setModal({type:"pause"}); return; }
+    if(e.key==="p"||e.key==="P"){
+      if(modal?.type==="pause") setModal(null);
+      else if(!modal) setModal({type:"pause"});
+      return;
+    }
     if(e.key==="Escape"){
       if(modal&&(modal.type==="tile"||modal.type==="dealer"||modal.type==="homie"||modal.type==="pause")){ setModal(null); return; }
       if(showInventory){ setShowInventory(false); return; }
@@ -863,7 +878,7 @@ export default function FestivalSurvivor() {
       });
       if(venue&&venue.map[newY][newX]===T.STAGE&&ns%25<2){
         const sm=STAGE_MOMENTS[Math.floor(Math.random()*STAGE_MOMENTS.length)];
-        setModal({type:"stage",text:sm});
+        addLog(`${sm} +15 vibe`);
         setStats(p=>({...p,vibe:Math.min(100,p.vibe+15)}));
       }
       // Grass cash find — ~2.5% chance per step on grass
@@ -878,43 +893,17 @@ export default function FestivalSurvivor() {
 
   const resolveModal = () => {
     if(!modal) return;
-    if(modal.type==="wook"){
-      const enc=modal.enc;
-      setStats(p=>{
-        const n={...p};
-        if(enc.effect.cash) n.cash=Math.max(0,n.cash+enc.effect.cash);
-        if(enc.effect.vibe) n.vibe=Math.max(0,Math.min(100,n.vibe+enc.effect.vibe));
-        if(enc.effect.hydration) n.hydration=Math.max(0,Math.min(100,n.hydration+enc.effect.hydration));
-        return n;
-      });
-      if(enc.effect.steps) stepRef.current=Math.max(0,stepRef.current+enc.effect.steps);
-      addLog(enc.text);
-    }
     if(modal.type==="security"){
-      if(modal.severity==="red"){
-        setInventory(p=>p.filter(i=>i.risk<2));
-        addLog(`👮 Strike ${modal.newStrikes}/3. Red items confiscated.`);
-        if((modal.newStrikes??0)>=3){ setModal(null); setScreen("busted"); return; }
-      } else if(modal.severity==="yellow"){
-        setInventory(p=>p.filter(i=>i.id!==modal.item?.id));
-        setStats(p=>({...p,cash:Math.max(0,p.cash-30)}));
-        addLog(`👮 Fined $30. ${modal.item?.name} confiscated.`);
-      } else {
-        addLog("👮 Security let you go. Stay clean.");
-      }
+      setInventory(p=>p.filter(i=>i.risk<2));
+      addLog(`👮 Strike ${modal.newStrikes}/3. Red items confiscated.`);
+      if(modal.newStrikes>=3){ setModal(null); setScreen("busted"); return; }
     }
-    if(modal.type==="stage") addLog(modal.text);
     if(modal.type==="boredom"){
       const ev=BOREDOM_EVENTS[modal.idx];
       if(ev.autoStats){
         setStats(p=>{const n={...p} as Record<string,number>;(Object.entries(ev.autoStats!) as [string,number][]).forEach(([k,v])=>{n[k]=Math.max(0,Math.min(k==="cash"?9999:100,(n[k]||0)+v));});return n as unknown as Stats;});
       }
       if(ev.autoHeady!==undefined) setHeadyPoints(p=>Math.min(100,p+ev.autoHeady!));
-    }
-    if(modal.type==="surprise"){
-      setHeadyPoints(p=>Math.min(100,p+modal.headyDelta));
-      if(modal.vibeDelta>0) setStats(p=>({...p,vibe:Math.min(100,p.vibe+modal.vibeDelta)}));
-      addLog(`⚡ ${modal.text}`);
     }
     setModal(null);
     setTimeout(()=>{
@@ -1089,7 +1078,22 @@ export default function FestivalSurvivor() {
       const psz=stepsInPreShowZoneRef.current;
       if(psz>=50&&(psz-50)%20===0&&!modalRef.current){
         const idx=Math.floor(Math.random()*BOREDOM_EVENTS.length);
-        setModal({type:"boredom",idx});
+        const ev=BOREDOM_EVENTS[idx];
+        if(ev.yesStats||ev.yesMove||ev.noSecurity) setModal({type:"boredom",idx});
+        else {
+          if(ev.autoStats){
+            const auto=ev.autoStats;
+            setStats(p=>({
+              ...p,
+              vibe:Math.max(0,Math.min(100,p.vibe+(auto.vibe||0))),
+              energy:Math.max(0,Math.min(100,p.energy+(auto.energy||0))),
+              hydration:Math.max(0,Math.min(100,p.hydration+(auto.hydration||0))),
+              cash:Math.max(0,p.cash+(auto.cash||0)),
+            }));
+          }
+          if(ev.autoHeady) setHeadyPoints(p=>Math.min(100,p+(ev.autoHeady||0)));
+          addLog(`😴 ${ev.text}`);
+        }
       }
     }
 
@@ -1100,7 +1104,9 @@ export default function FestivalSurvivor() {
         const isOpener=!phase.isHeadliner&&phase.headyMult>0;
         const pool=isOpener?OPENER_SURPRISES:HEADLINER_SURPRISES;
         const ev=pool[Math.floor(Math.random()*pool.length)];
-        setModal({type:"surprise",text:ev.text,headyDelta:ev.headyDelta,vibeDelta:ev.vibeDelta});
+        setHeadyPoints(p=>Math.min(100,p+ev.headyDelta));
+        if(ev.vibeDelta>0) setStats(p=>({...p,vibe:Math.min(100,p.vibe+ev.vibeDelta)}));
+        addLog(`⚡ ${ev.text}${ev.headyDelta?` +${ev.headyDelta} heady`:""}`);
       }
     }
   },[steps]);
@@ -1112,7 +1118,7 @@ export default function FestivalSurvivor() {
       if(bladder>=100&&!modal){
         setBladder(0);
         setStats(p=>({...p,vibe:Math.max(0,p.vibe-40),cash:Math.max(0,p.cash-15)}));
-        setModal({type:"accident"});
+        addLog("💦 Nature called and you didn't make it. -40 vibe, -$15 for emergency shorts.");
       }
       // Vibe milestones — one-time cash rewards per run
       if(!modal){
@@ -1121,7 +1127,7 @@ export default function FestivalSurvivor() {
           if(stats.vibe>=t&&!vibeMilestonesRef.current.has(t)){
             vibeMilestonesRef.current.add(t);
             setStats(p=>({...p,cash:p.cash+b}));
-            setModal({type:"vibemilestone",threshold:t,bonus:b});
+            addLog(`🎵 ${t}% vibe! Vibes pay the bills: +$${b}`);
             break;
           }
         }
@@ -1338,6 +1344,7 @@ export default function FestivalSurvivor() {
               </div>
               <button onPointerDown={e=>{e.preventDefault();handleKey({key:" ",preventDefault:()=>{}});}} style={{width:128,height:28,background:"#111",border:"1px solid #333",color:"#aaa",cursor:"pointer",fontFamily:"'Press Start 2P',monospace",fontSize:7,marginTop:2}}>SPACE: INTERACT</button>
               <button onPointerDown={()=>setShowInventory(p=>!p)} style={{width:128,height:28,background:"#111",border:"1px solid #333",color:"#aaa",cursor:"pointer",fontFamily:"'Press Start 2P',monospace",fontSize:7}}>I: INVENTORY</button>
+              <button onPointerDown={e=>{e.preventDefault();handleKey({key:"p",preventDefault:()=>{}});}} style={{width:128,height:28,background:"#111",border:"1px solid #333",color:"#aaa",cursor:"pointer",fontFamily:"'Press Start 2P',monospace",fontSize:7}}>{modal?.type==="pause"?"P: RESUME":"P: PAUSE"}</button>
             </div>
           </div>
 
@@ -1527,42 +1534,18 @@ export default function FestivalSurvivor() {
           </div>
         )}
 
-        {/* WOOK MODAL */}
-        {modal?.type==="wook"&&(
-          <div style={{position:"fixed",inset:0,background:"rgba(0,0,0,0.85)",display:"flex",alignItems:"center",justifyContent:"center",zIndex:100}}>
-            <div style={{background:"#111",border:"2px solid #888",padding:28,maxWidth:340,textAlign:"center"}}>
-              <div style={{fontSize:36,marginBottom:12}}>🧟</div>
-              <div style={{color:"#aaa",fontSize:8,lineHeight:2,marginBottom:20}}>{modal.enc.text}</div>
-              <button onClick={resolveModal} style={{...btnStyle("#888"),animation:"blink 1.5s infinite"}}>OK [ENTER]</button>
-            </div>
-          </div>
-        )}
-
         {/* SECURITY MODAL */}
         {modal?.type==="security"&&(
           <div style={{position:"fixed",inset:0,background:"rgba(0,0,0,0.88)",display:"flex",alignItems:"center",justifyContent:"center",zIndex:100}}>
-            <div style={{background:"#0a0000",border:`2px solid ${modal.severity==="red"?"#ff4444":modal.severity==="yellow"?"#ffaa00":"#888"}`,padding:28,maxWidth:360,textAlign:"center"}}>
+            <div style={{background:"#0a0000",border:"2px solid #ff4444",padding:28,maxWidth:360,textAlign:"center"}}>
               <div style={{fontSize:36,marginBottom:12}}>👮</div>
-              <div style={{color:modal.severity==="red"?"#ff4444":modal.severity==="yellow"?"#ffaa00":"#888",fontSize:9,marginBottom:12,letterSpacing:2}}>
-                {modal.severity==="red"?"BUSTED — STRIKE "+(modal.newStrikes??"")+"/3":modal.severity==="yellow"?"FINED":"LET GO"}
+              <div style={{color:"#ff4444",fontSize:9,marginBottom:12,letterSpacing:2}}>
+                BUSTED — STRIKE {modal.newStrikes}/3
               </div>
               <div style={{color:"#aaa",fontSize:8,lineHeight:2,marginBottom:20}}>
-                {modal.severity==="red"?`Found your ${modal.item?.name}. Confiscated. ${(modal.newStrikes??0)>=3?"You're out.":"One more strike and you're out."}`:modal.severity==="yellow"?`Your ${modal.item?.name} is confiscated. $30 fine.`:"You're clean. Move along."}
+                Found your {modal.item.name}. Confiscated. {modal.newStrikes>=3?"You're out.":modal.newStrikes===2?"One more strike and you're out.":"Two more strikes and you're out."}
               </div>
-              <button onClick={resolveModal} style={btnStyle(modal.severity==="red"?"#ff4444":modal.severity==="yellow"?"#ffaa00":"#888")}>OK [ENTER]</button>
-            </div>
-          </div>
-        )}
-
-        {/* STAGE MOMENT MODAL */}
-        {modal?.type==="stage"&&(
-          <div style={{position:"fixed",inset:0,background:"rgba(0,0,0,0.85)",display:"flex",alignItems:"center",justifyContent:"center",zIndex:100}}>
-            <div style={{background:"#0d0020",border:"2px solid #9933ff",padding:28,maxWidth:360,textAlign:"center",boxShadow:"0 0 40px #9933ff44"}}>
-              <div style={{fontSize:32,marginBottom:12}}>🎸</div>
-              <div style={{color:"#9933ff",fontSize:8,marginBottom:12,letterSpacing:2}}>STAGE MOMENT</div>
-              <div style={{color:"#fff",fontSize:8,lineHeight:2,marginBottom:16}}>{modal.text}</div>
-              <div style={{color:"#00ff88",fontSize:8,marginBottom:16}}>+15 VIBE</div>
-              <button onClick={resolveModal} style={btnStyle("#9933ff")}>🤘 HELL YEAH [ENTER]</button>
+              <button onClick={resolveModal} style={btnStyle("#ff4444")}>OK [ENTER]</button>
             </div>
           </div>
         )}
@@ -1590,34 +1573,6 @@ export default function FestivalSurvivor() {
           </div>
         )}
 
-        {/* ACCIDENT MODAL */}
-        {modal?.type==="accident"&&(
-          <div style={{position:"fixed",inset:0,background:"rgba(0,0,0,0.92)",display:"flex",alignItems:"center",justifyContent:"center",zIndex:100}}>
-            <div style={{background:"#0a001a",border:"2px solid #00aaff",padding:28,maxWidth:380,textAlign:"center",boxShadow:"0 0 40px #00aaff22"}}>
-              <div style={{fontSize:36,marginBottom:12}}>💦</div>
-              <div style={{color:"#00aaff",fontSize:9,marginBottom:12,letterSpacing:2}}>NATURE CALLED.</div>
-              <div style={{color:"#aaa",fontSize:8,lineHeight:2,marginBottom:16}}>
-                Couldn't make it to a porta-john in time.<br/>The crowd noticed.
-              </div>
-              <div style={{color:"#ff4444",fontSize:8,marginBottom:20}}>-40 VIBE  -$15 (emergency shorts)</div>
-              <button onClick={resolveModal} style={btnStyle("#00aaff")}>WALK OF SHAME [ENTER]</button>
-            </div>
-          </div>
-        )}
-
-        {/* VIBE MILESTONE MODAL */}
-        {modal?.type==="vibemilestone"&&(
-          <div style={{position:"fixed",inset:0,background:"rgba(0,0,0,0.85)",display:"flex",alignItems:"center",justifyContent:"center",zIndex:100}}>
-            <div style={{background:"#0a1a0a",border:"2px solid #00ff88",padding:28,maxWidth:340,textAlign:"center",boxShadow:"0 0 40px #00ff8833"}}>
-              <div style={{fontSize:36,marginBottom:12}}>🎵</div>
-              <div style={{color:"#00ff88",fontSize:9,marginBottom:12,letterSpacing:2}}>VIBE MILESTONE</div>
-              <div style={{color:"#fff",fontSize:8,lineHeight:2,marginBottom:8}}>{modal.threshold}% VIBE ACHIEVED</div>
-              <div style={{color:"#ff6b35",fontSize:9,marginBottom:20}}>+${modal.bonus} VIBES PAY THE BILLS</div>
-              <button onClick={resolveModal} style={btnStyle("#00ff88")}>🤘 LET'S GO [ENTER]</button>
-            </div>
-          </div>
-        )}
-
         {/* BOREDOM MODAL */}
         {modal?.type==="boredom"&&(()=>{
           const ev=BOREDOM_EVENTS[modal.idx];
@@ -1641,22 +1596,6 @@ export default function FestivalSurvivor() {
           );
         })()}
 
-        {/* SURPRISE MODAL */}
-        {modal?.type==="surprise"&&(
-          <div style={{position:"fixed",inset:0,background:"rgba(0,0,0,0.85)",display:"flex",alignItems:"center",justifyContent:"center",zIndex:100}}>
-            <div style={{background:"#0d0020",border:"2px solid #aa44ff",padding:28,maxWidth:360,textAlign:"center",boxShadow:"0 0 40px #aa44ff44"}}>
-              <div style={{fontSize:32,marginBottom:12}}>✨</div>
-              <div style={{color:"#aa44ff",fontSize:8,letterSpacing:2,marginBottom:12}}>SURPRISE MOMENT</div>
-              <div style={{color:"#fff",fontSize:7,lineHeight:2,marginBottom:16}}>{modal.text}</div>
-              <div style={{display:"flex",justifyContent:"center",gap:16,marginBottom:20}}>
-                {modal.headyDelta!==0&&<div style={{color:modal.headyDelta>0?"#aa44ff":"#ff4444",fontSize:8}}>{modal.headyDelta>0?"+":""}{modal.headyDelta} HEADY</div>}
-                {modal.vibeDelta!==0&&<div style={{color:modal.vibeDelta>0?"#00ff88":"#ff4444",fontSize:8}}>{modal.vibeDelta>0?"+":""}{modal.vibeDelta} VIBE</div>}
-              </div>
-              <button onClick={resolveModal} style={btnStyle("#aa44ff")}>✨ NOTED [ENTER]</button>
-            </div>
-          </div>
-        )}
-
         {/* PAUSE MODAL */}
         {modal?.type==="pause"&&(
           <div style={{position:"fixed",inset:0,background:"rgba(0,0,0,0.75)",display:"flex",alignItems:"center",justifyContent:"center",zIndex:200}}>
@@ -1670,7 +1609,7 @@ export default function FestivalSurvivor() {
         )}
 
         {/* HUD HINTS */}
-        <div style={{width:"100%",maxWidth:900,marginTop:4,display:"flex",justifyContent:"center",gap:16,color:"#2a2a2a",fontSize:6,fontFamily:"'Press Start 2P',monospace",letterSpacing:1}}>
+        <div style={{width:"100%",maxWidth:900,marginTop:4,display:"flex",justifyContent:"center",gap:16,color:"#777",fontSize:7,fontFamily:"'Press Start 2P',monospace",letterSpacing:1}}>
           <span>[↑↓←→] MOVE</span>
           <span>[SPC] INTERACT</span>
           <span>[I] INVENTORY</span>
