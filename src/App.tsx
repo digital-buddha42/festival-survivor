@@ -28,6 +28,14 @@ const ITEM_BLADDER: Record<string,number> = {
   water:22, granola:5, earplugs:0, flask:28, herbs:8, shrooms:12, molly:-5,
 };
 
+// How much each thing raises your buzz (0–100). Buzz wears off as you walk and makes aiming in the bathroom harder.
+const ITEM_BUZZ: Record<string,number> = { flask:20, herbs:15, shrooms:30, molly:25 };
+const BEER_BUZZ = 15;
+
+function buzzLabel(buzz: number): string {
+  return buzz<15?"Sober":buzz<40?"Buzzed":buzz<70?"Drunk":"Cosmic";
+}
+
 const VENUE_ITEMS = {
   diveBar:["water","granola","earplugs","flask","herbs"],
   theater:["water","granola","earplugs","flask","herbs"],
@@ -378,7 +386,7 @@ interface Wook { id: number; x: number; y: number; }
 interface Dealer { id: number; x: number; y: number; }
 interface WookEffect { cash?: number; vibe?: number; hydration?: number; steps?: number; }
 interface Stats { hydration: number; energy: number; vibe: number; cash: number; }
-interface HomieOption { label: string; desc: string; effect: Partial<Stats>; log?: string; riskAdd?: Item; shield?: boolean; }
+interface HomieOption { label: string; desc: string; effect: Partial<Stats>; log?: string; riskAdd?: Item; shield?: boolean; buzz?: number; }
 type Modal =
   | { type: "security"; item: Item; newStrikes: number }
   | { type: "tile"; tile: number }
@@ -501,6 +509,7 @@ export default function FestivalSurvivor() {
   const [modalCursor, setModalCursor] = useState(0);
   const [inventoryCursor, setInventoryCursor] = useState(0);
   const [bladder, setBladder] = useState(0);
+  const [buzz, setBuzz] = useState(0);
   const [headyPoints, setHeadyPoints] = useState(0);
   const [currentPhase, setCurrentPhase] = useState<SetPhase | null>(null);
   const [arrivalStep, setArrivalStep] = useState<number | null>(null);
@@ -743,6 +752,7 @@ export default function FestivalSurvivor() {
     setHomieCooldown(0);
     setCrewShield(false);
     setBladder(0);
+    setBuzz(0);
     vibeMilestonesRef.current=new Set();
     setHeadyPoints(0); headyPointsRef.current=0;
     setCurrentPhase(null); currentPhaseRef.current=null;
@@ -895,7 +905,7 @@ export default function FestivalSurvivor() {
     options.push(
       {label:"🌯 Veggie burrito",desc:`${homie} appears with a burrito`,effect:{energy:25},log:`🌯 ${homie} came through with a veggie burrito! +25 energy`},
       {label:"💧 Waters",desc:`${homie} hands you cold waters`,effect:{hydration:35},log:`💧 ${homie} handed you ice cold waters! +35 hydration`},
-      {label:"🍺 Beer",desc:`${homie} grabs you a cold one`,effect:{vibe:10,hydration:-8},log:`🍺 ${homie} brought beers! +10 vibe`},
+      {label:"🍺 Beer",desc:`${homie} grabs you a cold one`,effect:{vibe:10,hydration:-8},buzz:12,log:`🍺 ${homie} brought beers! +10 vibe`},
     );
     if(vibe>=75) options.push(
       {label:"🥤 Electrolytes",desc:`${homie} drops off the good stuff`,effect:{hydration:40,energy:15},log:`🥤 ${homie} dropped off electrolytes! +40 hydration +15 energy`},
@@ -911,6 +921,7 @@ export default function FestivalSurvivor() {
   };
 
   const resolveHomie = (option: HomieOption) => {
+    if(option.buzz){ const bz=option.buzz; setBuzz(b=>Math.min(100,b+bz)); }
     if(option.effect&&Object.keys(option.effect).length>0){
       setStats(p=>{
         const n={...p} as Record<string,number>;
@@ -1016,7 +1027,7 @@ export default function FestivalSurvivor() {
         if(item){
           setStats(p=>{const n={...p};if(item.effect.hydration)n.hydration=Math.min(100,n.hydration+item.effect.hydration);if(item.effect.energy)n.energy=Math.min(100,n.energy+item.effect.energy);if(item.effect.vibe)n.vibe=Math.min(100,n.vibe+item.effect.vibe);return n;});
           const bd=ITEM_BLADDER[item.id]??0;
-          if(bd) setBladder(b=>Math.max(0,Math.min(100,b+bd)));
+          if(bd) setBladder(b=>Math.max(0,Math.min(100,b+bd))); const bz=ITEM_BUZZ[item.id]??0; if(bz) setBuzz(b=>Math.min(100,b+bz));
           setInventory(p=>p.filter((_,j)=>j!==inventoryCursor));
           addLog(`${item.emoji} Used ${item.name}`);
           setInventoryCursor(c=>Math.max(0,c-1));
@@ -1063,6 +1074,7 @@ export default function FestivalSurvivor() {
     const hd=baseDrain*crowdMult;
     const ed=(avatar?.id==="raver"?0.15:0.2)*crowdMult;
     const vibeGain=atStage?0.1*mult:-0.05;
+    setBuzz(b=>Math.max(0,b-0.25));
     setStats(p=>({
       ...p,
       hydration:Math.max(0,p.hydration-hd),
@@ -1123,7 +1135,7 @@ export default function FestivalSurvivor() {
       else addLog("😬 Not enough cash.");
     }
     if(tile===T.VENDOR&&action==="beer"){
-      if(statsRef.current.cash>=14){ setStats(p=>({...p,vibe:Math.min(100,p.vibe+10),hydration:Math.max(0,p.hydration-10),cash:p.cash-14})); setBladder(b=>Math.min(100,b+25)); addLog("🍺 Beer! +10 vibe, -$14 🚽↑"); }
+      if(statsRef.current.cash>=14){ setStats(p=>({...p,vibe:Math.min(100,p.vibe+10),hydration:Math.max(0,p.hydration-10),cash:p.cash-14})); setBladder(b=>Math.min(100,b+25)); setBuzz(b=>Math.min(100,b+BEER_BUZZ)); addLog("🍺 Beer! +10 vibe, -$14 🚽↑"); }
       else addLog("😬 Not enough cash.");
     }
     if(tile===T.VENDOR&&(action==="burrito"||action==="beer")) advanceTut(TUT.BAR);
@@ -1181,7 +1193,7 @@ export default function FestivalSurvivor() {
       return n;
     });
     const bd=ITEM_BLADDER[item.id]??0;
-    if(bd) setBladder(b=>Math.max(0,Math.min(100,b+bd)));
+    if(bd) setBladder(b=>Math.max(0,Math.min(100,b+bd))); const bz=ITEM_BUZZ[item.id]??0; if(bz) setBuzz(b=>Math.min(100,b+bz));
     addLog(`${item.emoji} Bought ${item.name} for $${price}`);
   };
 
@@ -1573,6 +1585,7 @@ export default function FestivalSurvivor() {
               <StatBar label="✨ HEADY" value={headyPoints} color="#aa44ff"/>
               <div style={{marginTop:6,display:"flex",flexDirection:"column",gap:3}}>
                 <div style={{color:"#555",fontSize:7}}>progress: {steps}/{venue.stepGoal}</div>
+                {buzz>=15&&<div style={{color:buzz<40?"#f0e080":buzz<70?"#ffa050":"#ff70f0",fontSize:7}}>🍺 {buzzLabel(buzz)}</div>}
                 {currentPhase&&<div style={{color:"#aa44ff",fontSize:7}}>
                   {currentPhase.isHeadliner?"🎸 "+currentPhase.name+" in progress":
                    currentPhase.headyMult>0?"🎵 Opener: "+currentPhase.name:
@@ -1645,7 +1658,7 @@ export default function FestivalSurvivor() {
                       return n;
                     });
                     const bd=ITEM_BLADDER[item.id]??0;
-                    if(bd) setBladder(b=>Math.max(0,Math.min(100,b+bd)));
+                    if(bd) setBladder(b=>Math.max(0,Math.min(100,b+bd))); const bz=ITEM_BUZZ[item.id]??0; if(bz) setBuzz(b=>Math.min(100,b+bz));
                     setInventory(p=>p.filter((_,j)=>j!==i));
                     addLog(`${item.emoji} Used ${item.name}`);
                   }} style={{background:"transparent",border:"1px solid #444",color:"#aaa",padding:"4px 8px",fontSize:7,fontFamily:"'Press Start 2P',monospace",cursor:"pointer"}}>USE</button>
@@ -1813,7 +1826,8 @@ export default function FestivalSurvivor() {
         {modal?.type==="porta"&&(
           <PortaPotty
             bladder={bladder}
-            wobble={1+(stats.vibe>80?0.6:0)+(bladder>85?0.6:0)}
+            wobble={0.5+buzz/100*1.3+(bladder>85?0.3:0)}
+            buzz={buzzLabel(buzz)}
             indoor={venue.key==="diveBar"||venue.key==="theater"}
             avatarId={avatar?.id??"dreads"}
             onDone={handlePortaDone}

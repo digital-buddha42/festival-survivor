@@ -13,6 +13,7 @@ export interface PortaResult {
 interface Props {
   bladder: number;
   wobble: number;
+  buzz: string;
   indoor: boolean;
   avatarId: string;
   onDone: (r: PortaResult) => void;
@@ -74,7 +75,7 @@ function createState(bladder: number, wobble: number): St {
     queue, waited: 0, quip: "You join the line. It is not moving.", cut: false, doorOpen: 0,
     cond, flies,
     ax: BOWL.x, ay: BOWL.y, vx: 0, vy: 0, holding: false,
-    relief: 0, need: 90 + bladder * 2.2, breath: 100, gasps: 0, mess: 0,
+    relief: 0, need: 70 + bladder * 1.6, breath: 100, gasps: 0, mess: 0,
     shake: 0, flash: 0, bangs: Math.random() < 0.7 ? [120 + Math.floor(Math.random() * 120)] : [], bangText: 0,
     splashes: [], wobble, result: null,
   };
@@ -115,18 +116,18 @@ function step(st: St, keys: Record<string, boolean>) {
   st.vx += ((Math.random() - 0.5) * 0.4 + Math.sin(st.t * 0.035) * 0.09) * st.wobble;
   st.vy += ((Math.random() - 0.5) * 0.28 + Math.cos(st.t * 0.027) * 0.06) * st.wobble;
   st.vx *= 0.92; st.vy *= 0.92;
-  st.ax = Math.max(14, Math.min(W - 14, st.ax + st.vx + (R ? 1 : 0) - (L ? 1 : 0)));
-  st.ay = Math.max(46, Math.min(H - 20, st.ay + st.vy + (D ? 0.8 : 0) - (U ? 0.8 : 0)));
+  st.ax = Math.max(14, Math.min(W - 14, st.ax + st.vx + (R ? 1.3 : 0) - (L ? 1.3 : 0)));
+  st.ay = Math.max(46, Math.min(H - 20, st.ay + st.vy + (D ? 1 : 0) - (U ? 1 : 0)));
   st.holding = !!keys[" "];
   if (st.holding) {
     const dx = (st.ax - BOWL.x) / BOWL.rx, dy = (st.ay - BOWL.y) / BOWL.ry;
-    if (dx * dx + dy * dy <= 1) st.relief = Math.min(1, st.relief + 1 / st.need);
+    if (dx * dx + dy * dy <= 1.35) st.relief = Math.min(1, st.relief + 1 / st.need);
     else {
       st.mess += 0.4;
       if (st.t % 2 === 0) st.splashes.push({ x: st.ax, y: st.ay, vx: (Math.random() - 0.5) * 2.4, vy: -Math.random() * 1.8, life: 1 });
     }
   }
-  st.breath -= 0.17 * st.cond.breath;
+  st.breath -= 0.12 * st.cond.breath;
   if (st.breath <= 0) { st.gasps++; st.breath = 60; st.flash = 26; st.shake = 18; }
   if (st.bangs.length && st.phaseT === st.bangs[0]) {
     st.bangs.shift(); st.shake = 30; st.bangText = 90;
@@ -308,7 +309,7 @@ function drawGraffiti(ctx: CanvasRenderingContext2D, st: St) {
   });
 }
 
-function drawHud(ctx: CanvasRenderingContext2D, st: St, indoor: boolean) {
+function drawHud(ctx: CanvasRenderingContext2D, st: St, indoor: boolean, buzz: string) {
   if (st.phase !== "line") drawGraffiti(ctx, st);
   const place = indoor ? "THE BATHROOM LINE" : "THE PORTA-JOHN LINE";
   if (st.phase === "line") {
@@ -329,6 +330,9 @@ function drawHud(ctx: CanvasRenderingContext2D, st: St, indoor: boolean) {
     bar(ctx, "RELIEF", st.relief, "#f0d840", 20, 18);
     bar(ctx, "BREATH", st.breath / 100, st.breath < 25 ? "#ff5050" : "#60c8f0", 20, 38);
     bar(ctx, "MESS", st.mess / 60, "#a0783a", 20, 58);
+    ctx.fillStyle = "rgba(10,8,20,0.75)"; ctx.fillRect(W * S - 190, 10, 180, 30);
+    ctx.font = "10px 'Press Start 2P', monospace"; ctx.fillStyle = buzz === "Sober" ? "#a0f0a0" : buzz === "Buzzed" ? "#f0e080" : buzz === "Drunk" ? "#ffa050" : "#ff70f0";
+    ctx.textBaseline = "middle"; ctx.fillText(`YOU: ${buzz.toUpperCase()}`, W * S - 178, 26);
     if (st.flash > 0) {
       ctx.font = "16px 'Press Start 2P', monospace"; ctx.fillStyle = "#c8ff80"; ctx.textBaseline = "middle";
       ctx.fillText("*GASP* YOU BREATHED IN.", 150, H * S / 2 - 90);
@@ -364,7 +368,7 @@ function drawHud(ctx: CanvasRenderingContext2D, st: St, indoor: boolean) {
   }
 }
 
-export default function PortaPotty({ bladder, wobble, indoor, avatarId, onDone }: Props) {
+export default function PortaPotty({ bladder, wobble, buzz, indoor, avatarId, onDone }: Props) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const doneRef = useRef(onDone);
   doneRef.current = onDone;
@@ -409,7 +413,7 @@ export default function PortaPotty({ bladder, wobble, indoor, avatarId, onDone }
       ctx.fillStyle = "#000"; ctx.fillRect(0, 0, W * S, H * S);
       const sx = st.shake ? Math.round((Math.random() - 0.5) * 10) : 0, sy = st.shake ? Math.round((Math.random() - 0.5) * 10) : 0;
       ctx.drawImage(buf, 0, 0, W, H, sx, sy, W * S, H * S);
-      drawHud(ctx, st, indoor);
+      drawHud(ctx, st, indoor, buzz);
       raf = requestAnimationFrame(loop);
     };
     raf = requestAnimationFrame(loop);

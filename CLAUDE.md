@@ -76,7 +76,8 @@ Rendering flow in App.tsx: a `useEffect` builds `renderDataRef` (map, positions,
 Using a PORTA tile opens `src/ui/PortaPotty.tsx` (modal type `porta`) instead of instantly emptying the bladder. It has its own canvas, RAF loop and window key listeners; `handleKey` ignores input while it's open.
 - **Line:** 2–4 fans ahead, one goes in every ~1.3s with a quip. C cuts the line (-10 vibe)
 - **Door:** a random condition (pristine, no TP, busted light, flies, heat) changes breath drain, fly count and visibility
-- **Inside:** hold Space to go, arrows steer a wobbling aim; relief only fills on target, misses add mess and splashes; breath drains and a gasp costs vibe; a random door bang shakes your aim. Wobble rises with high vibe and an urgent bladder
+- **Inside:** hold Space to go, arrows steer a wobbling aim; relief only fills on target, misses add mess and splashes; breath drains and a gasp costs vibe; a random door bang shakes your aim. Wobble = `0.5 + buzz/100*1.3` (+0.3 if bladder > 85), so sober is easy and cosmic is a fight
+- **Buzz** (0–100, state `buzz`): beers +15 (crew beers +12), and per-item amounts in `ITEM_BUZZ` (flask 20, herbs 15, shrooms 30, molly 25). Wears off 0.25 per step. `buzzLabel()` gives Sober / Buzzed / Drunk / Cosmic, shown in the sidebar and the bathroom HUD
 - **Report:** rating line, then `handlePortaDone` empties the bladder, applies the vibe change and adds the minutes to the show clock (2 per person in line + 3 inside), so a mid-headliner trip costs you
 - Indoor venues (dive bar, theater) get a tiled bathroom; outdoor venues get blue porta-johns. Music is muffled through a lowpass while inside (`Music.setMuffled`)
 
