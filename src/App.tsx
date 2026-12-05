@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback, useRef } from "react";
 import { drawFrame, createAnim, messagesIdle, AnimState, RenderData, CANVAS_W, CANVAS_H, MOBILE_CANVAS_W, MOBILE_CANVAS_H } from "./pixel/renderer";
-import { Music } from "./audio/music";
+import { Music, Sfx } from "./audio/music";
 import PortaPotty, { PortaResult } from "./ui/PortaPotty";
 
 const COLS = 20, ROWS = 15;
@@ -584,6 +584,8 @@ export default function FestivalSurvivor() {
   const securityCooldownRef = useRef(0);
   const logSeqRef = useRef(0);
   const musicRef = useRef<Music | null>(null);
+  const sfx = (n: Sfx) => musicRef.current?.sfx(n);
+  const lastBumpRef = useRef(0);
   const streakRef = useRef(0);
   const [layout, setLayout] = useState<Layout>(()=>getLayout());
   const touchUiRef = useRef(false);
@@ -760,6 +762,7 @@ export default function FestivalSurvivor() {
         if(tutRef.current!==TUT.SECURITY) return;
         setInventory(inv=>inv.filter(i=>i.id!=="flask"));
         setStats(st=>({...st,cash:Math.max(0,st.cash-15)}));
+        sfx("whistle");
         addLog("👮 Security found the flask. Confiscated, plus a $15 fine.");
         setGuards(gs=>gs.map(g=>({...g,pathIdx:0,pathDir:1,x:g.path[0][0],y:g.path[0][1]})));
         securityCooldownRef.current=Date.now()+5000;
@@ -904,6 +907,7 @@ export default function FestivalSurvivor() {
     for(const w of wooks){
       if(w.x===playerPos.x&&w.y===playerPos.y){
         if(tutRef.current===TUT.WOOK){
+          sfx("wook");
           setStats(p=>({...p,cash:Math.max(0,p.cash-6),vibe:Math.max(0,p.vibe-5)}));
           addLog(`🧟 "Heyyy maaan, can I bum a smoke?" He wanders off with half your pack of cigarettes. -$6, -5 vibe`);
           setWooks(prev=>prev.map(wk=>wk.id===w.id?{...wk,x:17,y:8}:wk));
@@ -919,6 +923,7 @@ export default function FestivalSurvivor() {
         const resist=avatar?.id==="hippie"&&Math.random()<0.2;
         if(!resist){
           const enc=WOOK_ENCOUNTERS[Math.floor(Math.random()*WOOK_ENCOUNTERS.length)];
+          sfx("wook");
           setStats(p=>{
             const n={...p};
             if(enc.effect.cash) n.cash=Math.max(0,n.cash+enc.effect.cash);
@@ -943,11 +948,13 @@ export default function FestivalSurvivor() {
     if(redItems.length>0){
       const newStrikes=strikes+1;
       setStrikes(newStrikes);
+      sfx("whistle");
       setModal({type:"security",item:redItems[0],newStrikes});
     } else if(yellowItems.length>0){
       const item=yellowItems[0];
       setInventory(p=>p.filter(i=>i.id!==item.id));
       setStats(p=>({...p,cash:Math.max(0,p.cash-30)}));
+      sfx("whistle");
       addLog(`👮 Security found your ${item.name}. Confiscated, $30 fine.`);
     } else {
       addLog("👮 Security looked you over. You're clean.");
@@ -974,6 +981,7 @@ export default function FestivalSurvivor() {
       {label:"🍄 The good stuff",desc:`${homie} whispers "trust me"`,effect:{},riskAdd:{id:"shrooms",name:"Magic Mushrooms",emoji:"🍄",risk:2,riskLabel:"🔴",weight:1,effect:{vibe:50,energy:-10},price:40,desc:"For the journey"},log:`🍄 ${homie} came through with the GOOD stuff.`},
       {label:"✨ Full send",desc:`${homie} + the whole crew show up`,effect:{vibe:25,energy:20,hydration:25},log:`✨ The whole crew rallied! Full stat boost.`},
     );
+    sfx("phone");
     setModal({type:"homie",homie,options});
     setHomieCooldown(20);
   };
@@ -1063,7 +1071,7 @@ export default function FestivalSurvivor() {
     }
     if(modal){
       if(e.key==="ArrowUp"||e.key==="w"){
-        e.preventDefault(); setModalCursor(c=>Math.max(0,c-1)); return;
+        e.preventDefault(); sfx("select"); setModalCursor(c=>Math.max(0,c-1)); return;
       }
       if(e.key==="ArrowDown"||e.key==="s"){
         e.preventDefault();
@@ -1072,7 +1080,7 @@ export default function FestivalSurvivor() {
         else if(modal.type==="dealer"&&venue) max=(VENUE_ITEMS[venue.key as keyof typeof VENUE_ITEMS]||[]).length+inventory.length;
         else if(modal.type==="homie") max=modal.options.length;
         else if(modal.type==="boredom"){const ev=BOREDOM_EVENTS[modal.idx];if(ev.yesStats||ev.yesMove||ev.noSecurity) max=1;}
-        setModalCursor(c=>Math.min(max,c+1)); return;
+        sfx("select"); setModalCursor(c=>Math.min(max,c+1)); return;
       }
       return;
     }
@@ -1107,7 +1115,10 @@ export default function FestivalSurvivor() {
     const prev=posRef.current;
     const newX=prev.x+dir.dx, newY=prev.y+dir.dy;
     if(newX<0||newX>=COLS||newY<0||newY>=ROWS) return;
-    if(!venue||venue.map[newY][newX]===T.WALL) return;
+    if(!venue||venue.map[newY][newX]===T.WALL){
+      if(Date.now()-lastBumpRef.current>400){ lastBumpRef.current=Date.now(); sfx("bump"); }
+      return;
+    }
     posRef.current={x:newX,y:newY};
     setPlayerPos({x:newX,y:newY});
     const clockFrozen=tutRef.current!==null&&tutRef.current<TUT.ZONE;
@@ -1149,6 +1160,7 @@ export default function FestivalSurvivor() {
     if(venue.map[newY][newX]===T.GRASS&&Math.random()<0.025){
       const found=1+Math.floor(Math.random()*5);
       setStats(p=>({...p,cash:p.cash+found}));
+      sfx("coin");
       addLog(`💵 Found $${found} crumpled in the grass!`);
     }
     if(tutRef.current!==null){
@@ -1183,7 +1195,7 @@ export default function FestivalSurvivor() {
     if(modal.type==="security"){
       setInventory(p=>p.filter(i=>i.risk<2));
       addLog(`👮 Strike ${modal.newStrikes}/3. Red items confiscated.`);
-      if(modal.newStrikes>=3){ setModal(null); setScreen("busted"); return; }
+      if(modal.newStrikes>=3){ setModal(null); sfx("sad"); setScreen("busted"); return; }
     }
     if(modal.type==="boredom"){
       const ev=BOREDOM_EVENTS[modal.idx];
@@ -1194,7 +1206,7 @@ export default function FestivalSurvivor() {
     }
     setModal(null);
     setTimeout(()=>{
-      if(statsRef.current.hydration<=0||statsRef.current.energy<=0) setScreen("gameover");
+      if(statsRef.current.hydration<=0||statsRef.current.energy<=0){ sfx("sad"); setScreen("gameover"); }
       if(venue&&stepRef.current>=nightEnd(venue.key)) endTheNight();
     },100);
   };
@@ -1205,17 +1217,18 @@ export default function FestivalSurvivor() {
     if(tile===T.WATER&&action==="drink"){
       setStats(p=>({...p,hydration:Math.min(100,p.hydration+40)}));
       setBladder(b=>Math.min(100,b+20));
+      sfx("gulp");
       addLog("💧 Refilled at the water station! +40 hydration");
       advanceTut(TUT.WATER);
     }
     if(tile===T.VENDOR&&action==="burrito"){
       const cost=avatar?.id==="cowboy"?6:8;
-      if(statsRef.current.cash>=cost){ setStats(p=>({...p,energy:Math.min(100,p.energy+20),cash:p.cash-cost})); addLog(`🌮 Burrito! +20 energy, -$${cost}`); }
-      else addLog("😬 Not enough cash.");
+      if(statsRef.current.cash>=cost){ setStats(p=>({...p,energy:Math.min(100,p.energy+20),cash:p.cash-cost})); sfx("coin"); addLog(`🌮 Burrito! +20 energy, -$${cost}`); }
+      else { sfx("bump"); addLog("😬 Not enough cash."); }
     }
     if(tile===T.VENDOR&&action==="beer"){
-      if(statsRef.current.cash>=14){ setStats(p=>({...p,vibe:Math.min(100,p.vibe+10),hydration:Math.max(0,p.hydration-10),cash:p.cash-14})); setBladder(b=>Math.min(100,b+25)); setBuzz(b=>Math.min(100,b+BEER_BUZZ)); addLog("🍺 Beer! +10 vibe, -$14 🚽↑"); }
-      else addLog("😬 Not enough cash.");
+      if(statsRef.current.cash>=14){ setStats(p=>({...p,vibe:Math.min(100,p.vibe+10),hydration:Math.max(0,p.hydration-10),cash:p.cash-14})); setBladder(b=>Math.min(100,b+25)); setBuzz(b=>Math.min(100,b+BEER_BUZZ)); sfx("beer"); addLog("🍺 Beer! +10 vibe, -$14 🚽↑"); }
+      else { sfx("bump"); addLog("😬 Not enough cash."); }
     }
     if(tile===T.VENDOR&&(action==="burrito"||action==="beer")) advanceTut(TUT.BAR);
     if(tile===T.TENT&&action==="rest"){
@@ -1241,12 +1254,14 @@ export default function FestivalSurvivor() {
       setStats(p=>({...p,energy:Math.max(0,p.energy-12),cash:p.cash+earned}));
       stepRef.current+=timeCost;
       setSteps(s=>s+timeCost);
+      sfx("coin");
       addLog(`🎸 Worked the lot! Sold a miracle — +$${earned}, -12 energy`);
     }
     setModal(null);
   };
 
   const handlePortaDone = (r: PortaResult) => {
+    if(r.relieved>0.5) sfx("flush");
     setBladder(b=>Math.max(0,Math.round(b*(1-r.relieved))));
     setStats(p=>({...p,vibe:Math.max(0,Math.min(100,p.vibe+r.vibeDelta)),energy:Math.min(100,p.energy+(r.relieved>0.5?5:0))}));
     const clockFrozen=tutRef.current!==null&&tutRef.current<TUT.ZONE;
@@ -1261,7 +1276,7 @@ export default function FestivalSurvivor() {
     if(!item) return;
     const disc=(avatar?.id==="dreads"&&item.risk>0)||(avatar?.id==="cowboy"&&item.risk===0)?0.9:1;
     const price=Math.round(item.price*disc);
-    if(statsRef.current.cash<price){ addLog("💸 Not enough cash."); return; }
+    if(statsRef.current.cash<price){ sfx("bump"); addLog("💸 Not enough cash."); return; }
     if(inventory.length>=8){ addLog("🎒 Inventory full!"); return; }
     setInventory(p=>[...p,{...item,uid:Date.now()+Math.random()}]);
     setStats(p=>{
@@ -1273,6 +1288,7 @@ export default function FestivalSurvivor() {
     });
     const bd=ITEM_BLADDER[item.id]??0;
     if(bd) setBladder(b=>Math.max(0,Math.min(100,b+bd))); const bz=ITEM_BUZZ[item.id]??0; if(bz) setBuzz(b=>Math.min(100,b+bz));
+    sfx("coin");
     addLog(`${item.emoji} Bought ${item.name} for $${price}`);
   };
 
@@ -1281,6 +1297,7 @@ export default function FestivalSurvivor() {
     const earned=Math.max(1,Math.round(item.price*mult));
     setInventory(p=>p.filter(i=>i.uid!==item.uid));
     setStats(p=>({...p,cash:p.cash+earned}));
+    sfx("coin");
     addLog(`${item.emoji} Sold ${item.name} to dealer — +$${earned}`);
   };
 
@@ -1304,6 +1321,7 @@ export default function FestivalSurvivor() {
       setNewBest(prevBest===undefined||h>prevBest);
       if(prevBest===undefined||h>prevBest) setBestHeady(b=>({...b,[venue.key]:h}));
     }
+    sfx("fanfare");
     const earned=(venue?.repReward??0)+(strikes===0?15:0)+(stats.vibe>70?10:0)+(stats.cash>60?5:0);
     setRep(p=>p+earned);
     document.body.style.transition="opacity 0.2s linear";
@@ -1430,7 +1448,7 @@ export default function FestivalSurvivor() {
 
   useEffect(()=>{
     if(screen==="game"&&venue){
-      if((stats.hydration<=0||stats.energy<=0)&&!showOverRef.current) setScreen("gameover");
+      if((stats.hydration<=0||stats.energy<=0)&&!showOverRef.current){ sfx("sad"); setScreen("gameover"); }
       if(steps>=nightEnd(venue.key)) endTheNight();
       if(bladder>=100&&!modal){
         setBladder(0);
@@ -1444,6 +1462,7 @@ export default function FestivalSurvivor() {
           if(stats.vibe>=t&&!vibeMilestonesRef.current.has(t)){
             vibeMilestonesRef.current.add(t);
             setStats(p=>({...p,cash:p.cash+b}));
+            sfx("coin");
             addLog(`🎵 ${t}% vibe! Vibes pay the bills: +$${b}`);
             break;
           }
@@ -1657,7 +1676,7 @@ export default function FestivalSurvivor() {
     const centerButtons=(
       <div style={{display:"flex",flexDirection:"column",alignItems:"center",gap:6}}>
         <button {...tapProps(()=>pressKey("p"))} style={smallBtn}>{modal?.type==="pause"?"RESUME":"PAUSE"}</button>
-        <button {...tapProps(()=>pressKey("m"))} style={{...smallBtn,color:muted?"#555":"#aaa"}}>{muted?"MUSIC OFF":"MUSIC ON"}</button>
+        <button {...tapProps(()=>pressKey("m"))} style={{...smallBtn,color:muted?"#555":"#aaa"}}>{muted?"SOUND OFF":"SOUND ON"}</button>
         {stats.vibe>=60&&homieCooldown<=0
           ? <button {...tapProps(callHomies)} style={{...smallBtn,borderColor:"#00ff88",color:"#00ff88"}}>📱 CREW</button>
           : <span style={{color:"#444",fontSize:6,textAlign:"center",lineHeight:1.6}}>{homieCooldown>0?`CREW IN ${homieCooldown}`:`CREW AT 60 VIBE`}</span>}
@@ -1781,7 +1800,7 @@ export default function FestivalSurvivor() {
               <button onPointerDown={e=>{e.preventDefault();handleKey({key:" ",preventDefault:()=>{}});}} style={{width:128,height:28,background:"#111",border:"1px solid #333",color:"#aaa",cursor:"pointer",fontFamily:"'Press Start 2P',monospace",fontSize:7,marginTop:2}}>SPACE: INTERACT</button>
               <button onPointerDown={()=>setShowInventory(p=>!p)} style={{width:128,height:28,background:"#111",border:"1px solid #333",color:"#aaa",cursor:"pointer",fontFamily:"'Press Start 2P',monospace",fontSize:7}}>I: INVENTORY</button>
               <button onPointerDown={e=>{e.preventDefault();handleKey({key:"p",preventDefault:()=>{}});}} style={{width:128,height:28,background:"#111",border:"1px solid #333",color:"#aaa",cursor:"pointer",fontFamily:"'Press Start 2P',monospace",fontSize:7}}>{modal?.type==="pause"?"P: RESUME":"P: PAUSE"}</button>
-              <button onPointerDown={e=>{e.preventDefault();handleKey({key:"m",preventDefault:()=>{}});}} style={{width:128,height:28,background:"#111",border:"1px solid #333",color:muted?"#666":"#aaa",cursor:"pointer",fontFamily:"'Press Start 2P',monospace",fontSize:7}}>{muted?"M: MUSIC OFF":"M: MUSIC ON"}</button>
+              <button onPointerDown={e=>{e.preventDefault();handleKey({key:"m",preventDefault:()=>{}});}} style={{width:128,height:28,background:"#111",border:"1px solid #333",color:muted?"#666":"#aaa",cursor:"pointer",fontFamily:"'Press Start 2P',monospace",fontSize:7}}>{muted?"M: SOUND OFF":"M: SOUND ON"}</button>
             </div>
           </div>
 
@@ -2053,6 +2072,7 @@ export default function FestivalSurvivor() {
             indoor={venue.key==="diveBar"||venue.key==="theater"}
             avatarId={avatar?.id??"dreads"}
             touch={IS_TOUCH||layout!=="desktop"}
+            onSfx={sfx}
             onDone={handlePortaDone}
           />
         )}
@@ -2075,7 +2095,7 @@ export default function FestivalSurvivor() {
           <span>[SPC] INTERACT</span>
           <span>[I] INVENTORY</span>
           <span>[P] PAUSE</span>
-          <span>[M] {muted?"MUSIC OFF":"MUSIC ON"}</span>
+          <span>[M] {muted?"SOUND OFF":"SOUND ON"}</span>
         </div>}
       </div>
     );

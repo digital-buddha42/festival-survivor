@@ -17,6 +17,7 @@ interface Props {
   indoor: boolean;
   avatarId: string;
   touch: boolean;
+  onSfx: (name: "gasp" | "bang") => void;
   onDone: (r: PortaResult) => void;
 }
 
@@ -58,6 +59,7 @@ interface St {
   relief: number; need: number; breath: number; gasps: number; mess: number;
   shake: number; flash: number; bangs: number[]; bangText: number;
   splashes: Splash[]; wobble: number; result: PortaResult | null;
+  events: ("gasp" | "bang")[];
 }
 
 function pickCondition(): Cond {
@@ -81,7 +83,7 @@ function createState(bladder: number, wobble: number): St {
     ax: BOWL.x, ay: BOWL.y, vx: 0, vy: 0, holding: false,
     relief: 0, need: 70 + bladder * 1.6, breath: 100, gasps: 0, mess: 0,
     shake: 0, flash: 0, bangs: Math.random() < 0.7 ? [120 + Math.floor(Math.random() * 120)] : [], bangText: 0,
-    splashes: [], wobble, result: null,
+    splashes: [], wobble, result: null, events: [],
   };
 }
 
@@ -132,9 +134,9 @@ function step(st: St, keys: Record<string, boolean>) {
     }
   }
   st.breath -= 0.12 * st.cond.breath;
-  if (st.breath <= 0) { st.gasps++; st.breath = 60; st.flash = 26; st.shake = 18; }
+  if (st.breath <= 0) { st.gasps++; st.breath = 60; st.flash = 26; st.shake = 18; st.events.push("gasp"); }
   if (st.bangs.length && st.phaseT === st.bangs[0]) {
-    st.bangs.shift(); st.shake = 30; st.bangText = 90;
+    st.bangs.shift(); st.shake = 30; st.bangText = 90; st.events.push("bang");
     st.vx += (Math.random() - 0.5) * 6; st.vy += (Math.random() - 0.5) * 4;
   }
   for (let i = st.splashes.length - 1; i >= 0; i--) {
@@ -393,12 +395,14 @@ function touchBtn(color: string): React.CSSProperties {
   return { background: "transparent", border: `2px solid ${color}`, color, padding: "12px 18px", fontSize: 10, fontFamily: "'Press Start 2P', monospace", touchAction: "none", userSelect: "none", borderRadius: 6 };
 }
 
-export default function PortaPotty({ bladder, wobble, buzz, indoor, avatarId, touch, onDone }: Props) {
+export default function PortaPotty({ bladder, wobble, buzz, indoor, avatarId, touch, onSfx, onDone }: Props) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [uiPhase, setUiPhase] = useState<St["phase"]>("line");
   const actRef = useRef<{ cut: () => void; bail: () => void }>({ cut: () => {}, bail: () => {} });
   const doneRef = useRef(onDone);
   doneRef.current = onDone;
+  const sfxRef = useRef(onSfx);
+  sfxRef.current = onSfx;
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -462,6 +466,7 @@ export default function PortaPotty({ bladder, wobble, buzz, indoor, avatarId, to
     let raf = 0;
     const loop = () => {
       step(st, keys);
+      while (st.events.length) sfxRef.current(st.events.shift() as "gasp" | "bang");
       if (st.phase === "line") drawLine(g, st, indoor, avatarId); else drawInside(g, st, indoor);
       ctx.setTransform(1, 0, 0, 1, 0, 0);
       ctx.imageSmoothingEnabled = false;

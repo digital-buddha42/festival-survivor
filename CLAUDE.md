@@ -30,6 +30,7 @@ Everything lives in **`src/App.tsx`**:
 - Three songs as note data: `PRESHOW` (soft pad "house music" between sets), `OPENER` (laid-back Am–F–C–G groove), `HEADLINER` (D mixolydian D–C–G–D jam with drums, bass, pulse-wave lead and arpeggios)
 - A 25ms lookahead scheduler plays 16th-note steps; pulse waves are custom `PeriodicWave`s for a Game Boy tone
 - Crowd murmur bed plus a cheer swell when a set starts
+- `Music.sfx(name)` plays one-shot synthesized effects (gulp, coin, beer, whistle, wook, bump, select, confirm, flush, gasp, bang, fanfare, sad, phone) on a separate bus that skips the porta-john muffle. App calls `sfx()` at each event; the bathroom minigame reports gasp/bang through `onSfx`. M mutes music and effects ("SOUND ON/OFF")
 - App picks the track from the current `SetPhase` (pre-show/break → preshow; headliner or `headyMult >= 1` → headliner; other live sets → opener). Pause suspends the AudioContext; M toggles mute (saved in localStorage as `fs-muted`)
 - Browsers block audio until a user gesture, so `unlock()` is called from `initVenue` and `handleKey`
 

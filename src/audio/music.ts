@@ -1,6 +1,7 @@
 // Original chiptune soundtrack, synthesized live with Web Audio (no audio files, no licensing).
 
 export type Track = "preshow" | "opener" | "headliner";
+export type Sfx = "gulp" | "coin" | "beer" | "whistle" | "wook" | "bump" | "select" | "confirm" | "flush" | "gasp" | "bang" | "fanfare" | "sad" | "phone";
 
 type Note = [number, number, number]; // [16th step in bar, midi, length in 16ths]
 type Wave = "pulse25" | "pulse50" | "triangle";
@@ -108,6 +109,7 @@ export class Music {
   private master: GainNode | null = null;
   private muffle: BiquadFilterNode | null = null;
   private musicBus: GainNode | null = null;
+  private sfxBus: GainNode | null = null;
   private crowdGain: GainNode | null = null;
   private noise: AudioBuffer | null = null;
   private waves: Partial<Record<Wave, PeriodicWave>> = {};
@@ -132,6 +134,38 @@ export class Music {
   setMuted(m: boolean) {
     this.muted = m;
     if (this.ctx && this.master) this.master.gain.setTargetAtTime(m ? 0 : 0.55, this.ctx.currentTime, 0.05);
+    if (this.ctx && this.sfxBus) this.sfxBus.gain.setTargetAtTime(m ? 0 : 0.5, this.ctx.currentTime, 0.05);
+  }
+
+  /** One-shot sound effect. Skips the porta-john muffle so it's always crisp. */
+  sfx(name: Sfx) {
+    const ctx = this.ctx;
+    if (!ctx || !this.sfxBus || ctx.state !== "running") return;
+    const t = ctx.currentTime + 0.01;
+    const bus = this.sfxBus;
+    switch (name) {
+      case "gulp": [0, 0.1, 0.2].forEach((d, i) => this.blip(430 - i * 50, t + d, 0.08, "triangle", 0.5, 300 - i * 40)); break;
+      case "coin": this.blip(988, t, 0.07, "pulse50", 0.22); this.blip(1319, t + 0.07, 0.28, "pulse50", 0.22); break;
+      case "beer": this.noiseHit(t, 0.45, 0.25, "highpass", 3500, bus); [0.2, 0.3].forEach((d, i) => this.blip(400 - i * 60, t + d, 0.08, "triangle", 0.45, 300)); break;
+      case "whistle": [0, 0.3].forEach(d => this.blip(2100, t + d, 0.22, "triangle", 0.35, 2350, true)); break;
+      case "wook": this.blip(230, t, 0.35, "triangle", 0.5, 170); this.blip(200, t + 0.38, 0.45, "triangle", 0.5, 135); break;
+      case "bump": this.blip(95, t, 0.08, "triangle", 0.32, 60); break;
+      case "select": this.blip(660, t, 0.04, "pulse50", 0.18); break;
+      case "confirm": this.blip(880, t, 0.05, "pulse50", 0.2); this.blip(1320, t + 0.05, 0.09, "pulse50", 0.2); break;
+      case "flush": {
+        const src = ctx.createBufferSource(); src.buffer = this.noise;
+        const f = ctx.createBiquadFilter(); f.type = "bandpass"; f.Q.value = 1.2;
+        f.frequency.setValueAtTime(400, t); f.frequency.exponentialRampToValueAtTime(1600, t + 0.5); f.frequency.exponentialRampToValueAtTime(250, t + 1.4);
+        const g = ctx.createGain(); g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(0.5, t + 0.15); g.gain.linearRampToValueAtTime(0.0001, t + 1.5);
+        src.connect(f); f.connect(g); g.connect(bus); src.start(t); src.stop(t + 1.6);
+        break;
+      }
+      case "gasp": this.noiseHit(t, 0.3, 0.5, "bandpass", 1800, bus); break;
+      case "bang": [0, 0.16, 0.32].forEach(d => this.blip(75, t + d, 0.12, "triangle", 0.8, 50)); break;
+      case "fanfare": [72, 76, 79, 84].forEach((m, i) => this.blip(440 * Math.pow(2, (m - 69) / 12), t + i * 0.11, i === 3 ? 0.5 : 0.1, "pulse25", 0.22)); break;
+      case "sad": [67, 66, 65, 64].forEach((m, i) => this.blip(440 * Math.pow(2, (m - 69) / 12), t + i * 0.35, i === 3 ? 0.9 : 0.3, "triangle", 0.45, undefined, i === 3)); break;
+      case "phone": for (let i = 0; i < 6; i++) this.blip(i % 2 ? 1250 : 1500, t + i * 0.06, 0.05, "pulse50", 0.15); break;
+    }
   }
 
   /** Muffle everything, as if heard through a plastic porta-john wall. */
@@ -187,6 +221,9 @@ export class Music {
 
     this.musicBus = ctx.createGain();
     this.musicBus.connect(this.master);
+    this.sfxBus = ctx.createGain();
+    this.sfxBus.gain.value = this.muted ? 0 : 0.5;
+    this.sfxBus.connect(comp);
 
     const len = ctx.sampleRate * 2;
     this.noise = ctx.createBuffer(1, len, ctx.sampleRate);
@@ -297,6 +334,23 @@ export class Music {
     }
     o.connect(g); g.connect(this.musicBus as GainNode);
     o.start(t); o.stop(t + dur + 0.2);
+  }
+
+  private blip(freq: number, t: number, dur: number, wave: Wave, gain: number, slideTo?: number, vibrato = false) {
+    const ctx = this.ctx as AudioContext;
+    const o = this.osc(wave, freq, t);
+    if (slideTo) o.frequency.exponentialRampToValueAtTime(slideTo, t + dur);
+    if (vibrato) {
+      const lfo = ctx.createOscillator(); const depth = ctx.createGain();
+      lfo.frequency.value = 9; depth.gain.value = freq * 0.03;
+      lfo.connect(depth); depth.connect(o.frequency); lfo.start(t); lfo.stop(t + dur + 0.05);
+    }
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(gain, t + 0.005);
+    g.gain.setTargetAtTime(0.0001, t + dur * 0.8, 0.03);
+    o.connect(g); g.connect(this.sfxBus as GainNode);
+    o.start(t); o.stop(t + dur + 0.15);
   }
 
   private padTone(freq: number, t: number, dur: number) {
