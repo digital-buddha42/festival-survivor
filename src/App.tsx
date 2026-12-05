@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, useRef } from "react";
-import { drawFrame, createAnim, messagesIdle, AnimState, RenderData, CANVAS_W, CANVAS_H } from "./pixel/renderer";
+import { drawFrame, createAnim, messagesIdle, AnimState, RenderData, CANVAS_W, CANVAS_H, MOBILE_CANVAS_W, MOBILE_CANVAS_H } from "./pixel/renderer";
 import { Music } from "./audio/music";
 import PortaPotty, { PortaResult } from "./ui/PortaPotty";
 
@@ -376,6 +376,23 @@ const TUTORIAL_DONE = [
   `${MENTOR}: Watch your water and your bladder. Bathrooms are on the right. I'll be at the bar. Go have the night of your life, kid.`,
 ];
 
+type Layout = "desktop" | "portrait" | "landscape";
+function getLayout(): Layout {
+  const w = window.innerWidth, h = window.innerHeight;
+  if (w >= 900 && h >= 640) return "desktop";
+  return w > h ? "landscape" : "portrait";
+}
+// Rewrites keyboard instructions for touch players.
+function toTouch(t: string): string {
+  return t.replace(/the arrow keys \(or WASD\)/g, "the D-pad")
+    .replace(/Space\/Enter to interact, I for inventory, P to pause/g, "A to interact, B for your bag, PAUSE to pause")
+    .replace(/arrow keys/g, "D-pad")
+    .replace(/hit Space/g, "tap A")
+    .replace(/press Space/g, "tap A")
+    .replace(/\(Space\)/g, "(A)");
+}
+const IS_TOUCH = typeof window !== "undefined" && !!window.matchMedia && window.matchMedia("(pointer: coarse)").matches;
+
 const pf = `@import url('https://fonts.googleapis.com/css2?family=Press+Start+2P&display=swap');`;
 
 interface ItemEffect { hydration?: number; energy?: number; vibe?: number; cash?: number; }
@@ -539,6 +556,16 @@ export default function FestivalSurvivor() {
   const logSeqRef = useRef(0);
   const musicRef = useRef<Music | null>(null);
   const streakRef = useRef(0);
+  const [layout, setLayout] = useState<Layout>(()=>getLayout());
+  const touchUiRef = useRef(false);
+  touchUiRef.current = IS_TOUCH||layout!=="desktop";
+  const ctlText = (t: string) => touchUiRef.current?toTouch(t):t;
+  useEffect(()=>{
+    const onResize=()=>setLayout(getLayout());
+    window.addEventListener("resize",onResize);
+    window.addEventListener("orientationchange",onResize);
+    return ()=>{ window.removeEventListener("resize",onResize); window.removeEventListener("orientationchange",onResize); };
+  },[]);
   const [tut, setTut] = useState<number | null>(null);
   const tutRef = useRef<number | null>(null);
   const tutMovesRef = useRef(0);
@@ -620,7 +647,7 @@ export default function FestivalSurvivor() {
     };
     rafRef.current=requestAnimationFrame(loop);
     return()=>cancelAnimationFrame(rafRef.current);
-  },[screen]);
+  },[screen,layout]);
 
   useEffect(()=>{
     if(screen==="game") return;
@@ -716,7 +743,7 @@ export default function FestivalSurvivor() {
     const n=from+1;
     if(n<TUTORIAL_STEPS.length){
       setTutStep(n);
-      TUTORIAL_STEPS[n].say.forEach(addLog);
+      TUTORIAL_STEPS[n].say.map(ctlText).forEach(addLog);
       if(n===TUT.WOOK) startWookLesson();
       if(n===TUT.SECURITY) startSecurityLesson();
     }
@@ -770,12 +797,12 @@ export default function FestivalSurvivor() {
       setMentorPos({x:v.startPos.x+1,y:v.startPos.y});
       const say=TUTORIAL_STEPS[TUT.MOVE].say;
       logSeqRef.current+=say.length;
-      setLog(say.slice().reverse());
+      setLog(say.map(ctlText).reverse());
     } else {
       setTutStep(null);
       setMentorPos(null);
       logSeqRef.current+=2;
-      setLog([`Walk with the arrow keys. Space/Enter to interact, I for inventory, P to pause.`,`🎪 Welcome to ${v.name}!`]);
+      setLog([ctlText(`Walk with the arrow keys. Space/Enter to interact, I for inventory, P to pause.`),`🎪 Welcome to ${v.name}!`]);
     }
     setGuards(v.securityPaths.map((path,i)=>({
       id:i, pathIdx:0, pathDir:1,
@@ -1099,6 +1126,26 @@ export default function FestivalSurvivor() {
     }
   },[modal,showInventory,venue,dealers,avatar,modalCursor,inventory,inventoryCursor]);
 
+  // Touch controls: the D-pad repeats while held, and you can slide your thumb between directions.
+  const handleKeyRef = useRef(handleKey);
+  handleKeyRef.current = handleKey;
+  const repeatRef = useRef<number | null>(null);
+  const pressKey = (key: string) => handleKeyRef.current({key,preventDefault:()=>{}});
+  const stopHold = () => { if(repeatRef.current!==null){ window.clearInterval(repeatRef.current); repeatRef.current=null; } };
+  const startHold = (key: string) => { stopHold(); pressKey(key); repeatRef.current=window.setInterval(()=>pressKey(key),170); };
+  useEffect(()=>stopHold,[]);
+  const holdProps = (key: string) => ({
+    onPointerDown:(e: React.PointerEvent<HTMLElement>)=>{ e.preventDefault(); try { e.currentTarget.releasePointerCapture(e.pointerId); } catch(err) { /* not captured */ } startHold(key); },
+    onPointerEnter:(e: React.PointerEvent<HTMLElement>)=>{ if(e.pointerType!=="mouse"&&repeatRef.current!==null) startHold(key); },
+    onPointerUp:stopHold, onPointerLeave:stopHold, onPointerCancel:stopHold,
+    onContextMenu:(e: React.MouseEvent)=>e.preventDefault(),
+  });
+  const tapProps = (fn: ()=>void) => ({
+    onPointerDown:(e: React.PointerEvent<HTMLElement>)=>{ e.preventDefault(); fn(); },
+    onContextMenu:(e: React.MouseEvent)=>e.preventDefault(),
+  });
+  const pressB = () => pressKey(modal||showInventory?"Escape":"i");
+
   const resolveModal = () => {
     if(!modal) return;
     if(modal.type==="security"){
@@ -1380,7 +1427,7 @@ export default function FestivalSurvivor() {
         <h1 style={{color:"#ff6b35",fontSize:14,letterSpacing:4,marginBottom:40,textShadow:"0 0 20px #ff6b35"}}>SURVIVOR</h1>
         <p style={{color:"#666",fontSize:8,marginBottom:40,lineHeight:2}}>NAVIGATE THE GROUNDS<br/>AVOID WOOKS & SECURITY<br/>SURVIVE THE WEEKEND</p>
         <button onClick={()=>goTo("avatar")} style={{background:"transparent",border:"2px solid #00ff88",color:"#00ff88",padding:"12px 32px",fontSize:10,fontFamily:"'Press Start 2P',monospace",cursor:"pointer",letterSpacing:2,textShadow:"0 0 10px #00ff88",boxShadow:"0 0 20px #00ff8844"}}>▶ PRESS START</button>
-        <p style={{color:"#333",fontSize:7,marginTop:40}}>WASD/arrows • Space/Enter to interact • I = inventory</p>
+        <p style={{color:"#555",fontSize:7,marginTop:40,lineHeight:2}}>{IS_TOUCH?"D-pad to move • A to interact • B for your bag":"WASD/arrows • Space/Enter to interact • I = inventory"}</p>
       </div>
     </div>
   );
@@ -1523,12 +1570,130 @@ export default function FestivalSurvivor() {
 
   if(screen==="game"&&venue){
     const streakMult=Math.min(5,1+Math.floor(setStreak/4));
+    const landscape=layout==="landscape";
+
+    const padBtn:React.CSSProperties={background:"#23232b",border:"2px solid #3a3a46",color:"#d8d8e0",fontSize:16,display:"flex",alignItems:"center",justifyContent:"center",touchAction:"none",userSelect:"none",WebkitUserSelect:"none",borderRadius:6,padding:0,fontFamily:"'Press Start 2P',monospace"};
+    const dpadSize=landscape?132:146;
+    const dpad=(
+      <div style={{display:"grid",gridTemplateColumns:"1fr 1fr 1fr",gridTemplateRows:"1fr 1fr 1fr",width:dpadSize,height:dpadSize,gap:2,touchAction:"none"}}>
+        <div/>
+        <button aria-label="Up" {...holdProps("ArrowUp")} style={padBtn}>▲</button>
+        <div/>
+        <button aria-label="Left" {...holdProps("ArrowLeft")} style={padBtn}>◀</button>
+        <div style={{background:"#23232b",borderRadius:4}}/>
+        <button aria-label="Right" {...holdProps("ArrowRight")} style={padBtn}>▶</button>
+        <div/>
+        <button aria-label="Down" {...holdProps("ArrowDown")} style={padBtn}>▼</button>
+        <div/>
+      </div>
+    );
+    const roundBtn=(bg:string):React.CSSProperties=>({width:landscape?60:66,height:landscape?60:66,borderRadius:"50%",background:bg,border:"3px solid #1a1018",color:"#fff",fontSize:16,fontFamily:"'Press Start 2P',monospace",touchAction:"none",userSelect:"none",WebkitUserSelect:"none",boxShadow:"0 4px 0 #0a060a",padding:0});
+    const abButtons=(
+      <div style={{position:"relative",width:150,height:dpadSize,touchAction:"none"}}>
+        <div style={{position:"absolute",left:0,bottom:8,display:"flex",flexDirection:"column",alignItems:"center",gap:4}}>
+          <button aria-label="B: bag" {...tapProps(pressB)} style={roundBtn("#7a2a6a")}>B</button>
+          <span style={{color:"#777",fontSize:6}}>{modal||showInventory?"BACK":"BAG"}</span>
+        </div>
+        <div style={{position:"absolute",right:0,top:4,display:"flex",flexDirection:"column",alignItems:"center",gap:4}}>
+          <button aria-label="A: interact" {...tapProps(()=>pressKey(" "))} style={roundBtn("#a02a3a")}>A</button>
+          <span style={{color:"#777",fontSize:6}}>{modal?"OK":"USE"}</span>
+        </div>
+      </div>
+    );
+    const smallBtn:React.CSSProperties={background:"#18181e",border:"1px solid #3a3a46",color:"#aaa",fontSize:6,padding:"6px 8px",borderRadius:10,fontFamily:"'Press Start 2P',monospace",touchAction:"none",userSelect:"none",WebkitUserSelect:"none",letterSpacing:1};
+    const centerButtons=(
+      <div style={{display:"flex",flexDirection:"column",alignItems:"center",gap:6}}>
+        <button {...tapProps(()=>pressKey("p"))} style={smallBtn}>{modal?.type==="pause"?"RESUME":"PAUSE"}</button>
+        <button {...tapProps(()=>pressKey("m"))} style={{...smallBtn,color:muted?"#555":"#aaa"}}>{muted?"MUSIC OFF":"MUSIC ON"}</button>
+        {stats.vibe>=60&&homieCooldown<=0
+          ? <button {...tapProps(callHomies)} style={{...smallBtn,borderColor:"#00ff88",color:"#00ff88"}}>📱 CREW</button>
+          : <span style={{color:"#444",fontSize:6,textAlign:"center",lineHeight:1.6}}>{homieCooldown>0?`CREW IN ${homieCooldown}`:`CREW AT 60 VIBE`}</span>}
+      </div>
+    );
+    const miniStat=(icon:string,v:number,color:string)=>(
+      <div style={{display:"flex",flexDirection:"column",gap:3,minWidth:0}}>
+        <div style={{color:"#ccc",fontSize:7,whiteSpace:"nowrap"}}>{icon} {Math.round(v)}</div>
+        <div style={{height:5,background:"#222",borderRadius:2,overflow:"hidden"}}><div style={{width:`${Math.max(0,Math.min(100,v))}%`,height:"100%",background:color}}/></div>
+      </div>
+    );
+    const statStrip=(
+      <div style={{display:"flex",flexDirection:"column",gap:4,width:"100%"}}>
+        <div style={{display:"grid",gridTemplateColumns:"repeat(5,1fr)",gap:6}}>
+          {miniStat("💧",stats.hydration,stats.hydration<25?"#ff4444":stats.hydration<50?"#ffaa00":"#00aaff")}
+          {miniStat("⚡",stats.energy,stats.energy<25?"#ff4444":"#ffcc00")}
+          {miniStat("🎵",stats.vibe,"#00ff88")}
+          {miniStat("🚽",bladder,bladder>=90?"#ff4444":bladder>=70?"#ffaa00":"#4499ff")}
+          {miniStat("✨",headyPoints,"#aa44ff")}
+        </div>
+        <div style={{display:"flex",gap:10,flexWrap:"wrap",fontSize:6,color:"#888",lineHeight:1.6}}>
+          {inStageZone&&<span>{positionQuality>=90?"📍 SWEET SPOT":positionQuality>=55?"📍 RAIL":positionQuality>=40?"📍 GOOD SPOT":"📍 TOO FAR BACK"}</span>}
+          {buzz>=15&&<span style={{color:buzz<40?"#f0e080":buzz<70?"#ffa050":"#ff70f0"}}>🍺 {buzzLabel(buzz).toUpperCase()}</span>}
+          {setStreak>0&&<span style={{color:"#00ff88"}}>🎸 x{streakMult}</span>}
+          {crewShield&&<span style={{color:"#9933ff"}}>🛡️ SHIELD</span>}
+          <span>{steps}/{venue.stepGoal}</span>
+        </div>
+      </div>
+    );
+    const topBar=(
+      <div style={{width:"100%",display:"flex",justifyContent:"space-between",alignItems:"center",gap:8}}>
+        <div style={{color:"#00ff88",fontSize:8,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{venue.emoji} {venue.name}</div>
+        <div style={{display:"flex",gap:8,alignItems:"center",flexShrink:0}}>
+          {bladder>=75&&<span style={{color:bladder>=90?"#ff4444":"#ffaa00",fontSize:8,animation:bladder>=90?"blink 0.6s infinite":"none"}}>🚽!</span>}
+          <span style={{color:"#ff4444",fontSize:8}}>{"⚠️".repeat(strikes)}{"·".repeat(Math.max(0,3-strikes))}</span>
+          <span style={{color:"#ff6b35",fontSize:8}}>${stats.cash}</span>
+        </div>
+      </div>
+    );
+    const tutBanner=tut!==null&&(
+      <div style={{width:"100%",background:"#1a1600",border:"2px solid #ffd84a",padding:"6px 8px",display:"flex",alignItems:"center",gap:8,boxSizing:"border-box"}}>
+        <div style={{flex:1,minWidth:0}}>
+          <div style={{color:"#ffd84a",fontSize:6,letterSpacing:1,marginBottom:4}}>TUTORIAL {tut+1}/{TUTORIAL_STEPS.length}</div>
+          <div style={{color:"#fff",fontSize:7,lineHeight:1.6}}>▶ {ctlText(TUTORIAL_STEPS[tut].objective)}</div>
+        </div>
+        <button {...tapProps(skipTutorial)} style={{...smallBtn,fontSize:5,padding:"5px 6px",flexShrink:0}}>SKIP</button>
+      </div>
+    );
+    const mobileCanvas=(
+      <canvas ref={canvasRef} width={MOBILE_CANVAS_W} height={MOBILE_CANVAS_H}
+        style={landscape
+          ? {display:"block",height:"calc(100dvh - 56px)",maxHeight:"calc(100vh - 56px)",width:"auto",maxWidth:"100%",border:"3px solid #283040",borderRadius:4,imageRendering:"pixelated"}
+          : {display:"block",width:"100%",maxWidth:"calc(52dvh * 1.111)",height:"auto",margin:"0 auto",border:"3px solid #283040",borderRadius:4,imageRendering:"pixelated"}}/>
+    );
+    const mobileGame=landscape?(
+      <div style={{width:"100%",display:"flex",flexDirection:"column",gap:4,alignItems:"center"}}>
+        {topBar}
+        <div style={{width:"100%",display:"flex",alignItems:"center",justifyContent:"space-between",gap:8}}>
+          <div style={{display:"flex",flexDirection:"column",alignItems:"center",gap:10}}>{dpad}{centerButtons}</div>
+          <div style={{flex:1,minWidth:0,display:"flex",flexDirection:"column",alignItems:"center",gap:4}}>
+            {mobileCanvas}
+          </div>
+          <div style={{display:"flex",flexDirection:"column",alignItems:"center",gap:8,width:170}}>
+            {tutBanner}
+            {abButtons}
+            {statStrip}
+          </div>
+        </div>
+      </div>
+    ):(
+      <div style={{width:"100%",maxWidth:520,display:"flex",flexDirection:"column",gap:6}}>
+        {topBar}
+        {tutBanner}
+        {mobileCanvas}
+        {statStrip}
+        <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginTop:2,touchAction:"none"}}>
+          {dpad}
+          {centerButtons}
+          {abButtons}
+        </div>
+      </div>
+    );
 
     return (
-      <div style={{width:"100%",minHeight:"100vh",background:"#0a0a0a",display:"flex",flexDirection:"column",alignItems:"center",padding:10,fontFamily:"'Press Start 2P',monospace"}}
+      <div style={{width:"100%",minHeight:"100vh",background:"#0a0a0a",display:"flex",flexDirection:"column",alignItems:"center",padding:layout==="desktop"?10:"6px 8px",boxSizing:"border-box",fontFamily:"'Press Start 2P',monospace",outline:"none"}}
         tabIndex={0} ref={gameRef} onKeyDown={handleKey}>
         <style>{`${pf} @keyframes blink{0%,100%{opacity:1}50%{opacity:.3}} @keyframes fadeIn{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:translateY(0)}}`}</style>
 
+        {layout==="desktop"&&(<>
         {/* Header */}
         <div style={{width:"100%",maxWidth:900,display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:6}}>
           <div style={{color:"#00ff88",fontSize:9}}>{venue.emoji} {venue.name}</div>
@@ -1572,7 +1737,7 @@ export default function FestivalSurvivor() {
             {tut!==null&&(
               <div style={{background:"#1a1600",border:"2px solid #ffd84a",padding:10,boxShadow:"0 0 16px #ffd84a33"}}>
                 <div style={{color:"#ffd84a",fontSize:7,letterSpacing:2,marginBottom:6}}>TUTORIAL {tut+1}/{TUTORIAL_STEPS.length}</div>
-                <div style={{color:"#fff",fontSize:8,lineHeight:1.8,marginBottom:8}}>▶ {TUTORIAL_STEPS[tut].objective}</div>
+                <div style={{color:"#fff",fontSize:8,lineHeight:1.8,marginBottom:8}}>▶ {ctlText(TUTORIAL_STEPS[tut].objective)}</div>
                 <button onClick={skipTutorial} style={{background:"transparent",border:"1px solid #555",color:"#999",padding:"4px 8px",fontSize:6,fontFamily:"'Press Start 2P',monospace",cursor:"pointer"}}>SKIP TUTORIAL</button>
               </div>
             )}
@@ -1633,6 +1798,10 @@ export default function FestivalSurvivor() {
             <div style={{textAlign:"center",color:"#333",fontSize:7,padding:6}}>📵 GET YOUR VIBE UP TO CALL THE CREW ({Math.round(stats.vibe)}/60)</div>
           )}
         </div>
+
+        </>)}
+
+        {layout!=="desktop"&&mobileGame}
 
         {/* INVENTORY OVERLAY */}
         {showInventory&&(
@@ -1830,6 +1999,7 @@ export default function FestivalSurvivor() {
             buzz={buzzLabel(buzz)}
             indoor={venue.key==="diveBar"||venue.key==="theater"}
             avatarId={avatar?.id??"dreads"}
+            touch={IS_TOUCH||layout!=="desktop"}
             onDone={handlePortaDone}
           />
         )}
@@ -1847,13 +2017,13 @@ export default function FestivalSurvivor() {
         )}
 
         {/* HUD HINTS */}
-        <div style={{width:"100%",maxWidth:900,marginTop:4,display:"flex",justifyContent:"center",gap:16,color:"#777",fontSize:7,fontFamily:"'Press Start 2P',monospace",letterSpacing:1}}>
+        {layout==="desktop"&&<div style={{width:"100%",maxWidth:900,marginTop:4,display:"flex",justifyContent:"center",gap:16,color:"#777",fontSize:7,fontFamily:"'Press Start 2P',monospace",letterSpacing:1}}>
           <span>[↑↓←→] MOVE</span>
           <span>[SPC] INTERACT</span>
           <span>[I] INVENTORY</span>
           <span>[P] PAUSE</span>
           <span>[M] {muted?"MUSIC OFF":"MUSIC ON"}</span>
-        </div>
+        </div>}
       </div>
     );
   }

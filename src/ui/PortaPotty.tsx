@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { characterSprite } from "../pixel/renderer";
 
 // The bathroom minigame: wait in line, survive the door reveal, then aim and hold your breath.
@@ -16,10 +16,14 @@ interface Props {
   buzz: string;
   indoor: boolean;
   avatarId: string;
+  touch: boolean;
   onDone: (r: PortaResult) => void;
 }
 
 const W = 240, H = 176, S = 3;
+// HUD is drawn in logical units scaled by k so text stays readable when the canvas is shrunk on a phone.
+// CW/CH are the logical HUD width/height for the current frame.
+let CW = W * S, CH = H * S;
 const BOWL = { x: 120, y: 100, rx: 30, ry: 17 };
 
 interface Cond { id: string; weight: number; intro: string; breath: number; flies: number; dark: boolean; vibe: number; }
@@ -269,14 +273,14 @@ function wrap(ctx: CanvasRenderingContext2D, text: string, maxW: number): string
   return out;
 }
 
-function textBox(ctx: CanvasRenderingContext2D, text: string, y: number) {
-  const cw = W * S;
+function textBox(ctx: CanvasRenderingContext2D, text: string, y: number, fromBottom = false) {
   ctx.font = "12px 'Press Start 2P', monospace";
-  const lines = wrap(ctx, text, cw - 70);
+  const lines = wrap(ctx, text, CW - 70);
   const h = 34 + lines.length * 24;
-  box(ctx, 10, y, cw - 20, h);
+  const top = fromBottom ? y - h : y;
+  box(ctx, 10, top, CW - 20, h);
   ctx.fillStyle = "#202028"; ctx.textBaseline = "alphabetic";
-  lines.forEach((ln, i) => ctx.fillText(ln, 32, y + 32 + i * 24));
+  lines.forEach((ln, i) => ctx.fillText(ln, 32, top + 32 + i * 24));
 }
 
 function bar(ctx: CanvasRenderingContext2D, label: string, v: number, color: string, x: number, y: number) {
@@ -289,8 +293,12 @@ function bar(ctx: CanvasRenderingContext2D, label: string, v: number, color: str
 function hint(ctx: CanvasRenderingContext2D, text: string) {
   ctx.font = "10px 'Press Start 2P', monospace"; ctx.textBaseline = "alphabetic";
   const w = ctx.measureText(text).width + 24;
-  ctx.fillStyle = "rgba(10,8,20,0.8)"; ctx.fillRect((W * S - w) / 2, H * S - 34, w, 26);
-  ctx.fillStyle = "#f8f8f0"; ctx.fillText(text, (W * S - w) / 2 + 12, H * S - 16);
+  ctx.fillStyle = "rgba(10,8,20,0.8)"; ctx.fillRect((CW - w) / 2, CH - 34, w, 26);
+  ctx.fillStyle = "#f8f8f0"; ctx.fillText(text, (CW - w) / 2 + 12, CH - 16);
+}
+
+function centered(ctx: CanvasRenderingContext2D, text: string, y: number) {
+  ctx.fillText(text, Math.max(8, (CW - ctx.measureText(text).width) / 2), y);
 }
 
 const GRAFFITI_SPOTS = [[40, 250, -0.18, "#202020"], [560, 210, 0.12, "#c02040"], [70, 400, 0.08, "#1a6a20"], [600, 330, -0.1, "#202020"], [520, 120, 0.06, "#6a20a0"]] as const;
@@ -300,29 +308,33 @@ function drawGraffiti(ctx: CanvasRenderingContext2D, st: St) {
   ctx.font = "9px 'Press Start 2P', monospace";
   ctx.textBaseline = "middle";
   GRAFFITI_SPOTS.forEach(([x, y, rot, col], i) => {
+    const label = GRAFFITI[i % GRAFFITI.length];
+    const tx = Math.min(x * CW / (W * S), CW - ctx.measureText(label).width - 10);
     ctx.save();
-    ctx.translate(x, y); ctx.rotate(rot);
+    ctx.translate(Math.max(6, tx), y * CH / (H * S)); ctx.rotate(rot);
     ctx.fillStyle = col;
     ctx.globalAlpha = 0.75;
-    ctx.fillText(GRAFFITI[i % GRAFFITI.length], 0, 0);
+    ctx.fillText(label, 0, 0);
     ctx.restore();
   });
 }
 
-function drawHud(ctx: CanvasRenderingContext2D, st: St, indoor: boolean, buzz: string) {
+function drawHud(ctx: CanvasRenderingContext2D, st: St, indoor: boolean, buzz: string, touch: boolean) {
   if (st.phase !== "line") drawGraffiti(ctx, st);
   const place = indoor ? "THE BATHROOM LINE" : "THE PORTA-JOHN LINE";
   if (st.phase === "line") {
-    box(ctx, 10, 10, 330, 40);
-    ctx.font = "11px 'Press Start 2P', monospace"; ctx.fillStyle = "#202028"; ctx.textBaseline = "middle";
-    ctx.fillText(`${place}: ${st.queue.length} AHEAD`, 26, 30);
-    textBox(ctx, st.quip, H * S - 132);
-    hint(ctx, "[C] CUT THE LINE   [ESC] BAIL");
+    ctx.font = "11px 'Press Start 2P', monospace";
+    const title = `${place}: ${st.queue.length} AHEAD`;
+    box(ctx, 10, 10, Math.min(CW - 20, ctx.measureText(title).width + 34), 40);
+    ctx.fillStyle = "#202028"; ctx.textBaseline = "middle";
+    ctx.fillText(title, 26, 30);
+    textBox(ctx, st.quip, CH - (touch ? 12 : 44), true);
+    if (!touch) hint(ctx, "[C] CUT THE LINE   [ESC] BAIL");
     return;
   }
   if (st.phase === "enter") {
     textBox(ctx, `The door creaks open... ${st.cond.intro}`, 10);
-    hint(ctx, "[SPACE] STEP INSIDE");
+    hint(ctx, touch ? "TAP TO STEP INSIDE" : "[SPACE] STEP INSIDE");
     return;
   }
   if (st.phase === "inside") {
@@ -330,19 +342,22 @@ function drawHud(ctx: CanvasRenderingContext2D, st: St, indoor: boolean, buzz: s
     bar(ctx, "RELIEF", st.relief, "#f0d840", 20, 18);
     bar(ctx, "BREATH", st.breath / 100, st.breath < 25 ? "#ff5050" : "#60c8f0", 20, 38);
     bar(ctx, "MESS", st.mess / 60, "#a0783a", 20, 58);
-    ctx.fillStyle = "rgba(10,8,20,0.75)"; ctx.fillRect(W * S - 190, 10, 180, 30);
+    const narrow = CW < 560;
+    const bx = narrow ? 10 : CW - 190, by = narrow ? 84 : 10;
+    ctx.fillStyle = "rgba(10,8,20,0.75)"; ctx.fillRect(bx, by, 180, 30);
     ctx.font = "10px 'Press Start 2P', monospace"; ctx.fillStyle = buzz === "Sober" ? "#a0f0a0" : buzz === "Buzzed" ? "#f0e080" : buzz === "Drunk" ? "#ffa050" : "#ff70f0";
-    ctx.textBaseline = "middle"; ctx.fillText(`YOU: ${buzz.toUpperCase()}`, W * S - 178, 26);
+    ctx.textBaseline = "middle"; ctx.fillText(`YOU: ${buzz.toUpperCase()}`, bx + 12, by + 16);
     if (st.flash > 0) {
       ctx.font = "16px 'Press Start 2P', monospace"; ctx.fillStyle = "#c8ff80"; ctx.textBaseline = "middle";
-      ctx.fillText("*GASP* YOU BREATHED IN.", 150, H * S / 2 - 90);
+      centered(ctx, "*GASP*", CH / 2 - 100);
+      centered(ctx, "YOU BREATHED IN.", CH / 2 - 76);
     }
     if (st.bangText > 0) {
       ctx.font = "14px 'Press Start 2P', monospace"; ctx.fillStyle = "#ff6060"; ctx.textBaseline = "middle";
-      ctx.fillText("BANG BANG BANG", 260, 120);
-      ctx.fillText("\"HURRY UP IN THERE!\"", 220, 146);
+      centered(ctx, "BANG BANG BANG", CH / 2 - 30);
+      centered(ctx, "\"HURRY UP IN THERE!\"", CH / 2 - 6);
     }
-    hint(ctx, "HOLD [SPACE] TO GO   [ARROWS] AIM   [ESC] BAIL");
+    hint(ctx, touch ? "HOLD FINGER TO GO · DRAG TO AIM" : "HOLD [SPACE] TO GO   [ARROWS] AIM   [ESC] BAIL");
     return;
   }
   if (st.result) {
@@ -353,23 +368,35 @@ function drawHud(ctx: CanvasRenderingContext2D, st: St, indoor: boolean, buzz: s
       `Gasps: ${st.gasps}   Mess: ${st.mess < 8 ? "clean" : st.mess < 40 ? "a little" : "a lot"}`,
       `Vibe: ${r.vibeDelta >= 0 ? "+" : ""}${r.vibeDelta}`,
     ];
-    const cw = W * S;
-    box(ctx, 60, 140, cw - 120, 210);
+    const margin = CW < 560 ? 14 : 60;
+    const inner = CW - margin * 2 - 52;
+    ctx.font = "11px 'Press Start 2P', monospace";
+    const wrapped = lines.map(ln => wrap(ctx, ln, inner));
+    const bodyH = wrapped.reduce((n, w) => n + w.length * 22 + 6, 0);
+    const boxH = 70 + bodyH;
+    const top = Math.max(10, (CH - 44 - boxH) / 2);
+    box(ctx, margin, top, CW - margin * 2, boxH);
     ctx.textBaseline = "alphabetic"; ctx.fillStyle = "#202028";
     ctx.font = "14px 'Press Start 2P', monospace";
-    ctx.fillText(indoor ? "BATHROOM REPORT" : "PORTA-JOHN REPORT", 86, 182);
+    ctx.fillText(indoor ? "BATHROOM REPORT" : "PORTA-JOHN REPORT", margin + 26, top + 40);
     ctx.font = "11px 'Press Start 2P', monospace";
-    let y = 218;
-    lines.forEach((ln, i) => {
-      wrap(ctx, ln, cw - 190).forEach(part => { ctx.fillStyle = i === 0 ? "#c02848" : "#202028"; ctx.fillText(part, 86, y); y += 24; });
+    let y = top + 72;
+    wrapped.forEach((parts, i) => {
+      parts.forEach(part => { ctx.fillStyle = i === 0 ? "#c02848" : "#202028"; ctx.fillText(part, margin + 26, y); y += 22; });
       y += 6;
     });
-    hint(ctx, "[ENTER] BACK TO THE SHOW");
+    hint(ctx, touch ? "TAP TO GET BACK TO THE SHOW" : "[ENTER] BACK TO THE SHOW");
   }
 }
 
-export default function PortaPotty({ bladder, wobble, buzz, indoor, avatarId, onDone }: Props) {
+function touchBtn(color: string): React.CSSProperties {
+  return { background: "transparent", border: `2px solid ${color}`, color, padding: "12px 18px", fontSize: 10, fontFamily: "'Press Start 2P', monospace", touchAction: "none", userSelect: "none", borderRadius: 6 };
+}
+
+export default function PortaPotty({ bladder, wobble, buzz, indoor, avatarId, touch, onDone }: Props) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const [uiPhase, setUiPhase] = useState<St["phase"]>("line");
+  const actRef = useRef<{ cut: () => void; bail: () => void }>({ cut: () => {}, bail: () => {} });
   const doneRef = useRef(onDone);
   doneRef.current = onDone;
 
@@ -404,6 +431,34 @@ export default function PortaPotty({ bladder, wobble, buzz, indoor, avatarId, on
     window.addEventListener("keydown", down);
     window.addEventListener("keyup", up);
 
+    // Touch: finger down = go, drag = steer the aim directly; taps advance the door and report screens.
+    let lastX = 0, lastY = 0, dragging = false;
+    const pdown = (e: PointerEvent) => {
+      e.preventDefault();
+      if (st.phase === "enter") { st.phase = "inside"; st.phaseT = 0; return; }
+      if (st.phase === "result") { if (st.phaseT > 20 && st.result && !finished) { finished = true; doneRef.current(st.result); } return; }
+      if (st.phase !== "inside") return;
+      try { canvas.setPointerCapture(e.pointerId); } catch (err) { /* capture is best-effort */ }
+      dragging = true; lastX = e.clientX; lastY = e.clientY; keys[" "] = true;
+    };
+    const pmove = (e: PointerEvent) => {
+      if (!dragging || st.phase !== "inside") return;
+      const r = W / (canvas.clientWidth || W);
+      st.ax = Math.max(14, Math.min(W - 14, st.ax + (e.clientX - lastX) * r));
+      st.ay = Math.max(46, Math.min(H - 20, st.ay + (e.clientY - lastY) * r));
+      lastX = e.clientX; lastY = e.clientY;
+    };
+    const pup = () => { dragging = false; keys[" "] = false; };
+    canvas.addEventListener("pointerdown", pdown);
+    canvas.addEventListener("pointermove", pmove);
+    canvas.addEventListener("pointerup", pup);
+    canvas.addEventListener("pointercancel", pup);
+    actRef.current = {
+      cut: () => down(new KeyboardEvent("keydown", { key: "c" })),
+      bail: () => down(new KeyboardEvent("keydown", { key: "Escape" })),
+    };
+    let lastPhase = st.phase;
+
     let raf = 0;
     const loop = () => {
       step(st, keys);
@@ -413,7 +468,11 @@ export default function PortaPotty({ bladder, wobble, buzz, indoor, avatarId, on
       ctx.fillStyle = "#000"; ctx.fillRect(0, 0, W * S, H * S);
       const sx = st.shake ? Math.round((Math.random() - 0.5) * 10) : 0, sy = st.shake ? Math.round((Math.random() - 0.5) * 10) : 0;
       ctx.drawImage(buf, 0, 0, W, H, sx, sy, W * S, H * S);
-      drawHud(ctx, st, indoor, buzz);
+      const k = Math.max(1, Math.min(2.2, 0.92 * W * S / (canvas.clientWidth || W * S)));
+      CW = W * S / k; CH = H * S / k;
+      ctx.setTransform(k, 0, 0, k, 0, 0);
+      drawHud(ctx, st, indoor, buzz, touch);
+      if (st.phase !== lastPhase) { lastPhase = st.phase; setUiPhase(st.phase); }
       raf = requestAnimationFrame(loop);
     };
     raf = requestAnimationFrame(loop);
@@ -421,13 +480,23 @@ export default function PortaPotty({ bladder, wobble, buzz, indoor, avatarId, on
       cancelAnimationFrame(raf);
       window.removeEventListener("keydown", down);
       window.removeEventListener("keyup", up);
+      canvas.removeEventListener("pointerdown", pdown);
+      canvas.removeEventListener("pointermove", pmove);
+      canvas.removeEventListener("pointerup", pup);
+      canvas.removeEventListener("pointercancel", pup);
     };
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   return (
-    <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.92)", display: "flex", alignItems: "center", justifyContent: "center", zIndex: 150 }}>
-      <canvas ref={canvasRef} width={W * S} height={H * S} style={{ border: "4px solid #283040", borderRadius: 4, imageRendering: "pixelated", maxWidth: "100%" }} />
+    <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.92)", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 12, padding: 8, boxSizing: "border-box", zIndex: 150 }}>
+      <canvas ref={canvasRef} width={W * S} height={H * S} style={{ border: "4px solid #283040", borderRadius: 4, imageRendering: "pixelated", width: "auto", height: "auto", maxWidth: "100%", maxHeight: "calc(100dvh - 90px)", touchAction: "none" }} />
+      {touch && (uiPhase === "line" || uiPhase === "inside" || uiPhase === "enter") && (
+        <div style={{ display: "flex", gap: 12 }}>
+          {uiPhase === "line" && <button onPointerDown={e => { e.preventDefault(); actRef.current.cut(); }} style={touchBtn("#c08a20")}>CUT THE LINE</button>}
+          <button onPointerDown={e => { e.preventDefault(); actRef.current.bail(); }} style={touchBtn("#7a7a88")}>BAIL</button>
+        </div>
+      )}
     </div>
   );
 }

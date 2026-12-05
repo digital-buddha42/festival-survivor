@@ -11,6 +11,9 @@ export const VIEW_W = 15;
 export const VIEW_H = 11;
 export const CANVAS_W = VIEW_W * N * SCALE;
 export const CANVAS_H = VIEW_H * N * SCALE;
+// Phones get a Game Boy shaped 10x9 tile view so the canvas shrinks less and stays readable.
+export const MOBILE_CANVAS_W = 10 * N * SCALE;
+export const MOBILE_CANVAS_H = 9 * N * SCALE;
 const BEAT = 28;
 const MSG_FRAMES = 330;
 
@@ -772,44 +775,64 @@ function nextMessage(data: RenderData, anim: AnimState) {
 
 function drawHud(ctx: CanvasRenderingContext2D, data: RenderData, anim: AnimState, playerScreenY: number) {
   nextMessage(data, anim);
+  const cw = ctx.canvas.width, ch = ctx.canvas.height;
+  // When the canvas is shrunk to fit a phone, scale text up so it stays readable on screen.
+  const shown = ctx.canvas.clientWidth || cw;
+  const k = Math.max(1, Math.min(2.2, 0.92 * cw / shown));
+  const pad = Math.round(10 * k);
   const age = anim.frame - anim.msgStart;
-  const bh = 76, bw = CANVAS_W - 20, bx = 10;
-  const boxOnTop = playerScreenY > CANVAS_H * 0.55;
+  const bw = cw - pad * 2, bx = pad;
+  // Fit the current message in at most 3 lines, shrinking the font a little if it's long.
+  let fk = k;
+  let lines: string[] = [];
+  if (anim.msgText) {
+    for (let tries = 0; tries < 6; tries++) {
+      ctx.font = `${Math.round(12 * fk)}px 'Press Start 2P', monospace`;
+      lines = wrap(ctx, anim.msgText, bw - Math.round(52 * k));
+      if (lines.length <= 3 || fk <= 1) break;
+      fk = Math.max(1, fk * 0.9);
+    }
+    lines = lines.slice(0, 3);
+  }
+  const lineH = Math.round(24 * fk);
+  const bh = Math.round(28 * k) + lineH * Math.max(2, lines.length);
+  const boxOnTop = playerScreenY > ch * 0.55;
   const showBox = !!anim.msgText;
 
   const ph = data.phase;
   const live = !!ph && ph.headyMult > 0;
   const label = !ph ? "DOORS OPEN" : live ? (ph.isHeadliner ? "♪ HEADLINER LIVE" : "♪ OPENER LIVE") : ph.name.toUpperCase();
-  ctx.font = "11px 'Press Start 2P', monospace";
+  ctx.font = `${Math.round(11 * k)}px 'Press Start 2P', monospace`;
   ctx.textBaseline = "middle";
-  const w = Math.ceil(ctx.measureText(label).width) + 34;
-  const ly = showBox && boxOnTop ? CANVAS_H - 46 : 10;
-  pokeBox(ctx, 10, ly, w, 36);
+  const lh = Math.round(36 * k);
+  const w = Math.ceil(ctx.measureText(label).width) + Math.round(34 * k);
+  const ly = showBox && boxOnTop ? ch - lh - pad : pad;
+  pokeBox(ctx, pad, ly, w, lh);
   ctx.fillStyle = live ? "#c02848" : "#202028";
-  ctx.fillText(label, 27, ly + 19);
+  ctx.fillText(label, pad + Math.round(17 * k), ly + lh / 2 + 1);
 
   if (showBox && anim.msgText) {
-    const by = boxOnTop ? 10 : CANVAS_H - bh - 10;
+    const by = boxOnTop ? pad : ch - bh - pad;
     pokeBox(ctx, bx, by, bw, bh);
-    ctx.font = "12px 'Press Start 2P', monospace";
+    ctx.font = `${Math.round(12 * fk)}px 'Press Start 2P', monospace`;
     ctx.fillStyle = "#202028";
     ctx.textBaseline = "alphabetic";
-    const lines = wrap(ctx, anim.msgText, bw - 60).slice(0, 2);
     let left = Math.floor(age * 1.4);
     lines.forEach((ln, i) => {
-      ctx.fillText(ln.slice(0, Math.max(0, left)), bx + 24, by + 33 + i * 24);
+      ctx.fillText(ln.slice(0, Math.max(0, left)), bx + Math.round(22 * k), by + Math.round(33 * k) + i * lineH);
       left -= ln.length;
     });
     if (left > 0 && Math.floor(anim.frame / 20) % 2 === 0) {
+      const ax = bx + bw - Math.round(26 * k), ay = by + bh - Math.round(22 * k), a = Math.round(6 * k);
       ctx.beginPath();
-      ctx.moveTo(bx + bw - 32, by + bh - 24); ctx.lineTo(bx + bw - 20, by + bh - 24); ctx.lineTo(bx + bw - 26, by + bh - 17);
+      ctx.moveTo(ax - a, ay); ctx.lineTo(ax + a, ay); ctx.lineTo(ax, ay + a);
       ctx.closePath(); ctx.fill();
     }
   }
 
   if (data.paused) {
     ctx.fillStyle = "rgba(8,6,20,0.55)";
-    ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
+    ctx.fillRect(0, 0, cw, ch);
   }
 }
 
@@ -821,7 +844,7 @@ export function drawFrame(ctx: CanvasRenderingContext2D, data: RenderData, anim:
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.imageSmoothingEnabled = false;
   ctx.fillStyle = "#0a0810";
-  ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
+  ctx.fillRect(0, 0, ctx.canvas.width, ctx.canvas.height);
   if (!map) return;
 
   const rows = map.length, cols = map[0].length;
@@ -839,7 +862,7 @@ export function drawFrame(ctx: CanvasRenderingContext2D, data: RenderData, anim:
   if (snap) { anim.venueKey = data.venueKey; anim.actors = {}; anim.particles = []; anim.msgQueue = []; anim.msgText = null; }
 
   const player = track(anim, "p", data.playerPos.x, data.playerPos.y, anim.lastDir);
-  const VW = VIEW_W * N, VH = VIEW_H * N, MW = cols * N, MH = rows * N;
+  const VW = Math.round(ctx.canvas.width / SCALE), VH = Math.round(ctx.canvas.height / SCALE), MW = cols * N, MH = rows * N;
   const tcx = MW <= VW ? (MW - VW) / 2 : Math.max(0, Math.min(MW - VW, player.x + 8 - VW / 2));
   const tcy = MH <= VH ? (MH - VH) / 2 : Math.max(0, Math.min(MH - VH, player.y + 8 - VH / 2));
   if (snap) { anim.cam.x = tcx; anim.cam.y = tcy; }

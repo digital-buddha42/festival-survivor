@@ -81,13 +81,23 @@ Using a PORTA tile opens `src/ui/PortaPotty.tsx` (modal type `porta`) instead of
 - **Report:** rating line, then `handlePortaDone` empties the bladder, applies the vibe change and adds the minutes to the show clock (2 per person in line + 3 inside), so a mid-headliner trip costs you
 - Indoor venues (dive bar, theater) get a tiled bathroom; outdoor venues get blue porta-johns. Music is muffled through a lowpass while inside (`Music.setMuffled`)
 
+## Mobile
+- `getLayout()` returns `desktop` (window ≥ 900×640), else `portrait` or `landscape`; `layout` state updates on resize/rotation. The RAF effect depends on `[screen, layout]` because each layout mounts its own canvas
+- Phones use a Game Boy shaped 10×9 tile canvas (`MOBILE_CANVAS_W/H`). The renderer derives the viewport from `ctx.canvas` size, and the HUD scales text by `k` (from `clientWidth` vs canvas width) so it stays readable when shrunk. Long messages wrap to 3 lines and shrink to fit
+- Controls: D-pad (`holdProps`: repeats every 170ms while held, thumb can slide between directions), A = Space, B = bag (or back/close when a window is open), plus PAUSE / MUSIC / CREW pills. Compact stat strip replaces the sidebar; map key and event log are desktop-only
+- Windows (tile, dealer, etc.) cover the controls on phones; players tap the option buttons directly
+- `toTouch()` rewrites keyboard instructions ("arrow keys" → "D-pad", "press Space" → "tap A") for tutorial lines and objectives when on touch or a phone layout
+- Bathroom on touch: finger down = go, drag = aim, tap advances door/report; CUT THE LINE and BAIL are buttons under the canvas. HUD draws in logical units (`CW`/`CH`) scaled by `k`
+- Viewport meta disables pinch zoom (`maximum-scale=1`) so the D-pad and crew name inputs don't trigger zoom; `index.css` sets `touch-action: manipulation` and `overscroll-behavior: none`
+- Test with Playwright device emulation (`devices['iPhone 13']`, and `'iPhone 13 landscape'`) and CDP `Input.dispatchTouchEvent` for real touch input
+
 ## What's NOT Built Yet (Roadmap)
 1. ~~**Tutorial**~~ ✅ DONE at The Rusty Nail (see above)
 2. ~~**Concert attendance mechanic**~~ ✅ DONE — `SetPhase` schedules, heady points, boredom/surprise events, win screen rating
 3. **XP + leveling system** — earn XP from attending sets, surviving close calls, completing runs; each level unlocks something
 4. **Larger scrolling maps** — expand from 20×15 to 40×30+ with camera viewport staying centered and respecting map edges
 5. **NPC dialogue** — situational one-liners from guards, wooks, dealers reacting to player state
-6. **Mobile version** — the game is keyboard-first. Needs a layout that fits a phone screen (canvas scaling, sidebar collapsed into an overlay), a proper on-screen D-pad, and touch controls for the bathroom minigame (hold-to-go button plus drag or tilt to aim), which currently can't be played without arrow keys
+6. ~~**Mobile version**~~ ✅ DONE (see Mobile section)
 
 ## Common Gotchas
 - Map iteration: use `map.forEach((val, key) => {...})` not `for (const [k,v] of map)`
