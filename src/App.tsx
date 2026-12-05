@@ -1,9 +1,10 @@
 import { useState, useEffect, useCallback, useRef } from "react";
+import { drawFrame, createAnim, messagesIdle, messageShowing, advanceMessage, visibleFanTiles, tentColor, AnimState, RenderData, RenderSpot, CANVAS_W, CANVAS_H, MOBILE_CANVAS_W, MOBILE_CANVAS_H } from "./pixel/renderer";
+import { Music, Sfx } from "./audio/music";
+import PortaPotty, { PortaResult } from "./ui/PortaPotty";
+import TitleScene from "./ui/TitleScene";
 
-const COLS = 20, ROWS = 15, TS = 36;
 const T = { GRASS:0,STAGE:1,CROWD:2,VENDOR:3,WALL:4,TENT:5,WATER:6,PATH:7,PORTA:8 };
-const TC: Record<number,string> = {0:"#1a2e1a",1:"#2d1b4e",2:"#1e3a1e",3:"#3d2b00",4:"#111",5:"#1a1a3e",6:"#0a1a2e",7:"#2a2218",8:"#1a3a1a"};
-const TE: Record<number,string> = {0:"",1:"🎸",2:"",3:"🌮",4:"",5:"⛺",6:"💧",7:"",8:"🚽"};
 
 const AVATARS = [
   {id:"dreads",emoji:"🧑‍🎤",name:"Dreadhead",desc:"Veteran tour rat",perk:"Dealers trust you — 10% discount"},
@@ -27,6 +28,14 @@ const ITEM_BLADDER: Record<string,number> = {
   water:22, granola:5, earplugs:0, flask:28, herbs:8, shrooms:12, molly:-5,
 };
 
+// How much each thing raises your buzz (0–100). Buzz wears off as you walk and makes aiming in the bathroom harder.
+const ITEM_BUZZ: Record<string,number> = { flask:20, herbs:15, shrooms:30, molly:25 };
+const BEER_BUZZ = 15;
+
+function buzzLabel(buzz: number): string {
+  return buzz<15?"Sober":buzz<40?"Buzzed":buzz<70?"Drunk":"Cosmic";
+}
+
 const VENUE_ITEMS = {
   diveBar:["water","granola","earplugs","flask","herbs"],
   theater:["water","granola","earplugs","flask","herbs"],
@@ -35,191 +44,316 @@ const VENUE_ITEMS = {
   bonnaroo:["water","granola","earplugs","flask","herbs","shrooms","molly"],
   dicks:["water","granola","earplugs","flask","herbs","shrooms","molly"],
   roskilde:["water","granola","earplugs","flask","herbs","shrooms","molly"],
+  dicksAfters:["water","granola","earplugs","flask","herbs","shrooms","molly"],
+  bonnarooAfters:["water","granola","earplugs","flask","herbs","shrooms","molly"],
+  smallFestAfters:["water","granola","earplugs","flask","herbs","shrooms"],
+  roskildeAfters:["water","granola","earplugs","flask","herbs","shrooms","molly"],
 };
+
+// Big maps are drawn as text: # wall/trees, . grass/floor, S stage, c crowd, V vendor, T tent, W water, = path, P porta.
+const MAP_CODES: Record<string, number> = { "#": 4, ".": 0, S: 1, c: 2, V: 3, T: 5, W: 6, "=": 7, P: 8 };
+function parseMap(rows: string[]): number[][] {
+  return rows.map(r => r.split("").map(ch => MAP_CODES[ch] ?? 0));
+}
+
+// The campground at night, shared by every festival's afters: a late-night stage up top, four camps of tents below.
+const FEST_AFTERS_MAP = parseMap([
+      "########################################",
+      "#.....SSSSSSSSSSSS.....P.P.P.....W.....#",
+      "#.....SSSSSSSSSSSS...................#.#",
+      "#.....cccccccccccc....V.V.V............#",
+      "#.....cccccccccccc............#...#....#",
+      "#.....cccccccccccc.....................#",
+      "#......................................#",
+      "#======================================#",
+      "##.................==.................##",
+      "#.T..T..T..T..T..T.==.T..T..T..T..T..T.#",
+      "#........#.........==.........#........#",
+      "#..................==..................#",
+      "#.T..T..T..T..T..T.==.T..T..T..T..T..T.#",
+      "#..................==..................#",
+      "#..................==..................#",
+      "#======================================#",
+      "##.................==.................##",
+      "#.T..T..T..T..T..T.==.T..T..T..T..T..T.#",
+      "#........#.........==.........#........#",
+      "#..................==..................#",
+      "#.T..T..T..T..T..T.==.T..T..T..T..T..T.#",
+      "#.........W........==........W.........#",
+      "#..................==..................#",
+      "########################################",
+]);
+const festAfters = (name: string, location: string) => ({
+  name, tier:5, location, emoji:"⛺", difficulty:3, heat:60, repReward:0,
+  desc:"The campground after dark.", bands:["Late-night"], map:FEST_AFTERS_MAP,
+  startPos:{x:19,y:6}, securityPaths:[[[1,7],[38,7]],[[38,15],[1,15]]],
+  wookCount:6, dealerPos:[{x:20,y:11},{x:3,y:22}],
+});
 
 const VENUES = {
   diveBar:{
     name:"The Rusty Nail",tier:1,location:"Your Town, USA",emoji:"🍺",
-    difficulty:1,heat:70,repReward:25,stepGoal:80,
+    difficulty:1,heat:70,repReward:25,
     desc:"Local dive. Sticky floors, great sound.",
     bands:["Local opener","Headliner"],
     map:[
       [4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4],
       [4,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,4],
-      [4,0,4,4,4,4,4,4,0,0,0,0,4,4,4,4,4,4,0,4],
-      [4,0,4,1,1,1,1,4,0,3,0,0,4,0,0,0,0,4,0,4],
-      [4,0,4,1,1,1,1,4,0,0,0,0,4,0,0,0,0,4,0,4],
-      [4,0,4,4,4,4,4,4,0,0,0,0,4,4,4,0,4,4,0,4],
+      [4,0,0,0,0,0,1,1,1,1,1,1,1,1,0,0,0,0,0,4],
+      [4,0,0,0,0,0,1,1,1,1,1,1,1,1,0,0,0,0,8,4],
+      [4,3,0,0,0,2,2,2,2,2,2,2,2,2,2,0,0,0,8,4],
+      [4,3,0,0,0,2,2,2,2,2,2,2,2,2,2,0,0,0,0,4],
+      [4,3,0,0,0,0,2,2,2,2,2,2,2,2,0,0,0,0,6,4],
       [4,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,4],
+      [4,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,4],
+      [4,4,4,4,0,0,0,0,0,0,0,0,0,0,0,0,4,4,4,4],
+      [4,0,5,0,0,0,0,0,0,0,0,0,0,0,0,0,0,5,0,4],
       [4,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,4],
-      [4,0,0,0,2,2,2,2,2,2,2,2,2,0,0,0,0,0,0,4],
-      [4,0,0,0,2,2,2,2,2,2,2,2,2,0,0,8,0,0,0,4],
-      [4,0,3,0,0,0,0,0,0,0,0,0,0,0,0,0,0,3,0,4],
+      [4,0,5,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,4],
       [4,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,4],
-      [4,0,6,0,0,0,0,0,0,0,0,0,0,0,0,0,6,0,0,4],
-      [4,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,4],
-      [4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4],
+      [4,4,4,4,4,4,4,4,4,7,7,4,4,4,4,4,4,4,4,4],
     ],
-    startPos:{x:10,y:9},
-    securityPaths:[[[2,7],[17,7],[17,7],[2,7]]],
-    wookCount:1,dealerPos:[{x:15,y:3}],
+    startPos:{x:10,y:13},
+    securityPaths:[[[2,11],[17,11],[17,11],[2,11]]],
+    wookCount:1,dealerPos:[{x:17,y:13}],
   },
   theater:{
-    name:"The Paramount",tier:1,location:"Downtown",emoji:"🎶",
-    difficulty:1,heat:68,repReward:30,stepGoal:90,
+    name:"The Tantamount",tier:1,location:"Downtown",emoji:"🎶",
+    difficulty:1,heat:68,repReward:30,
     desc:"Seated venue. Someone's always in your spot.",
     bands:["Opening Act","Main Event"],
-    map:[
-      [4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4],
-      [4,0,0,0,0,0,7,7,7,7,7,7,7,0,0,0,0,0,0,4],
-      [4,0,5,0,0,0,7,1,1,1,1,1,7,0,0,3,0,0,0,4],
-      [4,0,0,0,0,0,7,1,1,1,1,1,7,0,0,0,0,0,0,4],
-      [4,0,0,0,0,0,7,7,7,7,7,7,7,0,0,0,5,0,0,4],
-      [4,0,3,0,0,0,0,0,0,0,0,0,0,0,0,0,0,3,0,4],
-      [4,0,0,0,2,2,2,2,0,0,2,2,2,2,0,0,0,0,0,4],
-      [4,0,0,0,2,2,2,2,0,0,2,2,2,2,0,0,0,0,0,4],
-      [4,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,4],
-      [4,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,4],
-      [4,0,8,0,0,0,6,6,0,0,0,6,6,0,0,8,0,0,0,4],
-      [4,0,0,0,0,0,0,0,0,3,0,0,0,0,0,0,0,0,0,4],
-      [4,0,0,5,0,0,0,0,0,0,0,0,0,0,5,0,0,0,0,4],
-      [4,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,4],
-      [4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4],
-    ],
-    startPos:{x:10,y:9},
-    securityPaths:[[[1,8],[18,8],[18,8],[1,8]]],
-    wookCount:1,dealerPos:[{x:17,y:12}],
+    map:parseMap([
+      "########################",
+      "#...SSSSSSSSSSSSSSSS...#",
+      "#...SSSSSSSSSSSSSSSS...#",
+      "#......................#",
+      "#.cccccccc====cccccccc.#",
+      "#.cccccccc====cccccccc.#",
+      "#.cccccccc====cccccccc.#",
+      "#.cccccccc====cccccccc.#",
+      "#.cccccccc====cccccccc.#",
+      "#.cccccccc====cccccccc.#",
+      "#======================#",
+      "#.cccccccc====cccccccc.#",
+      "#.cccccccc====cccccccc.#",
+      "######.###====###.######",
+      "#V....T.T.====.......PP#",
+      "#V........====....W....#",
+      "#V........====.......PP#",
+      "##########====##########",
+    ]),
+    startPos:{x:11,y:16},
+    securityPaths:[[[1,10],[22,10]],[[1,15],[9,15]]],
+    wookCount:2,dealerPos:[{x:15,y:15}],
   },
   amphitheater:{
-    name:"Fiddler's Green",tier:2,location:"Greenwood Village, CO",emoji:"🏟️",
-    difficulty:2,heat:80,repReward:50,stepGoal:110,
-    desc:"Lawn rats vs pavilion snobs. You're lawn.",
-    bands:["Opener","String Cheese Incident"],
-    map:[
-      [4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4],
-      [4,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,4],
-      [4,0,0,0,0,7,1,1,1,1,1,1,1,7,0,0,0,0,0,4],
-      [4,0,3,0,0,7,1,1,1,1,1,1,1,7,0,0,3,0,0,4],
-      [4,0,0,0,0,7,7,7,7,7,7,7,7,7,0,0,0,0,0,4],
-      [4,0,0,2,2,2,2,0,0,0,0,2,2,2,2,0,0,0,0,4],
-      [4,0,0,2,2,2,2,0,0,0,0,2,2,2,2,0,0,5,0,4],
-      [4,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,4],
-      [4,0,0,0,0,0,0,0,2,2,2,2,0,0,0,0,0,0,0,4],
-      [4,0,5,0,0,0,0,0,2,2,2,2,0,0,0,5,0,0,0,4],
-      [4,0,0,0,3,0,0,0,0,0,0,0,0,3,0,0,0,0,0,4],
-      [4,0,0,0,0,0,6,6,0,0,6,6,0,0,0,0,8,0,0,4],
-      [4,0,0,5,0,0,0,0,0,0,0,0,0,0,5,0,0,0,0,4],
-      [4,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,4],
-      [4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4],
-    ],
-    startPos:{x:10,y:9},
-    securityPaths:[[[1,7],[18,7],[18,7],[1,7]],[[5,4],[14,4],[14,4],[5,4]]],
-    wookCount:2,dealerPos:[{x:2,y:12},{x:17,y:5}],
+    name:"Fiddlesticks Green",tier:2,location:"The Suburbs, CO",emoji:"🏟️",
+    difficulty:2,heat:80,repReward:50,
+    desc:"Lawn rats vs pavilion snobs. You're lawn. Sneak down to the good seats.",
+    bands:["Opener","The Mozzarella Stick Situation"],
+    map:parseMap([
+      "################################",
+      "#.......SSSSSSSSSSSSSSSS.......#",
+      "#.......SSSSSSSSSSSSSSSS.......#",
+      "#..............................#",
+      "#...cccccccccccccccccccccccc...#",
+      "#...cccccccccccccccccccccccc...#",
+      "#...cccccccccccccccccccccccc...#",
+      "#...cccccccccccccccccccccccc...#",
+      "#==============================#",
+      "#..............................#",
+      "#..c.c..c..c.c...c..c.c..c..c..#",
+      "#..............................#",
+      "#.c..c.c...c..c..c...c.c..c..c.#",
+      "#..............................#",
+      "#==============================#",
+      "#.V..V..W..P.P.P.......V..V..W.#",
+      "#..............................#",
+      "#..T.T..........=.........T.T..#",
+      "#...............=..............#",
+      "#..T.T....V.....=.....V....T.T.#",
+      "#...............=..............#",
+      "################==##############",
+    ]),
+    startPos:{x:16,y:20},
+    securityPaths:[[[1,8],[30,8]],[[30,8],[1,8]],[[1,14],[30,14]]],
+    wookCount:3,dealerPos:[{x:6,y:11},{x:24,y:18}],
   },
   smallFest:{
-    name:"High Sierra Music Fest",tier:2,location:"Quincy, CA",emoji:"🎪",
-    difficulty:2,heat:85,repReward:60,stepGoal:120,
+    name:"Low Sierra Music Fest",tier:2,location:"The Foothills, CA",emoji:"🎪",
+    difficulty:2,heat:85,repReward:60,
     desc:"First real camping fest. You're not ready.",
-    bands:["moe.","Leftover Salmon","Trey Anastasio Band"],
-    map:[
-      [4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4],
-      [4,0,5,5,0,0,0,0,0,1,1,1,0,0,0,5,5,0,0,4],
-      [4,0,5,0,0,3,0,0,0,1,1,1,0,0,3,0,5,0,0,4],
-      [4,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,4],
-      [4,0,0,0,7,7,7,7,7,7,7,7,7,7,7,0,0,0,0,4],
-      [4,0,3,0,7,2,2,2,2,2,2,2,2,2,7,0,3,0,0,4],
-      [4,0,0,0,7,2,2,2,2,2,2,2,2,2,7,0,0,0,0,4],
-      [4,0,0,0,7,7,7,7,7,7,7,7,7,7,7,0,0,0,0,4],
-      [4,0,5,0,0,0,0,0,0,0,0,0,0,0,0,0,5,0,0,4],
-      [4,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,4],
-      [4,0,0,0,0,8,0,0,0,0,0,0,0,8,0,0,0,0,0,4],
-      [4,0,0,0,6,6,6,0,0,0,0,6,6,6,0,0,0,0,0,4],
-      [4,0,5,0,0,0,0,0,3,0,0,0,0,0,0,5,0,0,0,4],
-      [4,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,4],
-      [4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4],
-    ],
-    startPos:{x:10,y:6},
-    securityPaths:[[[1,9],[18,9],[18,9],[1,9]],[[4,4],[14,4],[14,4],[4,4]]],
-    wookCount:3,dealerPos:[{x:18,y:12},{x:1,y:3}],
+    bands:["mo'.","Leftover Halibut","The Jam Sandwich"],
+    map:parseMap([
+      "##################################",
+      "#..SSSSSSSSSS........SSSSSS......#",
+      "#..SSSSSSSSSS...V.V..SSSSSS...W..#",
+      "#................................#",
+      "#.ccccccccccccc......cccccccccc..#",
+      "#.ccccccccccccc......cccccccccc..#",
+      "#.ccccccccccccc......cccccccccc..#",
+      "#.ccccccccccccc..P.P.cccccccccc..#",
+      "#................................#",
+      "#================================#",
+      "#..T.T.T.T..=..T.T.T.T..=..T.T.T.#",
+      "#...........=...........=........#",
+      "#..T.T.T.T..=..V.....V..=..T.T.T.#",
+      "#...........=...........=........#",
+      "#..T.T.T.T..=..T.T.T.T..=..T.T.T.#",
+      "#================================#",
+      "#.W..P.P.P....V....V....P.P.P..W.#",
+      "#................................#",
+      "################==################",
+    ]),
+    startPos:{x:16,y:17},
+    securityPaths:[[[1,9],[32,9]],[[32,15],[1,15]],[[12,10],[12,14]]],
+    wookCount:4,dealerPos:[{x:2,y:13},{x:30,y:11}],
   },
   bonnaroo:{
-    name:"Bonnaroo",tier:3,location:"Manchester, TN",emoji:"🌻",
-    difficulty:3,heat:95,repReward:80,stepGoal:150,
+    name:"Bananaroo",tier:3,location:"Middle of Nowhere, TN",emoji:"🌻",
+    difficulty:3,heat:95,repReward:80,
     desc:"4 days of music in the Tennessee heat.",
-    bands:["Phish","String Cheese","moe.","Widespread Panic"],
-    map:[
-      [4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4],
-      [4,0,0,0,7,7,7,7,7,0,0,0,0,0,0,5,5,0,0,4],
-      [4,0,5,0,7,1,1,1,7,0,3,0,0,5,0,5,0,0,0,4],
-      [4,0,0,0,7,1,1,1,7,0,0,0,0,0,0,0,0,3,0,4],
-      [4,0,3,0,7,7,7,7,7,0,0,5,0,0,0,0,0,0,0,4],
-      [4,0,0,0,0,0,0,0,0,0,0,0,0,3,0,0,5,0,0,4],
-      [4,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,4],
-      [4,0,0,0,0,0,8,0,0,2,2,2,0,0,8,0,0,0,0,4],
-      [4,0,5,0,0,2,2,2,2,2,2,2,2,0,0,0,5,0,0,4],
-      [4,0,0,0,0,2,2,2,2,2,2,2,2,0,0,0,0,0,0,4],
-      [4,3,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,3,0,4],
-      [4,0,0,5,0,0,1,1,1,1,0,0,5,0,0,0,0,0,0,4],
-      [4,0,0,0,0,0,1,1,1,1,0,0,0,0,0,3,0,0,0,4],
-      [4,0,6,6,6,0,0,0,0,0,0,0,0,0,0,0,5,0,0,4],
-      [4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4],
-    ],
-    startPos:{x:10,y:8},
-    securityPaths:[[[1,6],[18,6],[18,6],[1,6]],[[4,3],[8,3],[8,3],[4,3]]],
-    wookCount:4,dealerPos:[{x:17,y:10},{x:1,y:5},{x:10,y:13}],
+    bands:["Fysh","The Mozzarella Stick Situation","mo'.","Moderate Panic"],
+    map:parseMap([
+      "####################################",
+      "#..TT..TT....SSSSSSSSSS....TT..TT..#",
+      "#..TT..TT....SSSSSSSSSS....TT..TT..#",
+      "#............SSSSSSSSSS............#",
+      "#..P.P......================....W..#",
+      "#...........=cccccccccccc=.........#",
+      "#..V........=cccccccccccc=......V..#",
+      "#...........=cccccccccccc=.........#",
+      "#..W........=cccccccccccc=......P..#",
+      "#...........=cccccccccccc=.........#",
+      "#...........==============.........#",
+      "#==================================#",
+      "#....V..V..V.......T.T.T.T.T.T.T...#",
+      "#.......=..........T.T.T.T.T.T.T...#",
+      "#..SSSSS=..W.......................#",
+      "#..SSSSS=..........TT..TT..TT..TT..#",
+      "#..ccccc=..P.P.....TT..TT..TT..TT..#",
+      "#..ccccc=..........................#",
+      "#..ccccc=.....V....TT..TT..TT..TT..#",
+      "#.......=..........TT..TT..TT..TT..#",
+      "#=========.........................#",
+      "#.....W.=....W.........P.P.P.......#",
+      "#.......=..........................#",
+      "################==##################",
+    ]),
+    startPos:{x:16,y:22},
+    securityPaths:[[[1,11],[34,11]],[[12,4],[27,4]],[[8,13],[8,22]],[[19,17],[34,17]]],
+    wookCount:6,dealerPos:[{x:33,y:13},{x:2,y:19},{x:31,y:22},{x:26,y:6}],
   },
   dicks:{
-    name:"Phish @ Dicks",tier:3,location:"Commerce City, CO",emoji:"🐟",
-    difficulty:3,heat:75,repReward:80,stepGoal:150,
-    desc:"3 nights of Phish under Colorado stars.",
-    bands:["Phish"],
-    map:[
-      [4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4],
-      [4,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,4],
-      [4,0,5,5,5,0,0,0,1,1,1,1,1,0,0,5,5,5,0,4],
-      [4,0,5,0,5,0,0,0,1,1,1,1,1,0,0,5,0,5,0,4],
-      [4,0,5,5,5,0,3,0,0,0,0,0,0,0,3,5,5,5,0,4],
-      [4,0,0,0,0,7,7,7,7,7,7,7,7,7,0,0,0,0,0,4],
-      [4,0,3,0,0,7,2,2,2,2,2,2,2,7,0,0,3,0,0,4],
-      [4,0,0,0,0,7,2,2,2,2,2,2,2,7,0,0,0,0,0,4],
-      [4,0,0,0,0,7,2,2,2,2,2,2,2,7,0,0,0,0,0,4],
-      [4,0,8,0,0,7,7,7,7,7,7,7,7,7,0,0,8,0,0,4],
-      [4,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,4],
-      [4,0,0,6,6,6,0,0,0,0,0,0,6,6,6,0,0,0,0,4],
-      [4,0,3,0,0,0,0,0,0,3,0,0,0,0,0,0,3,0,0,4],
-      [4,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,4],
-      [4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4],
-    ],
-    startPos:{x:10,y:8},
-    securityPaths:[[[1,5],[18,5],[18,5],[1,5]],[[5,3],[13,3],[13,3],[5,3]]],
-    wookCount:3,dealerPos:[{x:18,y:3},{x:1,y:12},{x:11,y:13}],
+    name:"Fysh @ Rick's",tier:3,location:"Commerce-ish City, CO",emoji:"🐟",
+    difficulty:3,heat:75,repReward:80,
+    desc:"Fysh under Colorado stars. Start in the lot on Shakedown Alley.",
+    bands:["Fysh"],
+    map:parseMap([
+      "######################################",
+      "#..........SSSSSSSSSSSSSSSS..........#",
+      "#..W.......SSSSSSSSSSSSSSSS.......W..#",
+      "#..........SSSSSSSSSSSSSSSS..........#",
+      "#..P..=.========================.=..P#",
+      "#..P..=.cccccccccccccccccccccc..=...P#",
+      "#..V..=.cccccccccccccccccccccc..=..V.#",
+      "#.....=.cccccccccccccccccccccc..=....#",
+      "#..V..=.cccccccccccccccccccccc..=..V.#",
+      "#.....=.cccccccccccccccccccccc..=....#",
+      "#..W..=.cccccccccccccccccccccc..=..W.#",
+      "#.....=.cccccccccccccccccccccc..=....#",
+      "#..P..=........................=..P..#",
+      "#..P..=........................=..P..#",
+      "#====================================#",
+      "#..V..V..V..V......W......V..V..V..V.#",
+      "#....................................#",
+      "##################==##################",
+      "#..T.T..V....=.........=....V..T.T...#",
+      "#..T.T.......=..V...V..=.......T.T...#",
+      "#.............=========..............#",
+      "#..V....T.T...=...W...=...T.T....V...#",
+      "#.............=.......=..............#",
+      "#..T.T..V.....=..V.V..=.....V..T.T...#",
+      "#.............=.......=..............#",
+      "################==####################",
+    ]),
+    startPos:{x:16,y:24},
+    securityPaths:[[[6,4],[6,13]],[[8,4],[29,4]],[[32,4],[32,13]],[[1,14],[36,14]],[[14,18],[14,24]]],
+    wookCount:6,dealerPos:[{x:35,y:19},{x:2,y:22},{x:26,y:24},{x:20,y:13}],
   },
   roskilde:{
-    name:"Roskilde Festival",tier:4,location:"Roskilde, Denmark",emoji:"🇩🇰",
-    difficulty:4,heat:65,repReward:100,stepGoal:180,
+    name:"Rockskilde Festival",tier:4,location:"Somewhere in Denmark",emoji:"🇩🇰",
+    difficulty:4,heat:65,repReward:100,
     desc:"8 days in Denmark — survive the mud!",
-    bands:["Radiohead","The National","Nick Cave"],
-    map:[
-      [4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4],
-      [4,0,0,5,0,0,0,0,0,0,0,0,0,0,5,0,0,0,0,4],
-      [4,0,1,1,1,0,3,0,0,1,1,1,0,0,1,1,0,3,0,4],
-      [4,0,1,1,1,0,0,0,0,1,1,1,0,0,1,1,0,0,0,4],
-      [4,0,0,0,0,0,0,5,0,0,0,0,0,0,0,0,5,0,0,4],
-      [4,0,0,2,2,2,2,2,2,2,2,0,0,0,0,0,0,0,0,4],
-      [4,0,0,2,2,2,2,2,2,2,2,0,0,3,0,0,0,0,0,4],
-      [4,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,4],
-      [4,0,0,0,0,8,0,0,0,0,0,0,0,8,0,0,0,0,0,4],
-      [4,0,5,0,0,0,0,0,3,0,0,0,0,0,0,5,0,0,0,4],
-      [4,0,0,0,6,6,6,6,6,0,0,5,0,0,0,0,0,3,0,4],
-      [4,0,3,0,6,0,0,0,6,0,0,0,0,0,0,0,0,0,0,4],
-      [4,0,0,0,6,6,6,6,6,0,0,0,3,0,0,5,0,0,0,4],
-      [4,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,4],
-      [4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4],
-    ],
-    startPos:{x:10,y:9},
-    securityPaths:[[[1,7],[18,7],[18,7],[1,7]],[[2,2],[6,2],[6,2],[2,2]],[[9,2],[12,2],[12,2],[9,2]]],
-    wookCount:5,dealerPos:[{x:18,y:9},{x:1,y:4},{x:15,y:1},{x:6,y:13}],
+    bands:["Radiohat","The Regional","The Cave Dwellers"],
+    map:parseMap([
+      "########################################",
+      "#..SSSSSSSS.........SSSSS.......SSSS...#",
+      "#..SSSSSSSS.........SSSSS.......SSSS...#",
+      "#..SSSSSSSS............................#",
+      "#..........==========......=======.....#",
+      "#.cccccccccc=..V..V..=.ccccc=..cccc..W.#",
+      "#.cccccccccc=........=.ccccc=..cccc....#",
+      "#.cccccccccc=..W.....=.ccccc=..........#",
+      "#.cccccccccc=........=.......=..P.P.P..#",
+      "#=====================================.#",
+      "#......................................#",
+      "#..TT.TT.TT.TT.....V.V.V.....TT.TT.TT..#",
+      "#..TT.TT.TT.TT...............TT.TT.TT..#",
+      "#..........=.......W..........=........#",
+      "#..TT.TT.TT=TT..P.P.P.P......=TT.TT.TT.#",
+      "#..TT.TT.TT=TT...............=TT.TT.TT.#",
+      "#..........=..................=........#",
+      "#===========.......=..........=========#",
+      "#..W.....P.=.......=......V...=....W...#",
+      "#..........=.......=..........=........#",
+      "#..TT.TT...=..TT...=...TT.TT..=.TT.TT..#",
+      "#..TT.TT...=..TT...=...TT.TT..=.TT.TT..#",
+      "#..........=.......=..........=........#",
+      "##################==####################",
+    ]),
+    startPos:{x:18,y:22},
+    securityPaths:[[[1,9],[37,9]],[[11,4],[21,4]],[[1,17],[11,17]],[[19,17],[19,22]],[[31,17],[38,17]]],
+    wookCount:7,dealerPos:[{x:38,y:11},{x:2,y:13},{x:24,y:19},{x:36,y:6}],
   },
+  // Not on the venue list: you get here by choosing "hit the afters" after a night at Rick's.
+  dicksAfters:{
+    name:"The Afters",tier:5,location:"Commerce-ish City, 12 AM",emoji:"🌙",
+    difficulty:3,heat:60,repReward:0,
+    desc:"The show's over. The night isn't.",
+    bands:["Late-night"],
+    map:parseMap([
+      "####################################",
+      "#...P.P.P....=========.....V.V.V...#",
+      "#............=.......=.............#",
+      "#..V.V...W...=...#...=........W....#",
+      "#............=.......=.............#",
+      "#..#.........=========.............#",
+      "#..................................#",
+      "#==================================#",
+      "##############.......#############.#",
+      "#SSSSSSSSSSSS#.......#############.#",
+      "#SSSSSSSSSSSS#.......#############.#",
+      "#cccccccccccc#.......#############.#",
+      "#cccccccccccc#.......#############.#",
+      "#............#.......#############.#",
+      "##############.......#############.#",
+      "#==================================#",
+      "#..................................#",
+      "#.###########.........###########..#",
+      "#.###########.........###########..#",
+      "#.###########.........###########..#",
+      "#..............==W==...............#",
+      "#..................................#",
+      "####################################",
+    ]),
+    startPos:{x:17,y:1},
+    securityPaths:[[[1,6],[34,6]],[[34,16],[1,16]],[[17,8],[17,14]]],
+    wookCount:5,dealerPos:[{x:6,y:21},{x:34,y:11}],
+  },
+  bonnarooAfters:festAfters("Bananaroo Campgrounds","Middle of Nowhere, TN, 12 AM"),
+  smallFestAfters:festAfters("Low Sierra Campground","The Foothills, CA, 12 AM"),
+  roskildeAfters:festAfters("Rockskilde Camping","Somewhere in Denmark, 12 AM"),
 };
 
 const TIER_NAMES: Record<number,string> = {1:"🍺 LOCAL",2:"🎪 REGIONAL",3:"🌻 NATIONAL",4:"🇩🇰 INTERNATIONAL"};
@@ -234,7 +368,234 @@ const STAGE_MOMENTS = [
   "🎺 Horn section in the encore. Unexpected perfection.",
 ];
 
-const WOOK_ENCOUNTERS = [
+interface SetPhase {
+  name: string;
+  sub?: string;
+  startStep: number;
+  endStep: number;
+  headyMult: number;
+  surpriseChance?: number;
+  isHeadliner?: boolean;
+}
+
+interface BoredomEventDef {
+  text: string;
+  yesStats?: Partial<Stats>;
+  noStats?: Partial<Stats>;
+  yesMove?: boolean;
+  noSecurity?: boolean;
+  autoStats?: Partial<Stats>;
+  autoHeady?: number;
+}
+
+interface SurpriseEventDef { text: string; headyDelta: number; vibeDelta: number; }
+
+const FEST_AFTERS_SCHEDULE: SetPhase[] = [
+  {name:"Midnight",startStep:0,endStep:25,headyMult:0,sub:"FIND YOUR TENT. OR DON'T."},
+  {name:"Late-Night Set",startStep:25,endStep:65,headyMult:1.2,surpriseChance:0.3,sub:"THE LATE-NIGHT STAGE IS ON"},
+  {name:"3 AM",startStep:65,endStep:95,headyMult:0,sub:"NOTHING GOOD HAPPENS NOW"},
+  {name:"Sunrise Set",startStep:95,endStep:125,headyMult:0.9,surpriseChance:0.3,sub:"DANCE THE SUN UP"},
+];
+
+// Steps are the show clock (roughly a minute each). The night ends when the last phase ends.
+const VENUE_SCHEDULES: Record<string, SetPhase[]> = {
+  diveBar:[
+    {name:"Pre-show",startStep:0,endStep:25,headyMult:0},
+    {name:"Opener",startStep:25,endStep:50,headyMult:0.5,surpriseChance:0.05},
+    {name:"Headliner",startStep:50,endStep:110,headyMult:1.0,isHeadliner:true},
+  ],
+  theater:[
+    {name:"Pre-show",startStep:0,endStep:30,headyMult:0},
+    {name:"Opener",startStep:30,endStep:60,headyMult:0.5,surpriseChance:0.08},
+    {name:"Set Break",startStep:60,endStep:75,headyMult:0},
+    {name:"Headliner",startStep:75,endStep:150,headyMult:1.2,isHeadliner:true},
+  ],
+  amphitheater:[
+    {name:"Pre-show",startStep:0,endStep:30,headyMult:0},
+    {name:"Opener",startStep:30,endStep:65,headyMult:0.5,surpriseChance:0.1},
+    {name:"Break",startStep:65,endStep:80,headyMult:0},
+    {name:"Headliner",startStep:80,endStep:170,headyMult:1.3,isHeadliner:true},
+  ],
+  smallFest:[
+    {name:"Pre-show",startStep:0,endStep:25,headyMult:0},
+    {name:"Opener",startStep:25,endStep:65,headyMult:0.6,surpriseChance:0.12},
+    {name:"Headliner",startStep:65,endStep:150,headyMult:1.4,isHeadliner:true},
+  ],
+  bonnaroo:[
+    {name:"Pre-show",startStep:0,endStep:35,headyMult:0},
+    {name:"Opener",startStep:35,endStep:70,headyMult:0.6,surpriseChance:0.15},
+    {name:"Headliner",startStep:70,endStep:180,headyMult:1.5,surpriseChance:0.2,isHeadliner:true},
+  ],
+  dicks:[
+    {name:"Pre-show",startStep:0,endStep:40,headyMult:0},
+    {name:"Set 1",startStep:40,endStep:110,headyMult:1.5,surpriseChance:0.25,isHeadliner:true},
+    {name:"Set Break",startStep:110,endStep:130,headyMult:0},
+    {name:"Set 2",startStep:130,endStep:210,headyMult:2.0,surpriseChance:0.3},
+    {name:"Encore",startStep:210,endStep:235,headyMult:2.5,surpriseChance:0.4},
+  ],
+  dicksAfters:[
+    {name:"Midnight",startStep:0,endStep:30,headyMult:0,sub:"BED BY SUNRISE. OR DON'T."},
+    {name:"Late-Night Set",startStep:30,endStep:80,headyMult:1.2,surpriseChance:0.35,sub:"THE LATE-NIGHT IS ON"},
+    {name:"3 AM",startStep:80,endStep:108,headyMult:0,sub:"NOTHING GOOD HAPPENS NOW"},
+    {name:"First Light",startStep:108,endStep:125,headyMult:0,sub:"THE BIRDS ARE JUDGING YOU"},
+  ],
+  bonnarooAfters:FEST_AFTERS_SCHEDULE,
+  smallFestAfters:FEST_AFTERS_SCHEDULE,
+  roskildeAfters:FEST_AFTERS_SCHEDULE,
+  roskilde:[
+    {name:"Pre-show",startStep:0,endStep:35,headyMult:0},
+    {name:"Opener",startStep:35,endStep:75,headyMult:0.6,surpriseChance:0.15},
+    {name:"Headliner",startStep:75,endStep:190,headyMult:1.6,surpriseChance:0.25,isHeadliner:true},
+  ],
+};
+
+function nightEnd(key: string): number {
+  const sch = VENUE_SCHEDULES[key];
+  return sch ? sch[sch.length - 1].endStep : 150;
+}
+const SHOW_OVER: SetPhase = { name: "Show's over", startStep: 0, endStep: 0, headyMult: 0 };
+
+// ─── The afters ───────────────────────────────────────────
+// Rick's is a three-night run. After nights 1 and 2 you can hit the afters: a night-time street map where
+// the goal is to get to your hotel before sunrise. Whatever shape you're in at the end carries into the next show.
+const AFTERS_KEY = "dicksAfters";
+const RUN_NIGHTS = 3;
+// Multi-night runs: Rick's (city afters) and the camping festivals (campground afters).
+const RUNS: Record<string, { afters: string; unit: string; city: boolean }> = {
+  dicks: { afters: "dicksAfters", unit: "Night", city: true },
+  bonnaroo: { afters: "bonnarooAfters", unit: "Day", city: false },
+  smallFest: { afters: "smallFestAfters", unit: "Day", city: false },
+  roskilde: { afters: "roskildeAfters", unit: "Day", city: false },
+};
+const isAftersKey = (key: string | null | undefined) => !!key && /Afters$/.test(key);
+const isFestAfters = (key: string | null | undefined) => isAftersKey(key) && key !== AFTERS_KEY;
+const runOfAfters = (key: string) => { let r = "dicks"; Object.keys(RUNS).forEach(k => { if (RUNS[k].afters === key) r = k; }); return r; };
+const AFTERS_END = 125; // each step is 3 minutes, so this is 6:15 AM
+const CLUB = { x0: 1, y0: 9, x1: 12, y1: 13, inside: { x: 11, y: 13 }, outside: { x: 14, y: 12 } };
+const inClub = (x: number, y: number) => x >= CLUB.x0 && x <= CLUB.x1 && y >= CLUB.y0 && y <= CLUB.y1;
+const HOTEL_OUT = { x: 27, y: 16 };
+const PARTY_OUT = { x: 7, y: 16 };
+const SHUTTLE_DROP = { x: 25, y: 16 };
+type SpotId = "rideshare" | "shuttle" | "club" | "diner" | "gas" | "party" | "hotel"
+  | "disco" | "showers" | "medic" | "campA" | "campB" | "campC" | "campD" | "fireA" | "fireB" | "fireC" | "fireD";
+const AFTERS_SPOTS: (RenderSpot & { id: SpotId })[] = [
+  { id: "rideshare", x: 17, y: 3, kind: "sign", label: "RIDES", color: "#ff5ad0" },
+  { id: "shuttle", x: 3, y: 5, kind: "sign", label: "SHUTTLE", color: "#5ad0ff" },
+  { id: "club", x: 13, y: 12, kind: "door", label: "THE LOW END", color: "#b070ff" },
+  { id: "diner", x: 21, y: 10, kind: "door", label: "DINER 24H", color: "#ff6060" },
+  { id: "gas", x: 21, y: 13, kind: "door", label: "GAS N GO", color: "#60ff90" },
+  { id: "party", x: 7, y: 17, kind: "door", label: "THE PINES", color: "#ffb040" },
+  { id: "hotel", x: 27, y: 17, kind: "door", label: "YOUR HOTEL", color: "#f8f0a0" },
+];
+const FEST_SPOTS: (RenderSpot & { id: SpotId })[] = [
+  { id: "disco", x: 30, y: 4, kind: "sign", label: "SILENT DISCO", color: "#60f0ff" },
+  { id: "showers", x: 34, y: 4, kind: "sign", label: "SHOWERS", color: "#80b0ff" },
+  { id: "medic", x: 37, y: 2, kind: "sign", label: "FIRST AID", color: "#ff5050" },
+  { id: "campA", x: 1, y: 8, kind: "sign", label: "CAMP A", color: "#f8e070" },
+  { id: "campB", x: 38, y: 8, kind: "sign", label: "CAMP B", color: "#f8e070" },
+  { id: "campC", x: 1, y: 16, kind: "sign", label: "CAMP C", color: "#f8e070" },
+  { id: "campD", x: 38, y: 16, kind: "sign", label: "CAMP D", color: "#f8e070" },
+  { id: "fireA", x: 9, y: 10, kind: "fire", label: "", color: "#ff8a30" },
+  { id: "fireB", x: 30, y: 10, kind: "fire", label: "DRUM CIRCLE", color: "#ff8a30" },
+  { id: "fireC", x: 9, y: 18, kind: "fire", label: "", color: "#ff8a30" },
+  { id: "fireD", x: 30, y: 18, kind: "fire", label: "", color: "#ff8a30" },
+];
+const spotsFor = (key: string | null | undefined) => key === AFTERS_KEY ? AFTERS_SPOTS : isFestAfters(key) ? FEST_SPOTS : [];
+// Which camp a campground tile belongs to.
+function campAt(x: number, y: number): string { return (y < 15 ? (x < 19 ? "A" : "B") : (x < 19 ? "C" : "D")); }
+function aftersClock(step: number): string {
+  const m = Math.min(step, AFTERS_END) * 3, h = Math.floor(m / 60), mm = m % 60;
+  return `${h === 0 ? 12 : h}:${mm < 10 ? "0" : ""}${mm} AM`;
+}
+// The vibe zone counts only where you can actually see a band (inside the club on the afters map).
+function zoneAt(map: number[][], key: string, x: number, y: number): boolean {
+  return distToNearestStage(map, x, y) <= 5 && (key !== AFTERS_KEY || inClub(x, y));
+}
+
+type AftersEnding = "bed" | "crash" | "lobby" | "sunrise" | "passout" | "straight" | "sunriseset" | "medic";
+const ENDINGS: Record<AftersEnding, { emoji: string; title: string; text: string }> = {
+  bed: { emoji: "🛏️", title: "MADE IT TO BED", text: "Face down on the hotel bed with your shoes on. Responsible, by tour standards." },
+  crash: { emoji: "🛋️", title: "WOKE UP IN ROOM 418", text: "You woke up on a stranger's floor under a tapestry that isn't yours. Someone is making coffee in the ice bucket." },
+  lobby: { emoji: "🪑", title: "SLEPT IN THE LOBBY", text: "You woke up in the lobby armchair. The breakfast buffet staff have questions." },
+  sunrise: { emoji: "🌅", title: "THE SUN CAME UP", text: "You never found a bed. You watched the sunrise from a curb with a guy named Moondog. Moondog says hi." },
+  passout: { emoji: "🛁", title: "YOU PASSED OUT", text: "You woke up in a bathtub at the wrong hotel. Your wallet is $40 lighter and you have a new friendship bracelet." },
+  straight: { emoji: "😴", title: "STRAIGHT TO BED", text: "Lights out by 1 AM. You slept like a baby. The group chat is 300 messages deep and they all start with 'DUDE'." },
+  sunriseset: { emoji: "🌄", title: "DANCED TILL SUNRISE", text: "You danced the sun up with five hundred strangers. Zero sleep. Zero regrets." },
+  medic: { emoji: "⛑️", title: "WOKE UP IN FIRST AID", text: "A volunteer named Sunshine woke you with an electrolyte packet and zero judgment." },
+};
+// The campground tells the same endings differently.
+const FEST_ENDINGS: Partial<Record<AftersEnding, { emoji: string; title: string; text: string }>> = {
+  bed: { emoji: "⛺", title: "MADE IT TO YOUR TENT", text: "You crawled in fully clothed. A sleeping bag has never felt this good. Somebody nearby is still playing bongos." },
+  crash: { emoji: "🏕️", title: "WOKE UP IN THE WRONG TENT", text: "You woke up in a stranger's tent. They made you coffee on a camp stove. You're friends now." },
+  sunrise: { emoji: "🌅", title: "THE SUN CAME UP", text: "You never found your tent. You watched the sunrise sitting on a cooler. It was twenty feet away the whole time." },
+  passout: { emoji: "🪢", title: "PASSED OUT IN A HAMMOCK", text: "You woke up in a stranger's hammock with a glow stick necklace, a sunburn and $40 less than you remember." },
+  straight: { emoji: "😴", title: "STRAIGHT TO YOUR TENT", text: "Asleep by 12:30 with earplugs in. The campground partied without you. You heard all of it anyway." },
+};
+const endingFor = (kind: AftersEnding, city: boolean) => (!city && FEST_ENDINGS[kind]) || ENDINGS[kind];
+interface Carry { stats: Stats; inventory: Item[]; buzz: number; battery: number; headyBonus: number; }
+interface RunState { venue: string; night: number; nightHeady: number[]; aftersHeady: number[]; }
+interface Morning { city: boolean; ending: AftersEnding; story: string[]; heady: number; clock: string | null; carry: Carry; hangover: boolean; }
+// How you wake up: the earlier you got to a real bed, the more energy you get back.
+function morningCarry(kind: AftersEnding, s: Stats, buzz: number, battery: number, step: number, inventory: Item[], headyBonus: number): Carry {
+  const rest = Math.max(0, (AFTERS_END - step) / AFTERS_END);
+  let e = s.energy, h = s.hydration, v = s.vibe, c = s.cash, b = battery;
+  if (kind === "bed") { e += 35 + 45 * rest; h += 25; b = 100; }
+  else if (kind === "crash") { e += 20 + 25 * rest; h += 10; v += 10; }
+  else if (kind === "lobby") { e += 25 + 20 * rest; h += 10; v -= 10; }
+  else if (kind === "sunrise") { e += 10; v -= 10; }
+  else if (kind === "sunriseset") { e += 10; v += 20; }
+  else if (kind === "medic") { e += 30 + 20 * rest; h += 30; v -= 5; }
+  else if (kind === "passout") { e = 35; h = 40; v -= 20; c -= 40; }
+  else { e += 70; h += 30; v -= 10; b = 100; }
+  if (buzz >= 40) e -= 15;
+  const cl = (n: number) => Math.max(0, Math.min(100, Math.round(n)));
+  // You eat and drink something during the day, so nobody starts a show at death's door.
+  return { stats: { energy: Math.max(35, cl(e)), hydration: Math.max(45, cl(h)), vibe: cl(v), cash: Math.max(0, Math.round(c)) }, inventory, buzz: Math.round(buzz * 0.2), battery: cl(b), headyBonus };
+}
+
+// Speech bubbles from people near the player. Fans react to the show and to how you look.
+const FAN_CHATTER: Record<string, string[]> = {
+  preshow: ["Heard they might open with a bustout.", "Anyone got a setlist guess?", "I've seen them 47 times. This is 48.", "Saving this spot for my friend. They're 'almost here.'", "Who brings a tarp to this?"],
+  live: ["THIS JAM!!", "Best show of the tour. No question.", "I can't feel my legs and I love it.", "WOOOOO!", "They're totally gonna segue.", "The light guy is a GENIUS."],
+  setbreak: ["Bathroom run! Go go go!", "Setbreak is for snacks and strategy.", "Second set's gonna be NUTS."],
+  over: ["What a night.", "See you at the next one!", "My ears are ringing in a good way."],
+  parched: ["You look parched. Water's free, friend.", "Hydrate or die-drate."],
+  potty: ["You good? You're doing the potty dance.", "Bathroom line is NOT short right now."],
+  cosmic: ["Whoa. You're like... vibrating, man.", "Your aura is SO purple right now."],
+};
+const MENTOR_TIPS = [
+  "Sweet spot's a few rows back. The rail is cramped and guards love it.",
+  "Hit the bathroom during set break, never during the headliner.",
+  "Water's free. Drink before you're thirsty.",
+  "Stand in the glow and dance. The show comes to you.",
+  "Keep your pockets clean when security's around.",
+  "Wooks can smell an open wallet. Walk wide.",
+  "Call your crew when the vibe's high. They come through.",
+];
+const GUARD_CHATTER = ["Keep it moving.", "I see you.", "No crowd surfing. I mean it.", "Long night. Don't make it longer.", "Pockets clean? Good."];
+const WOOK_CHATTER = ["Heyyy, got any extra kind bud?", "Spare a dollar for a miracle?", "Love your energy, man. Got a smoke?", "Trading this crystal for a grilled cheese."];
+const DEALER_CHATTER = ["Psst... need anything?", "You didn't see me.", "Got what you need. Ask around.", "..."];
+
+const BOREDOM_EVENTS: BoredomEventDef[] = [
+  {text:"You've been standing here 45 minutes. Buy a beer?",yesStats:{vibe:5,cash:-8},noStats:{vibe:-5}},
+  {text:"Some rando won't stop talking to you. -8 vibe.",autoStats:{vibe:-8}},
+  {text:"Soundcheck snippet is actually fire.",autoStats:{vibe:10},autoHeady:5},
+  {text:"Security is eyeing you. Move around a bit?",yesMove:true,noSecurity:true},
+];
+
+const OPENER_SURPRISES: SurpriseEventDef[] = [
+  {text:"Headliner member sits in for a song!",headyDelta:15,vibeDelta:0},
+  {text:"Rare cover song — nobody expected this.",headyDelta:10,vibeDelta:10},
+  {text:"The opener is way better than expected.",headyDelta:0,vibeDelta:20},
+];
+
+const HEADLINER_SURPRISES: SurpriseEventDef[] = [
+  {text:"They opened with a song they haven't played in 10 years!",headyDelta:20,vibeDelta:0},
+  {text:"The light show is absolutely incredible.",headyDelta:15,vibeDelta:0},
+  {text:"BUST OUT! They played a song from 1993!",headyDelta:25,vibeDelta:0},
+];
+
+const WOOK_ENCOUNTERS: { text: string; effect: WookEffect }[] = [
   {text:"🧟 A wook asks to 'borrow' $10. You hesitate... they already have it.",effect:{cash:-10}},
   {text:"🧟 Wook grabs your lighter and vanishes into the crowd.",effect:{}},
   {text:"🧟 Wook bear hugs you for 3 minutes. You lose track of time.",effect:{steps:-8}},
@@ -245,6 +606,94 @@ const WOOK_ENCOUNTERS = [
   {text:"🧟 You out-weird the wook. They back off, dropping a $10 bill.",effect:{cash:10}},
 ];
 
+// The Rusty Nail doubles as the tutorial. The show clock is held until the player reaches the ZONE step.
+const TUTORIAL_VENUE = "diveBar";
+const TUT = { MOVE: 0, WATER: 1, BAR: 2, WOOK: 3, SECURITY: 4, ZONE: 5, SHOW: 6 };
+const MENTOR = "Dusty";
+const MENTOR_BAR_SPOT = { x: 2, y: 5 };
+const TUTORIAL_STEPS: { objective: string; say: string[] }[] = [
+  { objective: "Walk around with the arrow keys", say: [
+    "🎪 Welcome to The Rusty Nail. Your first show!",
+    `${MENTOR}: Name's ${MENTOR}. Been on tour since before you were born. Stick with me, kid.`,
+    `${MENTOR}: Walk around with the arrow keys and get your legs under you.`,
+  ]},
+  { objective: "Drink at the water jug on the right wall (walk up to it, press Space)", say: [
+    `${MENTOR}: Rule one: hydrate. You lose water with every step, and faster in a packed crowd.`,
+    `${MENTOR}: Water jug's on the right wall. Walk up to it and hit Space.`,
+  ]},
+  { objective: "Buy something at the bar on the left wall (Space)", say: [
+    `${MENTOR}: Atta kid. Your cash is up top.`,
+    `${MENTOR}: Bar's on the left wall. Grab a burrito for energy or a beer for vibe.`,
+  ]},
+  { objective: "Hang out and mingle", say: [
+    `${MENTOR}: Now go ahead and mingle. What could go wrong?`,
+  ]},
+  { objective: `Hold ${MENTOR}'s flask`, say: [
+    `${MENTOR}: Heh. Now you know a valuable lesson about wooks. Dreads, beard, no shoes, big smile: keep your distance.`,
+    `${MENTOR}: Here, hold my flask for a sec, kid. Gotta tie my shoe.`,
+  ]},
+  { objective: "Get into the orange glow in front of the stage", say: [
+    `${MENTOR}: ...and that was MY flask. Now you know a valuable lesson about security. Clean pockets, and stay out of the red light.`,
+    `${MENTOR}: Doors are open and the clock's running. Time passes as you move, and as you dance in the glow. Let's grab a spot up front. A few rows back is the sweet spot.`,
+  ]},
+  { objective: "Stand in the glow and dance until the band comes on", say: [
+    `✨ ${MENTOR}: This is the vibe zone. Being here while a band plays earns HEADY points. That's what tonight's about.`,
+    `${MENTOR}: Now just stand here and groove. The show clock keeps running while you dance in the glow.`,
+  ]},
+];
+const TUTORIAL_DONE = [
+  "🎸 The band's on! Stay in the glow to rack up Heady.",
+  `${MENTOR}: Watch your water and your bladder. Bathrooms are on the right. I'll be at the bar. Go have the night of your life, kid.`,
+];
+
+type Layout = "desktop" | "portrait" | "landscape";
+function getLayout(): Layout {
+  const w = window.innerWidth, h = window.innerHeight;
+  if (w >= 900 && h >= 640) return "desktop";
+  return w > h ? "landscape" : "portrait";
+}
+// Progress survives reloads: rep (which unlocks venues), best Heady per venue, and crew names.
+interface SaveData { rep: number; best: Record<string, number>; crew: string[]; xp: number; }
+const SAVE_KEY = "fs-save-v1";
+function loadSave(): SaveData {
+  try {
+    const raw = localStorage.getItem(SAVE_KEY);
+    if (raw) {
+      const d = JSON.parse(raw);
+      return { rep: Number(d.rep) || 0, best: d.best && typeof d.best === "object" ? d.best : {}, crew: Array.isArray(d.crew) ? d.crew.slice(0, 4).map(String) : [], xp: Number(d.xp) || 0 };
+    }
+  } catch (e) { /* storage unavailable or corrupt */ }
+  return { rep: 0, best: {}, crew: [], xp: 0 };
+}
+const INITIAL_SAVE = loadSave();
+
+// XP comes from each night's Heady score; every level unlocks a permanent perk.
+const LEVELS: { xp: number; perk: string }[] = [
+  { xp: 0, perk: "" },
+  { xp: 60, perk: "Pocket Money: start each night with +$20" },
+  { xp: 150, perk: "Prepared: start each night with a water bottle" },
+  { xp: 280, perk: "Seasoned: +10% Heady" },
+  { xp: 450, perk: "Iron Bladder: your bladder fills 15% slower" },
+  { xp: 700, perk: "Crew Chief: crew calls recharge twice as fast" },
+  { xp: 1000, perk: "Tour Legend: +20% Heady total" },
+];
+function levelFor(xp: number): number {
+  let lv = 1;
+  LEVELS.forEach((l, i) => { if (xp >= l.xp) lv = i + 1; });
+  return lv;
+}
+
+// Rewrites keyboard instructions for touch players.
+function toTouch(t: string): string {
+  return t.replace(/the arrow keys \(or WASD\)/g, "the D-pad")
+    .replace(/Space\/Enter to interact, I for inventory, P to pause/g, "A to interact, B for your bag, PAUSE to pause")
+    .replace(/arrow keys/g, "D-pad")
+    .replace(/hit Space/g, "tap A")
+    .replace(/press Space/g, "tap A")
+    .replace(/\(Space\)/g, "(A)");
+}
+const IS_TOUCH = typeof window !== "undefined" && !!window.matchMedia && window.matchMedia("(pointer: coarse)").matches;
+
 const pf = `@import url('https://fonts.googleapis.com/css2?family=Press+Start+2P&display=swap');`;
 
 interface ItemEffect { hydration?: number; energy?: number; vibe?: number; cash?: number; }
@@ -254,19 +703,20 @@ interface Guard { id: number; pathIdx: number; pathDir: number; x: number; y: nu
 interface Wook { id: number; x: number; y: number; }
 interface Dealer { id: number; x: number; y: number; }
 interface WookEffect { cash?: number; vibe?: number; hydration?: number; steps?: number; }
-interface WookEncounterType { text: string; effect: WookEffect; }
 interface Stats { hydration: number; energy: number; vibe: number; cash: number; }
-interface HomieOption { label: string; desc: string; effect: Partial<Stats>; log?: string; riskAdd?: Item; shield?: boolean; }
+interface HomieOption { label: string; desc: string; effect: Partial<Stats>; log?: string; riskAdd?: Item; shield?: boolean; buzz?: number; }
 type Modal =
-  | { type: "wook"; enc: WookEncounterType }
-  | { type: "security"; severity: string; item?: Item; newStrikes?: number }
+  | { type: "security"; item: Item; newStrikes: number }
   | { type: "tile"; tile: number }
   | { type: "dealer"; dealer: Dealer }
-  | { type: "stage"; text: string }
   | { type: "homie"; homie: string; options: HomieOption[] }
-  | { type: "accident" }
   | { type: "pause" }
-  | { type: "vibemilestone"; threshold: number; bonus: number };
+  | { type: "boredom"; idx: number }
+  | { type: "porta" }
+  | { type: "choice"; emoji: string; title: string; text: string; color: string; choices: Choice[] };
+// Afters decisions. cash/battery are requirements; act applies the outcome (and may open another choice).
+interface Choice { label: string; hint?: string; cash?: number; battery?: number; act: () => void; }
+interface Fx { hydration?: number; energy?: number; vibe?: number; cash?: number; heady?: number; buzz?: number; battery?: number; time?: number; to?: { x: number; y: number }; log?: string; story?: string; sfx?: Sfx; }
 type VenueKey = keyof typeof VENUES;
 type VenueData = typeof VENUES[VenueKey] & { key: VenueKey };
 type AvatarData = typeof AVATARS[number];
@@ -277,6 +727,26 @@ function btnStyle(color: string, textColor?: string) {
     padding:"10px 20px", fontSize:8, fontFamily:"'Press Start 2P',monospace",
     cursor:"pointer", width:"100%", marginBottom:2,
   };
+}
+
+// Patrol routes are written as waypoints; guards walk them one tile at a time.
+function expandPath(path: number[][]): number[][] {
+  const out: number[][] = [];
+  path.forEach(([wx, wy]) => {
+    if (!out.length) { out.push([wx, wy]); return; }
+    let [x, y] = out[out.length - 1];
+    while (x !== wx) { x += Math.sign(wx - x); out.push([x, y]); }
+    while (y !== wy) { y += Math.sign(wy - y); out.push([x, y]); }
+  });
+  return out.length > 1 ? out : [path[0], path[0]];
+}
+
+function randomOpenTile(map: number[][]): { x: number; y: number } {
+  for (let i = 0; i < 200; i++) {
+    const x = 1 + Math.floor(Math.random() * (map[0].length - 2)), y = 1 + Math.floor(Math.random() * (map.length - 2));
+    if (map[y][x] !== T.WALL) return { x, y };
+  }
+  return { x: 1, y: 1 };
 }
 
 function getConePositions(guard: Guard, map: number[][]) {
@@ -291,13 +761,13 @@ function getConePositions(guard: Guard, map: number[][]) {
   };
   for (const d of (deltas[dir]||[])) {
     const nx=x+d.dx, ny=y+d.dy;
-    if (nx<0||nx>=COLS||ny<0||ny>=ROWS) continue;
+    if (nx<0||nx>=map[0].length||ny<0||ny>=map.length) continue;
     if (map[ny][nx]===T.WALL) continue;
     const steps = Math.max(Math.abs(d.dx), Math.abs(d.dy));
     let blocked = false;
     for (let s=1; s<steps; s++) {
       const ix=Math.round(x+(d.dx/steps)*s), iy=Math.round(y+(d.dy/steps)*s);
-      if (ix>=0&&ix<COLS&&iy>=0&&iy<ROWS&&map[iy][ix]===T.WALL) { blocked=true; break; }
+      if (ix>=0&&ix<map[0].length&&iy>=0&&iy<map.length&&map[iy][ix]===T.WALL) { blocked=true; break; }
     }
     if (!blocked) cells.push({x:nx,y:ny});
   }
@@ -307,7 +777,7 @@ function getConePositions(guard: Guard, map: number[][]) {
 function getAdjacentTile(map: number[][], px: number, py: number) {
   const checks = [{x:px,y:py-1},{x:px,y:py+1},{x:px-1,y:py},{x:px+1,y:py}];
   for (const c of checks) {
-    if (c.y>=0&&c.y<ROWS&&c.x>=0&&c.x<COLS) {
+    if (c.y>=0&&c.y<map.length&&c.x>=0&&c.x<map[0].length) {
       const t = map[c.y][c.x];
       if ([T.STAGE,T.VENDOR,T.WATER,T.TENT,T.PORTA,T.CROWD].includes(t)) return {tile:t,pos:c};
     }
@@ -333,143 +803,78 @@ function getTileActions(tile: number): string[] {
   return ["never_mind"];
 }
 
-// ---- CANVAS RENDERING ----
 
-interface Particle { x:number; y:number; vx:number; vy:number; life:number; color:string; size:number; }
-interface AnimState { walkTick:number; walkFrame:number; lastDir:Dir; wookBob:number; guardBob:number; particles:Particle[]; }
-interface RenderData { venue:VenueData|null; playerPos:{x:number,y:number}; guards:Guard[]; wooks:Wook[]; dealers:Dealer[]; avatar:AvatarData|null; coneSet:Set<string>; }
-
-function drawTileCanvas(ctx:CanvasRenderingContext2D, tile:number, x:number, y:number, inCone:boolean, hasEntity:boolean){
-  const px=x*TS, py=y*TS;
-  ctx.fillStyle=TC[tile]; ctx.fillRect(px,py,TS,TS);
-  if(inCone){ ctx.fillStyle="rgba(255,50,50,0.18)"; ctx.fillRect(px,py,TS,TS); }
-  if(tile!==T.WALL){ ctx.strokeStyle="rgba(255,255,255,0.03)"; ctx.lineWidth=1; ctx.strokeRect(px+0.5,py+0.5,TS-1,TS-1); }
-  if(!hasEntity){ const e=TE[tile]; if(e){ ctx.font="14px serif"; ctx.textAlign="center"; ctx.textBaseline="middle"; ctx.fillText(e,px+TS/2,py+TS/2); } }
-}
-
-function drawPlayerCanvas(ctx:CanvasRenderingContext2D, pos:{x:number,y:number}, av:AvatarData|null, anim:AnimState){
-  const S=2, cx=pos.x*TS+TS/2, cy=pos.y*TS+TS/2;
-  const ox=Math.floor(cx-4*S), oy=Math.floor(cy-7*S);
-  const id=av?.id||"dreads";
-  const bodyC=id==="dreads"?"#cc6600":id==="hippie"?"#dd7799":id==="raver"?"#003388":id==="deadhead"?"#333344":id==="cowboy"?"#664411":"#cc6600";
-  const hairC=id==="dreads"?"#553300":id==="hippie"?"#228822":id==="raver"?"#cc00ff":id==="deadhead"?"#111":id==="cowboy"?"#3a2200":"#553300";
-  ctx.save();
-  ctx.shadowColor="#00ff88"; ctx.shadowBlur=10;
-  ctx.fillStyle=hairC;
-  if(id==="cowboy"){ ctx.fillRect(ox-S,oy+S,10*S,S); ctx.fillRect(ox+S,oy-S,6*S,2*S); }
-  else { ctx.fillRect(ox,oy,8*S,2*S); }
-  ctx.fillStyle="#f0c070"; ctx.fillRect(ox+S,oy+2*S,6*S,4*S);
-  ctx.fillStyle="#222"; ctx.fillRect(ox+2*S,oy+3*S,S,S); ctx.fillRect(ox+5*S,oy+3*S,S,S);
-  ctx.fillStyle=bodyC; ctx.fillRect(ox,oy+6*S,8*S,4*S);
-  ctx.fillStyle="#1a1a2e";
-  if(anim.walkFrame===0){ ctx.fillRect(ox+S,oy+10*S,2*S,4*S); ctx.fillRect(ox+5*S,oy+10*S,2*S,4*S); }
-  else { ctx.fillRect(ox+S,oy+10*S,2*S,5*S); ctx.fillRect(ox+5*S,oy+11*S,2*S,3*S); }
-  ctx.fillStyle="#111"; ctx.fillRect(ox+S,oy+14*S,3*S,S); ctx.fillRect(ox+4*S,oy+14*S,3*S,S);
-  ctx.restore();
-}
-
-function drawGuardCanvas(ctx:CanvasRenderingContext2D, g:Guard, anim:AnimState){
-  const S=2, cx=g.x*TS+TS/2, cy=g.y*TS+TS/2;
-  const ox=Math.floor(cx-4*S), oy=Math.floor(cy-7*S);
-  ctx.save();
-  ctx.shadowColor="#ff4444"; ctx.shadowBlur=6;
-  ctx.fillStyle="#1a1a4e"; ctx.fillRect(ox-S,oy+S,10*S,S); ctx.fillRect(ox+S,oy-S,6*S,2*S);
-  ctx.fillStyle="#ffcc00"; ctx.fillRect(ox+3*S,oy,2*S,S);
-  ctx.fillStyle="#f0c070"; ctx.fillRect(ox+S,oy+2*S,6*S,4*S);
-  ctx.fillStyle="#222"; ctx.fillRect(ox+2*S,oy+3*S,S,S); ctx.fillRect(ox+5*S,oy+3*S,S,S);
-  ctx.fillStyle="#1a1a4e"; ctx.fillRect(ox,oy+6*S,8*S,4*S);
-  ctx.fillStyle="rgba(255,255,255,0.15)"; ctx.fillRect(ox,oy+7*S,8*S,S);
-  ctx.fillStyle="#111";
-  if(anim.walkFrame===0){ ctx.fillRect(ox+S,oy+10*S,2*S,4*S); ctx.fillRect(ox+5*S,oy+10*S,2*S,4*S); }
-  else { ctx.fillRect(ox+S,oy+10*S,2*S,5*S); ctx.fillRect(ox+5*S,oy+11*S,2*S,3*S); }
-  ctx.restore();
-}
-
-function drawWookCanvas(ctx:CanvasRenderingContext2D, w:Wook, anim:AnimState){
-  const S=2, cx=w.x*TS+TS/2;
-  const bob=Math.sin(anim.wookBob*0.05*Math.PI)*2;
-  const cy=w.y*TS+TS/2+bob;
-  const ox=Math.floor(cx-4*S), oy=Math.floor(cy-7*S);
-  ctx.save();
-  ctx.fillStyle="#5c3d00";
-  ctx.fillRect(ox,oy-2*S,S,3*S); ctx.fillRect(ox+2*S,oy-3*S,S,4*S);
-  ctx.fillRect(ox+4*S,oy-2*S,S,3*S); ctx.fillRect(ox+6*S,oy-3*S,S,4*S);
-  ctx.fillRect(ox,oy,8*S,S);
-  ctx.fillStyle="#b8c880"; ctx.fillRect(ox+S,oy+2*S,6*S,4*S);
-  ctx.fillStyle="#222"; ctx.fillRect(ox+2*S,oy+3*S,S,S); ctx.fillRect(ox+5*S,oy+3*S,S,S);
-  ctx.fillStyle="#443322"; ctx.fillRect(ox+3*S,oy+5*S,2*S,S);
-  ctx.fillStyle="#664400"; ctx.fillRect(ox,oy+6*S,8*S,4*S);
-  ctx.fillStyle="#3d2900"; ctx.fillRect(ox+S,oy+10*S,2*S,4*S); ctx.fillRect(ox+5*S,oy+10*S,2*S,4*S);
-  ctx.restore();
-}
-
-function drawDealerCanvas(ctx:CanvasRenderingContext2D, d:Dealer, anim:AnimState){
-  const S=2, cx=d.x*TS+TS/2, cy=d.y*TS+TS/2;
-  const ox=Math.floor(cx-4*S), oy=Math.floor(cy-7*S);
-  const pulse=0.4+0.3*Math.sin(anim.guardBob*0.03*Math.PI);
-  ctx.save();
-  ctx.shadowColor="#9933ff"; ctx.shadowBlur=12+pulse*8;
-  ctx.fillStyle="#2a0044"; ctx.fillRect(ox-S,oy+S,10*S,S); ctx.fillRect(ox,oy-S,8*S,2*S);
-  ctx.fillStyle="#1a0a2e"; ctx.fillRect(ox+S,oy+2*S,6*S,4*S);
-  ctx.fillStyle=`rgba(153,51,255,${(0.7+pulse*0.3).toFixed(2)})`;
-  ctx.fillRect(ox+2*S,oy+3*S,S,S); ctx.fillRect(ox+5*S,oy+3*S,S,S);
-  ctx.fillStyle="#1a0033"; ctx.fillRect(ox-S,oy+6*S,10*S,5*S); ctx.fillRect(ox,oy+11*S,8*S,3*S);
-  ctx.restore();
-}
-
-function spawnStageParticle(px:number, py:number, particles:Particle[]){
-  if(particles.length>80) return;
-  const colors=["#9933ff","#ff6b35","#00ff88","#00aaff","#ffcc00","#ff4488"];
-  particles.push({ x:px*TS+Math.random()*TS, y:py*TS+Math.random()*TS, vx:(Math.random()-0.5)*1.5, vy:-Math.random()*2-0.5, life:1, color:colors[Math.floor(Math.random()*colors.length)], size:1+Math.random()*2 });
-}
-
-function updateParticles(particles:Particle[]){
-  for(let i=particles.length-1;i>=0;i--){
-    const p=particles[i];
-    p.x+=p.vx; p.y+=p.vy; p.vy+=0.06; p.life-=0.018;
-    if(p.life<=0) particles.splice(i,1);
+function distToNearestStage(map: number[][], px: number, py: number): number {
+  let minDist = 999;
+  for (let r = 0; r < map.length; r++) {
+    for (let c = 0; c < map[0].length; c++) {
+      if (map[r][c] === T.STAGE) {
+        const d = Math.abs(c - px) + Math.abs(r - py);
+        if (d < minDist) minDist = d;
+      }
+    }
   }
+  return minDist;
 }
 
-function drawParticles(ctx:CanvasRenderingContext2D, particles:Particle[]){
-  for(const p of particles){
-    ctx.save();
-    ctx.globalAlpha=Math.max(0,p.life);
-    ctx.fillStyle=p.color; ctx.shadowColor=p.color; ctx.shadowBlur=4;
-    ctx.fillRect(p.x-p.size/2,p.y-p.size/2,p.size,p.size);
-    ctx.restore();
+function calcPositionQuality(map: number[][], px: number, py: number, guards: Guard[]): number {
+  const dist = distToNearestStage(map, px, py);
+  let q = dist <= 1 ? 60 : dist <= 4 ? 100 : dist === 5 ? 75 : dist <= 8 ? 45 : 15;
+  for (const g of guards) {
+    if (Math.abs(g.x - px) + Math.abs(g.y - py) <= 3) { q -= 35; break; }
   }
-}
-
-function drawGame(ctx:CanvasRenderingContext2D, data:RenderData, anim:AnimState){
-  const {venue,playerPos,guards,wooks,dealers,avatar,coneSet}=data;
-  if(!venue) return;
-  const guardSet=new Set(guards.map(g=>`${g.x},${g.y}`));
-  const wookSet=new Set(wooks.map(w=>`${w.x},${w.y}`));
-  const dealerSet=new Set(dealers.map(d=>`${d.x},${d.y}`));
-  const playerKey=`${playerPos.x},${playerPos.y}`;
-  for(let y=0;y<ROWS;y++) for(let x=0;x<COLS;x++){
-    const inCone=coneSet.has(`${x},${y}`);
-    const k=`${x},${y}`;
-    const hasEnt=playerKey===k||guardSet.has(k)||wookSet.has(k)||dealerSet.has(k);
-    drawTileCanvas(ctx,venue.map[y][x],x,y,inCone,hasEnt);
-  }
-  drawParticles(ctx,anim.particles);
-  for(const d of dealers) drawDealerCanvas(ctx,d,anim);
-  for(const w of wooks) drawWookCanvas(ctx,w,anim);
-  for(const g of guards) drawGuardCanvas(ctx,g,anim);
-  drawPlayerCanvas(ctx,playerPos,avatar,anim);
+  return Math.max(0, q);
 }
 
 export default function FestivalSurvivor() {
   const [screen, setScreen] = useState("title");
   const [avatar, setAvatar] = useState<AvatarData | null>(null);
   const [crew, setCrew] = useState<string[]>([]);
-  const [crewInput, setCrewInput] = useState(["","","",""]);
+  const [crewInput, setCrewInput] = useState(()=>[0,1,2,3].map(i=>INITIAL_SAVE.crew[i]??""));
   const [homieCooldown, setHomieCooldown] = useState(0);
   const [crewShield, setCrewShield] = useState(false);
-  const [rep, setRep] = useState(0);
+  const [rep, setRep] = useState(INITIAL_SAVE.rep);
+  const [xp, setXp] = useState(INITIAL_SAVE.xp);
+  const level = levelFor(xp);
+  const levelRef = useRef(level);
+  levelRef.current = level;
+  const [xpResult, setXpResult] = useState<{earned:number;levelUp:number|null}|null>(null);
+  const xpAwardedRef = useRef(false);
+  const awardXp = (earned: number) => {
+    if(xpAwardedRef.current) return;
+    xpAwardedRef.current=true;
+    const before=levelFor(xp), after=levelFor(xp+earned);
+    setXp(x=>x+earned);
+    setXpResult({earned,levelUp:after>before?after:null});
+  };
+  const [bestHeady, setBestHeady] = useState<Record<string,number>>(INITIAL_SAVE.best);
+  const [newBest, setNewBest] = useState(false);
+  const [finalHeady, setFinalHeady] = useState(0);
+  const wonRef = useRef(false);
+  useEffect(()=>{
+    try { localStorage.setItem(SAVE_KEY, JSON.stringify({rep, best:bestHeady, crew, xp})); } catch(e) { /* storage unavailable */ }
+  },[rep,bestHeady,crew,xp]);
   const [venue, setVenue] = useState<VenueData | null>(null);
+  const isAfters = isAftersKey(venue?.key);
+  // Rick's three-night run and the afters between nights.
+  const [run, setRun] = useState<RunState | null>(null);
+  const runRef = useRef<RunState | null>(null);
+  runRef.current = run;
+  const [battery, setBattery] = useState(100);
+  const batteryRef = useRef(100);
+  const [morning, setMorning] = useState<Morning | null>(null);
+  const ticketRef = useRef<"none"|"in"|"left">("none");
+  const storyRef = useRef<string[]>([]);
+  const aftersDoneRef = useRef(false);
+  const lastEncounterRef = useRef(0);
+  const encountersSeenRef = useRef<Set<string>>(new Set());
+  const headyBonusNextRef = useRef(0);
+  const buzzRef = useRef(0);
+  const inventoryRef = useRef<Item[]>([]);
+  const myTentRef = useRef<{x:number;y:number;camp:string;color:string}|null>(null);
+  const [tentPin, setTentPin] = useState<{x:number;y:number}|null>(null);
+  const checkedTentsRef = useRef<Set<string>>(new Set());
+  const wrongTentLinesRef = useRef<number[]>([]);
   const [playerPos, setPlayerPos] = useState({x:10,y:8});
   const [stats, setStats] = useState<Stats>({hydration:80,energy:80,vibe:60,cash:120});
   const [inventory, setInventory] = useState<Item[]>([]);
@@ -481,118 +886,456 @@ export default function FestivalSurvivor() {
   const [dealers, setDealers] = useState<Dealer[]>([]);
   const [modal, setModal] = useState<Modal | null>(null);
   const [showInventory, setShowInventory] = useState(false);
+  const showInventoryRef = useRef(false);
+  showInventoryRef.current = showInventory;
   const [log, setLog] = useState<string[]>([]);
   const [cursor, setCursor] = useState(0);
   const [modalCursor, setModalCursor] = useState(0);
+  const [inventoryCursor, setInventoryCursor] = useState(0);
   const [bladder, setBladder] = useState(0);
+  const [buzz, setBuzz] = useState(0);
+  const [headyPoints, setHeadyPoints] = useState(0);
+  const [currentPhase, setCurrentPhase] = useState<SetPhase | null>(null);
+  const [arrivalStep, setArrivalStep] = useState<number | null>(null);
+  const [inStageZone, setInStageZone] = useState(false);
+  const [positionQuality, setPositionQuality] = useState(0);
   const gameRef = useRef<HTMLDivElement>(null);
   const vibeMilestonesRef = useRef<Set<number>>(new Set());
+  const thirstWarnedRef = useRef<Set<number>>(new Set());
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const rafRef = useRef<number>(0);
-  const animRef = useRef<AnimState>({walkTick:0,walkFrame:0,lastDir:"down",wookBob:0,guardBob:0,particles:[]});
-  const renderDataRef = useRef<RenderData>({venue:null,playerPos:{x:10,y:8},guards:[],wooks:[],dealers:[],avatar:null,coneSet:new Set()});
+  const animRef = useRef<AnimState>(createAnim());
+  const renderDataRef = useRef<RenderData>({venueKey:null,map:null,playerPos:{x:10,y:8},guards:[],wooks:[],dealers:[],avatarId:"dreads",coneSet:new Set(),phase:null,phaseProgress:0,messages:[],messageSeq:0,paused:false,targets:[],mentor:null,bubbles:[],playerDancing:false});
   const stepRef = useRef(0);
   const posRef = useRef({x:10,y:8});
   const statsRef = useRef(stats);
-
-  useEffect(()=>{ statsRef.current=stats; },[stats]);
-  useEffect(()=>{ posRef.current=playerPos; },[playerPos]);
-  useEffect(()=>{ setCursor(0); },[screen]);
-  useEffect(()=>{ setModalCursor(0); },[modal]);
+  const headyPointsRef = useRef(0);
+  const inStageZoneRef = useRef(false);
+  const arrivalStepRef = useRef<number | null>(null);
+  const currentPhaseRef = useRef<SetPhase | null>(null);
+  const positionQualityRef = useRef(0);
+  const stepsInPreShowZoneRef = useRef(0);
+  const lastBoredomStepRef = useRef(0);
+  const surpriseFiredRef = useRef<Set<number>>(new Set());
+  const headlinerBonusAppliedRef = useRef(false);
+  const crewShieldRef = useRef(false);
+  const modalRef = useRef<Modal | null>(null);
+  const securityCooldownRef = useRef(0);
+  const logSeqRef = useRef(0);
+  const nearDustyRef = useRef(false);
+  // A message on screen waits for the player: it blocks walking and freezes guards, wooks and the show clock.
+  const msgUp = () => messageShowing(animRef.current, logSeqRef.current);
+  const nextMsg = () => { if(advanceMessage(animRef.current)) sfx("select"); };
+  if(process.env.NODE_ENV!=="production") { (window as unknown as Record<string,unknown>).__fsMsg = msgUp; (window as unknown as Record<string,unknown>).__fsTent = () => myTentRef.current; (window as unknown as Record<string,unknown>).__fsPos = () => posRef.current; }
+  const musicRef = useRef<Music | null>(null);
+  const sfx = (n: Sfx) => musicRef.current?.sfx(n);
+  const lastBumpRef = useRef(0);
+  const lastMoveRef = useRef(0);
+  const dancingUntilRef = useRef(0);
+  const [bubbles, setBubbles] = useState<{id:number;x:number;y:number;text:string}[]>([]);
+  const bubbleIdRef = useRef(0);
+  const lastChatterRef = useRef(0);
+  const addBubble = (x: number, y: number, text: string) => {
+    const id = ++bubbleIdRef.current;
+    setBubbles(b => [...b.slice(-1), {id,x,y,text}]);
+    window.setTimeout(() => setBubbles(b => b.filter(x2 => x2.id !== id)), Math.min(7000, 2600 + text.length * 70));
+  };
+  const streakRef = useRef(0);
+  const [layout, setLayout] = useState<Layout>(()=>getLayout());
+  const touchUiRef = useRef(false);
+  touchUiRef.current = IS_TOUCH||layout!=="desktop";
+  const ctlText = (t: string) => touchUiRef.current?toTouch(t):t;
+  useEffect(()=>{
+    const onResize=()=>setLayout(getLayout());
+    window.addEventListener("resize",onResize);
+    window.addEventListener("orientationchange",onResize);
+    return ()=>{ window.removeEventListener("resize",onResize); window.removeEventListener("orientationchange",onResize); };
+  },[]);
+  const [tut, setTut] = useState<number | null>(null);
+  const tutRef = useRef<number | null>(null);
+  const tutMovesRef = useRef(0);
+  const [mentorPos, setMentorPos] = useState<{x:number;y:number}|null>(null);
+  // During the tutorial, guards and wooks stay put until their scripted lesson has played.
+  const guardsAsleep = () => tutRef.current!==null&&tutRef.current<=TUT.SECURITY;
+  const wooksAsleep = () => tutRef.current!==null&&tutRef.current<=TUT.WOOK;
+  const wookCollisionOff = () => tutRef.current!==null&&tutRef.current<TUT.WOOK;
 
   useEffect(()=>{
-    const cs=venue?new Set(guards.flatMap(g=>getConePositions(g,venue.map)).map(c=>`${c.x},${c.y}`)):new Set<string>();
-    renderDataRef.current={venue,playerPos,guards,wooks,dealers,avatar,coneSet:cs};
-  },[venue,playerPos,guards,wooks,dealers,avatar]);
+    if(tutRef.current===TUT.ZONE&&inStageZone) advanceTut(TUT.ZONE);
+  },[inStageZone,tut]);
+
+  useEffect(()=>{
+    const live=!!currentPhase&&currentPhase.headyMult>0;
+    if(!live||tutRef.current===null||tutRef.current<TUT.ZONE) return;
+    setTutStep(null);
+    TUTORIAL_DONE.forEach(addLog);
+  },[currentPhase,tut]);
+  const [muted, setMuted] = useState(()=>{ try { return localStorage.getItem("fs-muted")==="1"; } catch(e) { return false; } });
+
+  useEffect(()=>{
+    musicRef.current?.setMuted(muted);
+    try { localStorage.setItem("fs-muted",muted?"1":"0"); } catch(e) { /* storage unavailable */ }
+  },[muted]);
+
+  useEffect(()=>{
+    const m=musicRef.current; if(!m) return;
+    if(screen!=="game"){ m.setTrack(null); return; }
+    m.setVenue(venue?.key??null);
+    const live=!!currentPhase&&currentPhase.headyMult>0;
+    if(isAftersKey(venue?.key)){ m.setTrack(live&&inStageZone?"opener":"preshow"); return; }
+    m.setTrack(!live?"preshow":(currentPhase!.isHeadliner||currentPhase!.headyMult>=1)?"headliner":"opener");
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  },[screen,currentPhase,inStageZone]);
+
+  useEffect(()=>{
+    musicRef.current?.setPaused(modal?.type==="pause");
+    musicRef.current?.setMuffled(modal?.type==="porta");
+  },[modal]);
+
+  useEffect(()=>()=>{ musicRef.current?.dispose(); musicRef.current=null; },[]);
+
+  // Dev-only shortcut for testing: localhost:3000/?afters (Rick's) or ?afters=bonnaroo jumps straight into the afters after night 1.
+  useEffect(()=>{
+    if(process.env.NODE_ENV==="production"||!/[?&]afters/.test(window.location.search)) return;
+    setAvatar(AVATARS[0]);
+    const which=(/[?&]afters=(\w+)/.exec(window.location.search)||[])[1]||"dicks";
+    const home=RUNS[which]?which:"dicks";
+    const r={venue:home,night:1,nightHeady:[50],aftersHeady:[]};
+    runRef.current=r; setRun(r);
+    initVenue(RUNS[home].afters as VenueKey,{stats:{hydration:60,energy:20,vibe:60,cash:150},inventory:[],buzz:20,battery:50,headyBonus:0});
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  },[]);
+
+  useEffect(()=>{
+    if(screen==="gameover"||screen==="busted") awardXp(Math.round(headyPoints/2));
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  },[screen]);
+
+  useEffect(()=>{ statsRef.current=stats; },[stats]);
+  useEffect(()=>{ buzzRef.current=buzz; },[buzz]);
+  useEffect(()=>{ headyPointsRef.current=headyPoints; },[headyPoints]);
+  useEffect(()=>{ inventoryRef.current=inventory; },[inventory]);
+  useEffect(()=>{ posRef.current=playerPos; },[playerPos]);
+  useEffect(()=>{ crewShieldRef.current=crewShield; },[crewShield]);
+  useEffect(()=>{ modalRef.current=modal; },[modal]);
+  useEffect(()=>{ setCursor(0); },[screen]);
+  useEffect(()=>{ setModalCursor(0); },[modal]);
+  useEffect(()=>{ setInventoryCursor(0); },[showInventory]);
+
+  const phaseProgressNow = () => currentPhase?Math.max(0,Math.min(1,(steps-currentPhase.startStep)/Math.max(1,currentPhase.endStep-currentPhase.startStep))):0;
+
+  // Standing still in the glow means you're dancing: the show clock keeps ticking about once a second.
+  useEffect(()=>{
+    if(screen!=="game") return;
+    const id=window.setInterval(()=>{
+      if(modalRef.current||showInventoryRef.current||showOverRef.current||msgUp()) return;
+      if(tutRef.current!==null&&tutRef.current<TUT.ZONE) return;
+      if(!inStageZoneRef.current||Date.now()-lastMoveRef.current<1000) return;
+      dancingUntilRef.current=Date.now()+1600;
+      advanceClockRef.current(posRef.current.x,posRef.current.y);
+    },1100);
+    return ()=>window.clearInterval(id);
+  },[screen]);
+
+  // Someone nearby says something now and then: dealers whisper, wooks mooch, guards grumble, fans react.
+  useEffect(()=>{
+    if(screen!=="game"||!venue||modal||tutRef.current!==null) return;
+    const near=(o:{x:number;y:number},r:number)=>Math.abs(o.x-playerPos.x)+Math.abs(o.y-playerPos.y)<=r;
+    const pick=(a:string[])=>a[Math.floor(Math.random()*a.length)];
+    // Walking up to Dusty gets you a tip in the message box (once per visit), so you actually get to read it.
+    const byDusty=!!mentorPos&&near(mentorPos,1);
+    if(byDusty&&!nearDustyRef.current) addLog(`${MENTOR}: ${pick(MENTOR_TIPS)}`);
+    nearDustyRef.current=byDusty;
+    if(byDusty||msgUp()) return;
+    if(Date.now()-lastChatterRef.current<2600) return;
+    const d=dealers.find(o=>near(o,1)), w=wooks.find(o=>near(o,2)), g=guards.find(o=>near(o,2));
+    let say: {x:number;y:number;text:string}|null=null;
+    if(d&&Math.random()<0.35) say={x:d.x,y:d.y,text:pick(DEALER_CHATTER)};
+    else if(w&&Math.random()<0.3) say={x:w.x,y:w.y,text:pick(WOOK_CHATTER)};
+    else if(g&&Math.random()<0.2) say={x:g.x,y:g.y,text:pick(GUARD_CHATTER)};
+    else if(Math.random()<0.09){
+      const fans=visibleFanTiles(venue.map,currentPhase,phaseProgressNow()).filter(f=>near(f,2)&&!(f.x===playerPos.x&&f.y===playerPos.y));
+      if(fans.length){
+        const f=fans[Math.floor(Math.random()*fans.length)];
+        const live=!!currentPhase&&currentPhase.headyMult>0;
+        const pool=stats.hydration<30?FAN_CHATTER.parched:bladder>75?FAN_CHATTER.potty:buzz>=70?FAN_CHATTER.cosmic
+          :currentPhase===SHOW_OVER?FAN_CHATTER.over:live?FAN_CHATTER.live
+          :currentPhase&&/break/i.test(currentPhase.name)?FAN_CHATTER.setbreak:FAN_CHATTER.preshow;
+        say={x:f.x,y:f.y,text:pick(pool)};
+      }
+    }
+    if(say){ lastChatterRef.current=Date.now(); addBubble(say.x,say.y,say.text); }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  },[playerPos]);
+
+  useEffect(()=>{
+    const asleep=tut!==null&&tut<TUT.SECURITY;
+    const cs=venue&&!asleep?new Set(guards.flatMap(g=>getConePositions(g,venue.map)).map(c=>`${c.x},${c.y}`)):new Set<string>();
+    const targets:{x:number;y:number}[]=[];
+    if(venue&&tut!==null){
+      const want=tut===TUT.WATER?T.WATER:tut===TUT.BAR?T.VENDOR:-1;
+      if(want>=0) venue.map.forEach((row,y)=>row.forEach((t,x)=>{ if(t===want) targets.push({x,y}); }));
+      if(tut===TUT.SECURITY) guards.forEach(g=>targets.push({x:g.x,y:g.y}));
+      if(tut===TUT.ZONE){
+        let sx=0,n=0,maxY=0;
+        venue.map.forEach((row,y)=>row.forEach((t,x)=>{ if(t===T.STAGE){ sx+=x; n++; maxY=Math.max(maxY,y); } }));
+        if(n) targets.push({x:Math.round(sx/n),y:maxY+2});
+      }
+    }
+    if(tentPin&&isFestAfters(venue?.key)) targets.push(tentPin);
+    const span=currentPhase?Math.max(1,currentPhase.endStep-currentPhase.startStep):1;
+    renderDataRef.current={
+      venueKey:venue?.key??null, map:venue?.map??null, playerPos, guards, wooks, dealers,
+      avatarId:avatar?.id??"dreads", coneSet:cs, phase:currentPhase,
+      phaseProgress:currentPhase?Math.max(0,Math.min(1,(steps-currentPhase.startStep)/span)):0,
+      messages:log, messageSeq:logSeqRef.current, paused:modal?.type==="pause", targets, mentor:mentorPos, bubbles, playerDancing:Date.now()<dancingUntilRef.current,
+      spots:isAftersKey(venue?.key)?spotsFor(venue?.key):undefined,
+      clock:isAftersKey(venue?.key)?aftersClock(steps):undefined,
+      dawn:isAftersKey(venue?.key)?Math.max(0,Math.min(1,(steps-80)/45)):undefined,
+      nextHint:touchUiRef.current?"TAP A":"SPACE",
+    };
+  },[venue,playerPos,guards,wooks,dealers,avatar,currentPhase,steps,log,modal,tut,mentorPos,bubbles,tentPin]);
 
   useEffect(()=>{
     if(screen!=="game"){ cancelAnimationFrame(rafRef.current); return; }
     const canvas=canvasRef.current; if(!canvas) return;
     const ctx=canvas.getContext("2d"); if(!ctx) return;
-    let tick=0;
     const loop=()=>{
-      tick++;
-      const anim=animRef.current;
-      anim.walkTick++; if(anim.walkTick%8===0) anim.walkFrame=(anim.walkFrame+1)%2;
-      anim.wookBob++; anim.guardBob++;
-      const data=renderDataRef.current;
-      if(data.venue&&tick%3===0){
-        for(let y=0;y<ROWS;y++) for(let x=0;x<COLS;x++){
-          if(data.venue.map[y][x]===T.STAGE&&Math.abs(x-data.playerPos.x)<=7&&Math.abs(y-data.playerPos.y)<=7&&Math.random()<0.25)
-            spawnStageParticle(x,y,anim.particles);
-        }
-      }
-      updateParticles(anim.particles);
-      drawGame(ctx,data,anim);
+      drawFrame(ctx,renderDataRef.current,animRef.current);
       rafRef.current=requestAnimationFrame(loop);
     };
     rafRef.current=requestAnimationFrame(loop);
     return()=>cancelAnimationFrame(rafRef.current);
-  },[screen]);
+  },[screen,layout]);
 
   useEffect(()=>{
     if(screen==="game") return;
-    const allVenues=(Object.entries(VENUES) as [VenueKey,typeof VENUES[VenueKey]][]);
+    const allVenues=(Object.entries(VENUES) as [VenueKey,typeof VENUES[VenueKey]][]).filter(([,v])=>v.tier<=4);
     const handleMenuKey=(e:KeyboardEvent)=>{
+      const go=(s:string)=>{document.body.style.transition="opacity 0.2s linear";document.body.style.opacity="0";setTimeout(()=>{setScreen(s);document.body.style.opacity="1";},200);};
+      const goVenue=(key:VenueKey)=>{document.body.style.transition="opacity 0.2s linear";document.body.style.opacity="0";setTimeout(()=>{initVenue(key);document.body.style.opacity="1";},200);};
       if(e.target instanceof HTMLInputElement) return;
       if(screen==="title"){
-        if(e.key==="Enter"||e.key===" "){ e.preventDefault(); setScreen("avatar"); }
+        if(e.key==="Enter"||e.key===" "){ e.preventDefault(); go("avatar"); }
       } else if(screen==="avatar"){
         if(e.key==="ArrowRight"||e.key==="d"){ e.preventDefault(); setCursor(c=>Math.min(AVATARS.length-1,c+1)); }
         else if(e.key==="ArrowLeft"||e.key==="a"){ e.preventDefault(); setCursor(c=>Math.max(0,c-1)); }
-        else if(e.key==="Enter"||e.key===" "){ e.preventDefault(); setAvatar(AVATARS[cursor]); setScreen("crew"); }
-        else if(e.key==="Escape"){ setScreen("title"); }
+        else if(e.key==="Enter"||e.key===" "){ e.preventDefault(); setAvatar(AVATARS[cursor]); go("crew"); }
+        else if(e.key==="Escape"){ go("title"); }
       } else if(screen==="crew"){
-        if(e.key==="Escape") setScreen("avatar");
+        if(e.key==="Escape") go("avatar");
+        else if(e.key==="Enter"){ e.preventDefault(); setCrew(crewInput.filter(Boolean)); go("select"); }
       } else if(screen==="select"){
         const n=allVenues.length;
         if(e.key==="ArrowDown"||e.key==="s"){ e.preventDefault(); setCursor(c=>Math.min(n-1,c+1)); }
         else if(e.key==="ArrowUp"||e.key==="w"){ e.preventDefault(); setCursor(c=>Math.max(0,c-1)); }
         else if(e.key==="ArrowRight"||e.key==="d"){ e.preventDefault(); setCursor(c=>{ const t=allVenues[c][1].tier; const nx=allVenues.findIndex((v,i)=>i>c&&v[1].tier===t); return nx>=0?nx:Math.min(n-1,c+1); }); }
         else if(e.key==="ArrowLeft"||e.key==="a"){ e.preventDefault(); setCursor(c=>{ const t=allVenues[c][1].tier; for(let i=c-1;i>=0;i--){ if(allVenues[i][1].tier===t) return i; } return Math.max(0,c-1); }); }
-        else if(e.key==="Enter"||e.key===" "){ e.preventDefault(); const[key,v]=allVenues[cursor]; if(rep>=TIER_REQ[v.tier]) initVenue(key); }
-        else if(e.key==="Escape") setScreen("crew");
+        else if(e.key==="Enter"||e.key===" "){ e.preventDefault(); const[key,v]=allVenues[cursor]; if(rep>=TIER_REQ[v.tier]) goVenue(key); }
+        else if(e.key==="Escape") go("crew");
       } else if(screen==="busted"||screen==="gameover"){
         if(e.key==="ArrowLeft"||e.key==="ArrowRight"){ e.preventDefault(); setCursor(c=>c===0?1:0); }
-        else if(e.key==="Enter"||e.key===" "){ e.preventDefault(); if(cursor===0){ if(venue) initVenue(venue.key); } else setScreen("select"); }
-        else if(e.key==="Escape") setScreen("select");
+        else if(e.key==="Enter"||e.key===" "){ e.preventDefault(); if(cursor===0){ if(venue) goVenue((isAftersKey(venue.key)?runOfAfters(venue.key):venue.key) as VenueKey); } else go("select"); }
+        else if(e.key==="Escape") go("select");
       } else if(screen==="win"){
-        if(e.key==="Enter"||e.key===" "||e.key==="Escape"){ e.preventDefault(); setScreen("select"); }
+        const r=runRef.current;
+        if(r&&venue&&r.venue===venue.key&&r.night<RUN_NIGHTS){
+          if(["ArrowLeft","ArrowRight","ArrowUp","ArrowDown"].indexOf(e.key)>=0){ e.preventDefault(); setCursor(c=>c===0?1:0); }
+          else if(e.key==="Enter"||e.key===" "){ e.preventDefault(); if(cursor===0) hitTheAfters(); else skipTheAfters(); }
+        } else if(e.key==="Enter"||e.key===" "||e.key==="Escape"){ e.preventDefault(); go("select"); }
+      } else if(screen==="morning"){
+        if(e.key==="Enter"||e.key===" "){ e.preventDefault(); startNextNight(); }
       }
     };
     window.addEventListener("keydown",handleMenuKey);
     return ()=>window.removeEventListener("keydown",handleMenuKey);
-  },[screen,cursor,rep,venue]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  },[screen,cursor,rep,venue,morning]);
 
-  const addLog = (msg: string) => setLog(p=>[msg,...p].slice(0,5));
+  const addLog = (msg: string) => { logSeqRef.current++; setLog(p=>[msg,...p].slice(0,5)); };
 
-  const initVenue = (key: VenueKey) => {
+  const setTutStep = (n: number | null) => {
+    tutRef.current=n; tutMovesRef.current=0; setTut(n);
+    if(n===null) setMentorPos(m=>m?{...MENTOR_BAR_SPOT}:m);
+  };
+  // Runs fn after ms, then keeps waiting while paused or while the message box still has lines to show.
+  const later = (fn: ()=>void, ms: number) => {
+    window.setTimeout(()=>{ if(modalRef.current||!messagesIdle(animRef.current)) later(fn,400); else fn(); },ms);
+  };
+  const openSpotNear = (p: {x:number;y:number}, offsets: number[][]) => {
+    for(const [dx,dy] of offsets){
+      const x=p.x+dx, y=p.y+dy;
+      if(venue&&x>0&&y>0&&x<venue.map[0].length-1&&y<venue.map.length-1&&venue.map[y][x]!==T.WALL) return {x,y};
+    }
+    return {x:p.x,y:p.y};
+  };
+  const startWookLesson = () => {
+    later(()=>{
+      if(tutRef.current!==TUT.WOOK) return;
+      const s=openSpotNear(posRef.current,[[3,0],[-3,0],[0,3],[0,-3],[2,0],[-2,0],[0,2],[0,-2]]);
+      setWooks(ws=>ws.map((w,i)=>i===0?{...w,x:s.x,y:s.y}:w));
+      addLog("🧟 Someone with dreads down to their knees is shuffling your way...");
+      later(()=>{
+        if(tutRef.current!==TUT.WOOK) return;
+        const q=posRef.current;
+        setWooks(ws=>ws.map((w,i)=>i===0?{...w,x:q.x,y:q.y}:w));
+      },2200);
+    },1500);
+  };
+  const startSecurityLesson = () => {
+    const flask=ITEMS.find(i=>i.id==="flask");
+    if(flask) setInventory(inv=>[...inv,{...flask,uid:Date.now()}]);
+    securityCooldownRef.current=Date.now()+60000;
+    later(()=>{
+      if(tutRef.current!==TUT.SECURITY) return;
+      const p=posRef.current;
+      const s=openSpotNear(p,[[2,0],[-2,0],[0,2],[0,-2],[1,0],[-1,0]]);
+      const dir:Dir=s.x>p.x?"left":s.x<p.x?"right":s.y>p.y?"up":"down";
+      setGuards(gs=>gs.map((g,i)=>i===0?{...g,x:s.x,y:s.y,dir}:g));
+      addLog(`👮 "Evening. Mind if I check your pockets?"`);
+      later(()=>{
+        if(tutRef.current!==TUT.SECURITY) return;
+        setInventory(inv=>inv.filter(i=>i.id!=="flask"));
+        setStats(st=>({...st,cash:Math.max(0,st.cash-15)}));
+        sfx("whistle");
+        addLog("👮 Security found the flask. Confiscated, plus a $15 fine.");
+        setGuards(gs=>gs.map(g=>({...g,pathIdx:0,pathDir:1,x:g.path[0][0],y:g.path[0][1]})));
+        securityCooldownRef.current=Date.now()+5000;
+        advanceTut(TUT.SECURITY);
+      },3000);
+    },2500);
+  };
+  const advanceTut = (from: number) => {
+    if(tutRef.current!==from) return;
+    const n=from+1;
+    if(n<TUTORIAL_STEPS.length){
+      setTutStep(n);
+      TUTORIAL_STEPS[n].say.map(ctlText).forEach(addLog);
+      if(n===TUT.WOOK) startWookLesson();
+      if(n===TUT.SECURITY) startSecurityLesson();
+    }
+    else { setTutStep(null); TUTORIAL_DONE.forEach(addLog); }
+  };
+  const skipTutorial = () => {
+    if(tutRef.current===null) return;
+    setTutStep(null);
+    securityCooldownRef.current=0;
+    addLog(`Tutorial skipped. ${MENTOR} heads to the bar. Doors are open: get a good spot before the band comes on!`);
+    gameRef.current?.focus();
+  };
+
+  const getMusic = () => {
+    if(!musicRef.current) musicRef.current=new Music(muted);
+    return musicRef.current;
+  };
+
+  const initVenue = (key: VenueKey, carry?: Carry) => {
+    getMusic().unlock();
+    if(RUNS[key]&&!carry){ const r={venue:key,night:1,nightHeady:[],aftersHeady:[]}; runRef.current=r; setRun(r); }
+    else if(!RUNS[key]&&!isAftersKey(key)){ runRef.current=null; setRun(null); }
+    // Campground afters: your tent is a random tent each night; you only remember the camp and the color.
+    if(isFestAfters(key)){
+      const tents:{x:number;y:number}[]=[];
+      FEST_AFTERS_MAP.forEach((row,y)=>row.forEach((t,x)=>{ if(t===T.TENT) tents.push({x,y}); }));
+      const mine=tents[Math.floor(Math.random()*tents.length)];
+      myTentRef.current={...mine,camp:campAt(mine.x,mine.y),color:tentColor(mine.x,mine.y)};
+    } else myTentRef.current=null;
+    setTentPin(null);
+    checkedTentsRef.current=new Set();
+    wrongTentLinesRef.current=[];
+    ticketRef.current="none";
+    storyRef.current=[];
+    aftersDoneRef.current=false;
+    lastEncounterRef.current=0;
+    encountersSeenRef.current=new Set();
+    headyBonusNextRef.current=0;
+    batteryRef.current=carry?carry.battery:100;
+    setBattery(batteryRef.current);
+    wonRef.current=false;
+    xpAwardedRef.current=false;
+    setXpResult(null);
+    setBubbles([]);
+    showOverRef.current=false;
     const v = VENUES[key];
     setVenue({...v,key});
     setPlayerPos({...v.startPos});
     posRef.current={...v.startPos};
-    const initStats={hydration:80,energy:80,vibe:60,cash:120};
+    const perkCash=levelRef.current>=2&&!isAftersKey(key)?20:0;
+    // Walking out into the cold night air gives you a second wind, so a full show doesn't end the afters before it starts.
+    const initStats=carry?{...carry.stats,cash:carry.stats.cash+perkCash,energy:isAftersKey(key)?Math.min(100,Math.max(40,carry.stats.energy+25)):carry.stats.energy}:{hydration:80,energy:80,vibe:60,cash:120+perkCash};
     setStats(initStats);
     statsRef.current=initStats;
-    setInventory([]);
+    const water=ITEMS.find(i=>i.id==="water");
+    setInventory(carry?carry.inventory:levelRef.current>=3&&water?[{...water,uid:Date.now()}]:[]);
     setStrikes(0);
     setSteps(0);
     stepRef.current=0;
-    setSetStreak(0);
+    setSetStreak(0); streakRef.current=0;
     setHomieCooldown(0);
     setCrewShield(false);
     setBladder(0);
+    setBuzz(carry?carry.buzz:0);
     vibeMilestonesRef.current=new Set();
+    thirstWarnedRef.current=new Set();
+    const startHeady=carry&&!isAftersKey(key)?carry.headyBonus:0;
+    setHeadyPoints(startHeady); headyPointsRef.current=startHeady;
+    setCurrentPhase(null); currentPhaseRef.current=null;
+    setArrivalStep(null); arrivalStepRef.current=null;
+    setInStageZone(false); inStageZoneRef.current=false;
+    setPositionQuality(0); positionQualityRef.current=0;
+    stepsInPreShowZoneRef.current=0;
+    lastBoredomStepRef.current=0;
+    surpriseFiredRef.current=new Set();
+    headlinerBonusAppliedRef.current=false;
     setModal(null);
     setShowInventory(false);
-    setLog([`🎪 Welcome to ${v.name}!`,`Space/Enter near tiles to interact. I = inventory.`]);
+    if(key===TUTORIAL_VENUE){
+      setTutStep(TUT.MOVE);
+      setMentorPos({x:v.startPos.x+1,y:v.startPos.y});
+      const say=TUTORIAL_STEPS[TUT.MOVE].say;
+      logSeqRef.current+=say.length;
+      setLog(say.map(ctlText).reverse());
+    } else if(key===AFTERS_KEY){
+      setTutStep(null);
+      setMentorPos(null);
+      const say=[
+        "🌙 Midnight. The house lights are up, but the night isn't over.",
+        "😤 The cold air hits you and you get a second wind. Energy up!",
+        "Get back to YOUR HOTEL (bottom right) before sunrise at 6:15 AM. Walk into doors and signs to go in.",
+        "The late-night at THE LOW END starts at 1:30. Watch your phone battery: no battery, no rides.",
+      ];
+      logSeqRef.current+=say.length;
+      setLog(say.slice().reverse());
+    } else if(isFestAfters(key)){
+      setTutStep(null);
+      setMentorPos(null);
+      const t=myTentRef.current!;
+      const say=[
+        "🌙 Midnight. The main stage is dark, but the campground is just getting started.",
+        "😤 The cool night air hits you and you get a second wind. Energy up!",
+        `⛺ Find YOUR TENT before sunrise at 6:15. All you remember: CAMP ${t.camp}, the ${t.color.toUpperCase()} one.`,
+        "Walk into a tent to check if it's yours. Walk into signs and campfires to visit them.",
+        "The late-night stage starts at 1:15, and there's a sunrise set if you can last that long.",
+      ];
+      logSeqRef.current+=say.length;
+      setLog(say.slice().reverse());
+    } else {
+      setTutStep(null);
+      setMentorPos(null);
+      const r=runRef.current;
+      const first=r&&r.venue===key&&carry?`${v.emoji} ${RUNS[key].unit} ${r.night} of ${RUN_NIGHTS} at ${v.name}. Running on ${Math.round(initStats.energy)}% energy and $${initStats.cash}.`:`🎪 Welcome to ${v.name}!`;
+      const say=[first,ctlText(`Walk with the arrow keys. Space/Enter to interact, I for inventory, P to pause.`)];
+      if(carry&&carry.headyBonus>0) say.push(`🎟️ That trade paid off: you start with +${carry.headyBonus} Heady.`);
+      logSeqRef.current+=say.length;
+      setLog(say.slice().reverse());
+    }
     setGuards(v.securityPaths.map((path,i)=>({
       id:i, pathIdx:0, pathDir:1,
-      x:path[0][0], y:path[0][1], path, dir:"right",
+      x:path[0][0], y:path[0][1], path:expandPath(path), dir:"right",
     })));
     const ws = Array.from({length:v.wookCount},(_,i)=>{
       let wx,wy;
-      do { wx=1+Math.floor(Math.random()*(COLS-2)); wy=1+Math.floor(Math.random()*(ROWS-2)); }
+      do { wx=1+Math.floor(Math.random()*(v.map[0].length-2)); wy=1+Math.floor(Math.random()*(v.map.length-2)); }
       while(v.map[wy][wx]===T.WALL);
       return {id:i,x:wx,y:wy};
     });
@@ -605,17 +1348,18 @@ export default function FestivalSurvivor() {
   useEffect(()=>{
     if(screen!=="game"||!venue) return;
     const tick = setInterval(()=>{
+      if(modalRef.current||guardsAsleep()||msgUp()) return;
       setGuards(prev=>prev.map(g=>{
         const path=g.path;
-        let ni=g.pathIdx+g.pathDir;
-        if(ni>=path.length){ni=path.length-2; return {...g,pathIdx:ni,pathDir:-1,x:path[ni][0],y:path[ni][1],dir:"left"};}
-        if(ni<0){ni=1; return {...g,pathIdx:ni,pathDir:1,x:path[ni][0],y:path[ni][1],dir:"right"};}
-        const [nx,ny]=path[ni];
+        let pathDir=g.pathDir;
+        let ni=g.pathIdx+pathDir;
+        if(ni>=path.length||ni<0){ pathDir=-pathDir; ni=g.pathIdx+pathDir; }
+        const [nx,ny]=path[Math.max(0,Math.min(path.length-1,ni))];
         const dx=nx-g.x, dy=ny-g.y;
-        const dir=dx>0?"right":dx<0?"left":dy>0?"down":"up";
-        return {...g,pathIdx:ni,x:nx,y:ny,dir};
+        const dir:Dir=dx>0?"right":dx<0?"left":dy>0?"down":dy<0?"up":g.dir;
+        return {...g,pathIdx:Math.max(0,Math.min(path.length-1,ni)),pathDir,x:nx,y:ny,dir};
       }));
-    },1800);
+    },600);
     return ()=>clearInterval(tick);
   },[screen,venue]);
 
@@ -623,11 +1367,12 @@ export default function FestivalSurvivor() {
   useEffect(()=>{
     if(screen!=="game"||!venue) return;
     const tick = setInterval(()=>{
+      if(modalRef.current||wooksAsleep()||msgUp()) return;
       setWooks(prev=>prev.map(w=>{
         const dirs=[{dx:0,dy:0},{dx:1,dy:0},{dx:-1,dy:0},{dx:0,dy:1},{dx:0,dy:-1}];
         const d=dirs[Math.floor(Math.random()*dirs.length)];
         const nx=w.x+d.dx, ny=w.y+d.dy;
-        if(nx<1||nx>=COLS-1||ny<1||ny>=ROWS-1) return w;
+        if(nx<1||nx>=venue.map[0].length-1||ny<1||ny>=venue.map.length-1) return w;
         if(venue.map[ny][nx]===T.WALL) return w;
         return {...w,x:nx,y:ny};
       }));
@@ -637,11 +1382,11 @@ export default function FestivalSurvivor() {
 
   // Guard cone check
   useEffect(()=>{
-    if(screen!=="game"||!venue||modal) return;
+    if(screen!=="game"||!venue||modal||guardsAsleep()) return;
     for(const g of guards){
       const cone=getConePositions(g,venue.map);
       if(cone.some(c=>c.x===playerPos.x&&c.y===playerPos.y)){
-        handleSecurityCheck();
+        handleSecurityCheck(g);
         return;
       }
     }
@@ -649,43 +1394,72 @@ export default function FestivalSurvivor() {
 
   // Wook collision
   useEffect(()=>{
-    if(screen!=="game"||!venue||modal) return;
+    if(screen!=="game"||!venue||modal||wookCollisionOff()) return;
     for(const w of wooks){
       if(w.x===playerPos.x&&w.y===playerPos.y){
+        if(tutRef.current===TUT.WOOK){
+          sfx("wook");
+          setStats(p=>({...p,cash:Math.max(0,p.cash-6),vibe:Math.max(0,p.vibe-5)}));
+          addLog(`🧟 "Heyyy maaan, can I bum a smoke?" He wanders off with half your pack of cigarettes. -$6, -5 vibe`);
+          setWooks(prev=>prev.map(wk=>wk.id===w.id?{...wk,x:17,y:8}:wk));
+          advanceTut(TUT.WOOK);
+          return;
+        }
         if(crewShield){
           setCrewShield(false);
           addLog("🛡️ Your crew blocked the wook! Shield used up.");
-          setWooks(prev=>prev.map(wk=>wk.id===w.id?{...wk,x:1+Math.floor(Math.random()*(COLS-2)),y:1+Math.floor(Math.random()*(ROWS-2))}:wk));
+          setWooks(prev=>prev.map(wk=>wk.id===w.id?{...wk,...randomOpenTile(venue.map)}:wk));
           return;
         }
         const resist=avatar?.id==="hippie"&&Math.random()<0.2;
         if(!resist){
           const enc=WOOK_ENCOUNTERS[Math.floor(Math.random()*WOOK_ENCOUNTERS.length)];
-          setModal({type:"wook",enc});
+          sfx("wook");
+          setStats(p=>{
+            const n={...p};
+            if(enc.effect.cash) n.cash=Math.max(0,n.cash+enc.effect.cash);
+            if(enc.effect.vibe) n.vibe=Math.max(0,Math.min(100,n.vibe+enc.effect.vibe));
+            if(enc.effect.hydration) n.hydration=Math.max(0,Math.min(100,n.hydration+enc.effect.hydration));
+            return n;
+          });
+          if(enc.effect.steps) stepRef.current=Math.max(0,stepRef.current+enc.effect.steps);
+          addLog(enc.text);
         }
-        setWooks(prev=>prev.map(wk=>wk.id===w.id?{...wk,x:1+Math.floor(Math.random()*(COLS-2)),y:1+Math.floor(Math.random()*(ROWS-2))}:wk));
+        setWooks(prev=>prev.map(wk=>wk.id===w.id?{...wk,...randomOpenTile(venue.map)}:wk));
         return;
       }
     }
   },[wooks,playerPos]);
 
-  const handleSecurityCheck = () => {
-    if(modal) return;
+  const handleSecurityCheck = (guard?: Guard) => {
+    if(modal||Date.now()<securityCooldownRef.current) return;
+    securityCooldownRef.current=Date.now()+6000;
     const redItems=inventory.filter(i=>i.risk===2);
     const yellowItems=inventory.filter(i=>i.risk===1);
     if(redItems.length>0){
       const newStrikes=strikes+1;
       setStrikes(newStrikes);
-      setModal({type:"security",severity:"red",item:redItems[0],newStrikes});
+      sfx("whistle");
+      setModal({type:"security",item:redItems[0],newStrikes});
     } else if(yellowItems.length>0){
-      setModal({type:"security",severity:"yellow",item:yellowItems[0]});
+      const item=yellowItems[0];
+      setInventory(p=>p.filter(i=>i.id!==item.id));
+      setStats(p=>({...p,cash:Math.max(0,p.cash-30)}));
+      sfx("whistle");
+      addLog(`👮 Security found your ${item.name}. Confiscated, $30 fine.`);
     } else {
-      setModal({type:"security",severity:"green"});
+      // Nothing found: just a passing remark, so it doesn't stop the game like a message would.
+      if(guard) addBubble(guard.x,guard.y,"👮 You're clean. Move along.");
+      else addLog("👮 Security looked you over. You're clean.");
     }
   };
 
   const callHomies = () => {
     if(homieCooldown>0||stats.vibe<60) return;
+    if(runRef.current){
+      if(batteryRef.current<=0){ sfx("bump"); addLog("📵 Your phone is dead. No calling the crew."); return; }
+      changeBattery(-4);
+    }
     const names=crew.filter(Boolean);
     const homie=names.length>0?names[Math.floor(Math.random()*names.length)]:"Your homie";
     const vibe=stats.vibe;
@@ -693,7 +1467,7 @@ export default function FestivalSurvivor() {
     options.push(
       {label:"🌯 Veggie burrito",desc:`${homie} appears with a burrito`,effect:{energy:25},log:`🌯 ${homie} came through with a veggie burrito! +25 energy`},
       {label:"💧 Waters",desc:`${homie} hands you cold waters`,effect:{hydration:35},log:`💧 ${homie} handed you ice cold waters! +35 hydration`},
-      {label:"🍺 Beer",desc:`${homie} grabs you a cold one`,effect:{vibe:10,hydration:-8},log:`🍺 ${homie} brought beers! +10 vibe`},
+      {label:"🍺 Beer",desc:`${homie} grabs you a cold one`,effect:{vibe:10,hydration:-8},buzz:12,log:`🍺 ${homie} brought beers! +10 vibe`},
     );
     if(vibe>=75) options.push(
       {label:"🥤 Electrolytes",desc:`${homie} drops off the good stuff`,effect:{hydration:40,energy:15},log:`🥤 ${homie} dropped off electrolytes! +40 hydration +15 energy`},
@@ -704,11 +1478,13 @@ export default function FestivalSurvivor() {
       {label:"🍄 The good stuff",desc:`${homie} whispers "trust me"`,effect:{},riskAdd:{id:"shrooms",name:"Magic Mushrooms",emoji:"🍄",risk:2,riskLabel:"🔴",weight:1,effect:{vibe:50,energy:-10},price:40,desc:"For the journey"},log:`🍄 ${homie} came through with the GOOD stuff.`},
       {label:"✨ Full send",desc:`${homie} + the whole crew show up`,effect:{vibe:25,energy:20,hydration:25},log:`✨ The whole crew rallied! Full stat boost.`},
     );
+    sfx("phone");
     setModal({type:"homie",homie,options});
-    setHomieCooldown(20);
+    setHomieCooldown(levelRef.current>=6?10:20);
   };
 
   const resolveHomie = (option: HomieOption) => {
+    if(option.buzz){ const bz=option.buzz; setBuzz(b=>Math.min(100,b+bz)); }
     if(option.effect&&Object.keys(option.effect).length>0){
       setStats(p=>{
         const n={...p} as Record<string,number>;
@@ -734,17 +1510,32 @@ export default function FestivalSurvivor() {
   },[steps]);
 
   const handleKey = useCallback((e:{key:string;preventDefault:()=>void})=>{
+    getMusic().unlock();
+    if(modal?.type==="porta") return;
+    if(e.key==="m"||e.key==="M"){ setMuted(m=>!m); return; }
     if(e.key==="i"||e.key==="I"){ setShowInventory(p=>!p); return; }
-    if(e.key==="p"||e.key==="P"){ if(!modal) setModal({type:"pause"}); return; }
+    if(e.key==="p"||e.key==="P"){
+      if(modal?.type==="pause") setModal(null);
+      else if(!modal) setModal({type:"pause"});
+      return;
+    }
     if(e.key==="Escape"){
-      if(modal&&(modal.type==="tile"||modal.type==="dealer"||modal.type==="homie"||modal.type==="pause")){ setModal(null); return; }
+      if(modal&&(modal.type==="tile"||modal.type==="dealer"||modal.type==="homie"||modal.type==="pause"||modal.type==="choice")){ setModal(null); return; }
       if(showInventory){ setShowInventory(false); return; }
+      return;
+    }
+    if(!modal&&!showInventory&&msgUp()){
+      const blocked=["Enter"," ","ArrowUp","ArrowDown","ArrowLeft","ArrowRight","w","a","s","d"];
+      if(blocked.indexOf(e.key)>=0){ e.preventDefault(); if(e.key==="Enter"||e.key===" ") nextMsg(); }
       return;
     }
     if(e.key==="Enter"||e.key===" "){
       e.preventDefault();
       if(modal){
-        if(modal.type==="tile"){
+        if(modal.type==="choice"){
+          const c=modal.choices[modalCursor];
+          if(c) pickChoice(c);
+        } else if(modal.type==="tile"){
           const actions=getTileActions(modal.tile);
           const action=actions[modalCursor]||"never_mind";
           if(action==="never_mind") setModal(null);
@@ -757,6 +1548,18 @@ export default function FestivalSurvivor() {
         } else if(modal.type==="homie"){
           if(modalCursor>=modal.options.length) setModal(null);
           else resolveHomie(modal.options[modalCursor]);
+        } else if(modal.type==="boredom"){
+          const ev=BOREDOM_EVENTS[modal.idx];
+          if(ev.yesStats||ev.yesMove||ev.noSecurity){
+            if(modalCursor===0){
+              if(ev.yesStats){setStats(p=>{const n={...p} as Record<string,number>;(Object.entries(ev.yesStats!) as [string,number][]).forEach(([k,v])=>{n[k]=Math.max(0,Math.min(k==="cash"?9999:100,(n[k]||0)+v));});return n as unknown as Stats;});}
+              if(ev.yesMove&&venue){setPlayerPos(p=>({...p,y:venue.map[Math.min(venue.map.length-1,p.y+1)][p.x]===T.WALL?p.y:p.y+1}));addLog("🚶 You moved back a bit.");}
+            } else {
+              if(ev.noStats){setStats(p=>{const n={...p} as Record<string,number>;(Object.entries(ev.noStats!) as [string,number][]).forEach(([k,v])=>{n[k]=Math.max(0,Math.min(k==="cash"?9999:100,(n[k]||0)+v));});return n as unknown as Stats;});}
+              if(ev.noSecurity) handleSecurityCheck();
+            }
+            setModal(null);
+          } else { resolveModal(); }
         } else {
           resolveModal();
         }
@@ -767,13 +1570,20 @@ export default function FestivalSurvivor() {
         const adj=getAdjacentTile(venue.map,posRef.current.x,posRef.current.y);
         const adjDealer=isAdjacentToDealer(posRef.current.x,posRef.current.y,dealers);
         if(adjDealer){ setModal({type:"dealer",dealer:adjDealer}); return; }
+        if(isFestAfters(venue.key)){
+          // Check the tent you're facing first, Pokémon style.
+          const fd={up:[0,-1],down:[0,1],left:[-1,0],right:[1,0]}[animRef.current.lastDir]||[0,1];
+          const fx=posRef.current.x+fd[0], fy=posRef.current.y+fd[1];
+          if(venue.map[fy]&&venue.map[fy][fx]===T.TENT){ openTent(fx,fy); return; }
+          if(adj&&adj.tile===T.TENT){ openTent(adj.pos.x,adj.pos.y); return; }
+        }
         if(adj){ setModal({type:"tile",tile:adj.tile}); return; }
       }
       return;
     }
     if(modal){
       if(e.key==="ArrowUp"||e.key==="w"){
-        e.preventDefault(); setModalCursor(c=>Math.max(0,c-1)); return;
+        e.preventDefault(); sfx("select"); setModalCursor(c=>Math.max(0,c-1)); return;
       }
       if(e.key==="ArrowDown"||e.key==="s"){
         e.preventDefault();
@@ -781,11 +1591,30 @@ export default function FestivalSurvivor() {
         if(modal.type==="tile") max=getTileActions(modal.tile).length-1;
         else if(modal.type==="dealer"&&venue) max=(VENUE_ITEMS[venue.key as keyof typeof VENUE_ITEMS]||[]).length+inventory.length;
         else if(modal.type==="homie") max=modal.options.length;
-        setModalCursor(c=>Math.min(max,c+1)); return;
+        else if(modal.type==="choice") max=modal.choices.length-1;
+        else if(modal.type==="boredom"){const ev=BOREDOM_EVENTS[modal.idx];if(ev.yesStats||ev.yesMove||ev.noSecurity) max=1;}
+        sfx("select"); setModalCursor(c=>Math.min(max,c+1)); return;
       }
       return;
     }
-    if(showInventory) return;
+    if(showInventory){
+      if(e.key==="ArrowUp"||e.key==="w"){ e.preventDefault(); setInventoryCursor(c=>Math.max(0,c-1)); return; }
+      if(e.key==="ArrowDown"||e.key==="s"){ e.preventDefault(); setInventoryCursor(c=>Math.min(Math.max(0,inventory.length-1),c+1)); return; }
+      if((e.key==="Enter"||e.key===" ")&&inventory.length>0){
+        e.preventDefault();
+        const item=inventory[inventoryCursor];
+        if(item){
+          setStats(p=>{const n={...p};if(item.effect.hydration)n.hydration=Math.min(100,n.hydration+item.effect.hydration);if(item.effect.energy)n.energy=Math.min(100,n.energy+item.effect.energy);if(item.effect.vibe)n.vibe=Math.min(100,n.vibe+item.effect.vibe);return n;});
+          const bd=ITEM_BLADDER[item.id]??0;
+          if(bd) setBladder(b=>Math.max(0,Math.min(100,b+bd))); const bz=ITEM_BUZZ[item.id]??0; if(bz) setBuzz(b=>Math.min(100,b+bz));
+          setInventory(p=>p.filter((_,j)=>j!==inventoryCursor));
+          addLog(`${item.emoji} Used ${item.name}`);
+          setInventoryCursor(c=>Math.max(0,c-1));
+        }
+        return;
+      }
+      return;
+    }
     const dirs={
       ArrowUp:{dx:0,dy:-1},ArrowDown:{dx:0,dy:1},ArrowLeft:{dx:-1,dy:0},ArrowRight:{dx:1,dy:0},
       w:{dx:0,dy:-1},s:{dx:0,dy:1},a:{dx:-1,dy:0},d:{dx:1,dy:0},
@@ -795,77 +1624,127 @@ export default function FestivalSurvivor() {
     e.preventDefault();
     const dn:{[k:string]:Dir}={ArrowUp:"up",ArrowDown:"down",ArrowLeft:"left",ArrowRight:"right",w:"up",s:"down",a:"left",d:"right"};
     if(dn[e.key]) animRef.current.lastDir=dn[e.key];
-    setPlayerPos(prev=>{
-      const newX=prev.x+dir.dx, newY=prev.y+dir.dy;
-      if(newX<0||newX>=COLS||newY<0||newY>=ROWS) return prev;
-      if(!venue||venue.map[newY][newX]===T.WALL) return prev;
-      const ns=stepRef.current+1;
-      stepRef.current=ns;
-      setSteps(ns);
+    // Side effects live outside state updaters so StrictMode's double-invoke can't count a step twice.
+    const prev=posRef.current;
+    const newX=prev.x+dir.dx, newY=prev.y+dir.dy;
+    if(!venue||newX<0||newX>=venue.map[0].length||newY<0||newY>=venue.map.length) return;
+    // In the campground afters, walking into a tent checks it (you can't just walk through people's tents).
+    if(venue&&isFestAfters(venue.key)&&venue.map[newY][newX]===T.TENT){ sfx("select"); openTent(newX,newY); return; }
+    if(!venue||venue.map[newY][newX]===T.WALL){
+      const spot=venue?spotsFor(venue.key).find(sp=>sp.x===newX&&sp.y===newY):undefined;
+      if(spot){ sfx("select"); openSpot(spot.id); return; }
+      if(Date.now()-lastBumpRef.current>400){ lastBumpRef.current=Date.now(); sfx("bump"); }
+      return;
+    }
+    posRef.current={x:newX,y:newY};
+    setPlayerPos({x:newX,y:newY});
+    lastMoveRef.current=Date.now();
+    dancingUntilRef.current=0;
+    advanceClock(newX,newY);
+    // Grass cash find — ~2.5% chance per step on grass
+    if(venue.map[newY][newX]===T.GRASS&&Math.random()<0.025){
+      const found=1+Math.floor(Math.random()*5);
+      setStats(p=>({...p,cash:p.cash+found}));
+      sfx("coin");
+      addLog(`💵 Found $${found} crumpled in the grass!`);
+    }
+    if(tutRef.current!==null){
+      setMentorPos({x:prev.x,y:prev.y});
+      tutMovesRef.current++;
+      if(tutRef.current===TUT.MOVE&&tutMovesRef.current>=4) advanceTut(TUT.MOVE);
+    }
+  },[modal,showInventory,venue,dealers,avatar,modalCursor,inventory,inventoryCursor]);
+
+  // One tick of the show clock at (x, y): walking calls this, and so does dancing in place in the glow.
+  const advanceClock = (newX: number, newY: number) => {
+    if(!venue) return;
+      const clockFrozen=tutRef.current!==null&&tutRef.current<TUT.ZONE;
+      const ns=clockFrozen?stepRef.current:stepRef.current+1;
+      if(!clockFrozen){ stepRef.current=ns; setSteps(ns); }
+      // Stage zone tracking
+      const isInZone=zoneAt(venue.map,venue.key,newX,newY);
+      setInStageZone(isInZone);
+      inStageZoneRef.current=isInZone;
+      if(isInZone&&arrivalStepRef.current===null&&!clockFrozen){
+        setArrivalStep(ns);
+        arrivalStepRef.current=ns;
+      }
       const atStage=venue.map[newY][newX]===T.STAGE||venue.map[newY][newX]===T.CROWD;
-      setSetStreak(streak=>{
-        const next=atStage?streak+1:0;
-        const mult=Math.min(5,1+Math.floor(next/4));
-        const baseDrain=venue.heat>85?0.5:0.2;
-        const crowdMult=atStage?1+(next/10):1;
-        const hd=baseDrain*crowdMult;
-        const ed=(avatar?.id==="raver"?0.15:0.2)*(atStage?1+(next/12):1);
-        const vibeGain=atStage?0.1*mult:-0.05;
-        setStats(p=>({
-          ...p,
-          hydration:Math.max(0,p.hydration-hd),
-          energy:Math.max(0,p.energy-ed),
-          vibe:Math.max(0,Math.min(100,p.vibe+vibeGain)),
-        }));
-        return next;
-      });
-      if(venue&&venue.map[newY][newX]===T.STAGE&&ns%25<2){
+      const next=atStage?streakRef.current+1:0;
+      streakRef.current=next;
+      setSetStreak(next);
+      const mult=Math.min(5,1+Math.floor(next/4));
+      const baseDrain=venue.heat>85?0.4:0.25;
+      const crowdMult=atStage?1+Math.min(0.8,next/40):1;
+      const showOver=showOverRef.current;
+      const hd=showOver?0:baseDrain*crowdMult;
+      const ed=showOver?0:(avatar?.id==="raver"?0.15:0.2)*crowdMult;
+      const vibeGain=atStage?0.1*mult:-0.05;
+      setBuzz(b=>Math.max(0,b-0.25));
+      if(runRef.current&&!clockFrozen){
+        const filming=isInZone&&!!currentPhaseRef.current&&currentPhaseRef.current.headyMult>0;
+        changeBattery(-(isAftersKey(venue.key)?0.25:0.14+(filming?0.12:0)));
+      }
+      if(isAftersKey(venue.key)&&!isInZone&&!(venue.key===AFTERS_KEY&&inClub(newX,newY))&&!modalRef.current&&ns-lastEncounterRef.current>=16&&Math.random()<0.2){
+        lastEncounterRef.current=ns;
+        window.setTimeout(()=>{ if(!modalRef.current&&!aftersDoneRef.current) randomEncounterRef.current(); },300);
+      }
+      setStats(p=>({
+        ...p,
+        hydration:Math.max(0,p.hydration-hd),
+        energy:Math.max(0,p.energy-ed),
+        vibe:Math.max(0,Math.min(100,p.vibe+vibeGain)),
+      }));
+      if(!clockFrozen&&venue.map[newY][newX]===T.STAGE&&ns%25<2){
         const sm=STAGE_MOMENTS[Math.floor(Math.random()*STAGE_MOMENTS.length)];
-        setModal({type:"stage",text:sm});
+        addLog(`${sm} +15 vibe`);
         setStats(p=>({...p,vibe:Math.min(100,p.vibe+15)}));
       }
-      // Grass cash find — ~2.5% chance per step on grass
-      if(venue.map[newY][newX]===T.GRASS&&Math.random()<0.025){
-        const found=1+Math.floor(Math.random()*5);
-        setStats(p=>({...p,cash:p.cash+found}));
-        addLog(`💵 Found $${found} crumpled in the grass!`);
-      }
-      return {x:newX,y:newY};
-    });
-  },[modal,showInventory,venue,dealers,avatar,modalCursor,inventory]);
+  };
+  const advanceClockRef = useRef(advanceClock);
+  advanceClockRef.current = advanceClock;
+
+  // Touch controls: the D-pad repeats while held, and you can slide your thumb between directions.
+  const handleKeyRef = useRef(handleKey);
+  handleKeyRef.current = handleKey;
+  const repeatRef = useRef<number | null>(null);
+  const pressKey = (key: string) => handleKeyRef.current({key,preventDefault:()=>{}});
+  const stopHold = () => { if(repeatRef.current!==null){ window.clearInterval(repeatRef.current); repeatRef.current=null; } };
+  const startHold = (key: string) => { stopHold(); pressKey(key); repeatRef.current=window.setInterval(()=>pressKey(key),170); };
+  useEffect(()=>stopHold,[]);
+  // A held D-pad shouldn't keep firing into a window that just opened (it would move the cursor).
+  useEffect(()=>{ if(modal) stopHold(); },[modal]);
+  const holdProps = (key: string) => ({
+    onPointerDown:(e: React.PointerEvent<HTMLElement>)=>{ e.preventDefault(); try { e.currentTarget.releasePointerCapture(e.pointerId); } catch(err) { /* not captured */ } startHold(key); },
+    onPointerEnter:(e: React.PointerEvent<HTMLElement>)=>{ if(e.pointerType!=="mouse"&&repeatRef.current!==null) startHold(key); },
+    onPointerUp:stopHold, onPointerLeave:stopHold, onPointerCancel:stopHold,
+    onContextMenu:(e: React.MouseEvent)=>e.preventDefault(),
+  });
+  const tapProps = (fn: ()=>void) => ({
+    onPointerDown:(e: React.PointerEvent<HTMLElement>)=>{ e.preventDefault(); fn(); },
+    onContextMenu:(e: React.MouseEvent)=>e.preventDefault(),
+  });
+  const pressB = () => pressKey(modal||showInventory?"Escape":"i");
 
   const resolveModal = () => {
     if(!modal) return;
-    if(modal.type==="wook"){
-      const enc=modal.enc;
-      setStats(p=>{
-        const n={...p};
-        if(enc.effect.cash) n.cash=Math.max(0,n.cash+enc.effect.cash);
-        if(enc.effect.vibe) n.vibe=Math.max(0,Math.min(100,n.vibe+enc.effect.vibe));
-        if(enc.effect.hydration) n.hydration=Math.max(0,Math.min(100,n.hydration+enc.effect.hydration));
-        return n;
-      });
-      if(enc.effect.steps) stepRef.current=Math.max(0,stepRef.current+enc.effect.steps);
-      addLog(enc.text);
-    }
     if(modal.type==="security"){
-      if(modal.severity==="red"){
-        setInventory(p=>p.filter(i=>i.risk<2));
-        addLog(`👮 Strike ${modal.newStrikes}/3. Red items confiscated.`);
-        if((modal.newStrikes??0)>=3){ setModal(null); setScreen("busted"); return; }
-      } else if(modal.severity==="yellow"){
-        setInventory(p=>p.filter(i=>i.id!==modal.item?.id));
-        setStats(p=>({...p,cash:Math.max(0,p.cash-30)}));
-        addLog(`👮 Fined $30. ${modal.item?.name} confiscated.`);
-      } else {
-        addLog("👮 Security let you go. Stay clean.");
-      }
+      setInventory(p=>p.filter(i=>i.risk<2));
+      addLog(`👮 Strike ${modal.newStrikes}/3. Red items confiscated.`);
+      if(modal.newStrikes>=3){ setModal(null); sfx("sad"); setScreen("busted"); return; }
     }
-    if(modal.type==="stage") addLog(modal.text);
+    if(modal.type==="boredom"){
+      const ev=BOREDOM_EVENTS[modal.idx];
+      if(ev.autoStats){
+        setStats(p=>{const n={...p} as Record<string,number>;(Object.entries(ev.autoStats!) as [string,number][]).forEach(([k,v])=>{n[k]=Math.max(0,Math.min(k==="cash"?9999:100,(n[k]||0)+v));});return n as unknown as Stats;});
+      }
+      if(ev.autoHeady!==undefined) setHeadyPoints(p=>Math.min(100,p+ev.autoHeady!));
+    }
     setModal(null);
     setTimeout(()=>{
-      if(statsRef.current.hydration<=0||statsRef.current.energy<=0) setScreen("gameover");
-      if(stepRef.current>=(venue?.stepGoal||150)) setScreen("win");
+      if(isAftersKey(venue?.key)) return;
+      if(statsRef.current.hydration<=0||statsRef.current.energy<=0){ sfx("sad"); setScreen("gameover"); }
+      if(venue&&stepRef.current>=nightEnd(venue.key)) endTheNight();
     },100);
   };
 
@@ -875,27 +1754,28 @@ export default function FestivalSurvivor() {
     if(tile===T.WATER&&action==="drink"){
       setStats(p=>({...p,hydration:Math.min(100,p.hydration+40)}));
       setBladder(b=>Math.min(100,b+20));
+      sfx("gulp");
       addLog("💧 Refilled at the water station! +40 hydration");
+      advanceTut(TUT.WATER);
     }
     if(tile===T.VENDOR&&action==="burrito"){
       const cost=avatar?.id==="cowboy"?6:8;
-      if(statsRef.current.cash>=cost){ setStats(p=>({...p,energy:Math.min(100,p.energy+20),cash:p.cash-cost})); addLog(`🌮 Burrito! +20 energy, -$${cost}`); }
-      else addLog("😬 Not enough cash.");
+      if(statsRef.current.cash>=cost){ setStats(p=>({...p,energy:Math.min(100,p.energy+20),cash:p.cash-cost})); sfx("coin"); addLog(`🌮 Burrito! +20 energy, -$${cost}`); }
+      else { sfx("bump"); addLog("😬 Not enough cash."); }
     }
     if(tile===T.VENDOR&&action==="beer"){
-      if(statsRef.current.cash>=14){ setStats(p=>({...p,vibe:Math.min(100,p.vibe+10),hydration:Math.max(0,p.hydration-10),cash:p.cash-14})); setBladder(b=>Math.min(100,b+25)); addLog("🍺 Beer! +10 vibe, -$14 🚽↑"); }
-      else addLog("😬 Not enough cash.");
+      if(statsRef.current.cash>=14){ setStats(p=>({...p,vibe:Math.min(100,p.vibe+10),hydration:Math.max(0,p.hydration-10),cash:p.cash-14})); setBladder(b=>Math.min(100,b+25)); setBuzz(b=>Math.min(100,b+BEER_BUZZ)); sfx("beer"); addLog("🍺 Beer! +10 vibe, -$14 🚽↑"); }
+      else { sfx("bump"); addLog("😬 Not enough cash."); }
     }
+    if(tile===T.VENDOR&&(action==="burrito"||action==="beer")) advanceTut(TUT.BAR);
     if(tile===T.TENT&&action==="rest"){
       setStats(p=>({...p,energy:Math.min(100,p.energy+25)}));
       setBladder(b=>Math.max(0,b-30));
       addLog("⛺ Rested at camp. +25 energy.");
     }
     if(tile===T.PORTA&&action==="use"){
-      const msg=bladder>70?"🚽 Made it just in time. Full relief!":"🚽 Precautionary trip. Smart thinking.";
-      setBladder(0);
-      setStats(p=>({...p,energy:Math.min(100,p.energy+5)}));
-      addLog(msg);
+      setModal({type:"porta"});
+      return;
     }
     if(tile===T.CROWD&&action==="push"){
       setStats(p=>({...p,vibe:Math.min(100,p.vibe+20),energy:Math.max(0,p.energy-10)}));
@@ -911,9 +1791,21 @@ export default function FestivalSurvivor() {
       setStats(p=>({...p,energy:Math.max(0,p.energy-12),cash:p.cash+earned}));
       stepRef.current+=timeCost;
       setSteps(s=>s+timeCost);
+      sfx("coin");
       addLog(`🎸 Worked the lot! Sold a miracle — +$${earned}, -12 energy`);
     }
     setModal(null);
+  };
+
+  const handlePortaDone = (r: PortaResult) => {
+    if(r.relieved>0.5) sfx("flush");
+    setBladder(b=>Math.max(0,Math.round(b*(1-r.relieved))));
+    setStats(p=>({...p,vibe:Math.max(0,Math.min(100,p.vibe+r.vibeDelta)),energy:Math.min(100,p.energy+(r.relieved>0.5?5:0))}));
+    const clockFrozen=tutRef.current!==null&&tutRef.current<TUT.ZONE;
+    if(!clockFrozen){ stepRef.current+=r.minutes; setSteps(s=>s+r.minutes); }
+    addLog(`🚽 ${r.summary} (${r.minutes} min, ${r.vibeDelta>=0?"+":""}${r.vibeDelta} vibe)`);
+    setModal(null);
+    setTimeout(()=>gameRef.current?.focus(),0);
   };
 
   const handleBuyItem = (itemId: string) => {
@@ -921,7 +1813,7 @@ export default function FestivalSurvivor() {
     if(!item) return;
     const disc=(avatar?.id==="dreads"&&item.risk>0)||(avatar?.id==="cowboy"&&item.risk===0)?0.9:1;
     const price=Math.round(item.price*disc);
-    if(statsRef.current.cash<price){ addLog("💸 Not enough cash."); return; }
+    if(statsRef.current.cash<price){ sfx("bump"); addLog("💸 Not enough cash."); return; }
     if(inventory.length>=8){ addLog("🎒 Inventory full!"); return; }
     setInventory(p=>[...p,{...item,uid:Date.now()+Math.random()}]);
     setStats(p=>{
@@ -932,7 +1824,8 @@ export default function FestivalSurvivor() {
       return n;
     });
     const bd=ITEM_BLADDER[item.id]??0;
-    if(bd) setBladder(b=>Math.max(0,Math.min(100,b+bd)));
+    if(bd) setBladder(b=>Math.max(0,Math.min(100,b+bd))); const bz=ITEM_BUZZ[item.id]??0; if(bz) setBuzz(b=>Math.min(100,b+bz));
+    sfx("coin");
     addLog(`${item.emoji} Bought ${item.name} for $${price}`);
   };
 
@@ -941,13 +1834,389 @@ export default function FestivalSurvivor() {
     const earned=Math.max(1,Math.round(item.price*mult));
     setInventory(p=>p.filter(i=>i.uid!==item.uid));
     setStats(p=>({...p,cash:p.cash+earned}));
+    sfx("coin");
     addLog(`${item.emoji} Sold ${item.name} to dealer — +$${earned}`);
   };
 
+
+  // ─── The afters ───────────────────────────────────────────
+  const changeBattery = (d: number) => {
+    const prev=batteryRef.current;
+    const nv=Math.max(0,Math.min(100,prev+d));
+    batteryRef.current=nv;
+    setBattery(nv);
+    if(prev>0&&nv<=0) addLog("📵 Your phone died. No rides, no maps, no crew.");
+    else if(prev>=20&&nv<20) addLog("🔋 Phone at 20%. Choose wisely.");
+  };
+  const story = (line: string) => { if(storyRef.current.indexOf(line)<0) storyRef.current.push(line); };
+  const applyFx = (fx: Fx) => {
+    const cl=(n:number)=>Math.max(0,Math.min(100,n));
+    if(fx.hydration||fx.energy||fx.vibe||fx.cash){
+      setStats(p=>({hydration:cl(p.hydration+(fx.hydration||0)),energy:cl(p.energy+(fx.energy||0)),vibe:cl(p.vibe+(fx.vibe||0)),cash:Math.max(0,p.cash+(fx.cash||0))}));
+    }
+    if(fx.heady){ const nv=cl(headyPointsRef.current+fx.heady); headyPointsRef.current=nv; setHeadyPoints(nv); }
+    if(fx.buzz){ const bz=fx.buzz; setBuzz(b=>cl(b+bz)); }
+    if(fx.battery) changeBattery(fx.battery);
+    if(fx.time){ stepRef.current+=fx.time; setSteps(stepRef.current); }
+    if(fx.to){
+      const to={...fx.to};
+      posRef.current=to; setPlayerPos(to);
+      if(venue){ const z=zoneAt(venue.map,venue.key,to.x,to.y); setInStageZone(z); inStageZoneRef.current=z; }
+    }
+    if(fx.sfx) sfx(fx.sfx);
+    if(fx.log) addLog(fx.log);
+    if(fx.story) story(fx.story);
+  };
+  const ask = (emoji: string, title: string, text: string, color: string, choices: Choice[]) => setModal({type:"choice",emoji,title,text,color,choices});
+  const pickChoice = (c: Choice) => {
+    if(c.cash&&statsRef.current.cash<c.cash){ sfx("bump"); addLog(`💸 You need $${c.cash} for that.`); return; }
+    if(c.battery&&batteryRef.current<c.battery){ sfx("bump"); addLog(batteryRef.current<=0?"📵 Your phone is dead.":`🔋 Not enough battery for that.`); return; }
+    sfx("confirm");
+    setModal(null);
+    c.act();
+  };
+  const nevermind: Choice = {label:"🚶 Never mind",act:()=>{}};
+
+  const finishAfters = (kind: AftersEnding) => {
+    if(aftersDoneRef.current) return;
+    aftersDoneRef.current=true;
+    const h=Math.round(headyPointsRef.current);
+    const carry=morningCarry(kind,statsRef.current,buzzRef.current,batteryRef.current,stepRef.current,inventoryRef.current,headyBonusNextRef.current);
+    setRun(r=>r?{...r,aftersHeady:[...r.aftersHeady,h]}:r);
+    awardXp(h+10);
+    setMorning({city:!isFestAfters(venue?.key),ending:kind,story:storyRef.current.slice(),heady:h,clock:aftersClock(stepRef.current),carry,hangover:buzzRef.current>=40});
+    sfx(kind==="bed"||kind==="crash"?"fanfare":"sad");
+    setModal(null);
+    goTo("morning");
+  };
+
+  const keyCardStuck = () => ask("💳","KEY CARD","You swipe. Red light. You swipe again. Red light. You try it upside down. Red light.","#ff5050",[
+    {label:"🛎️ Wait at the front desk",hint:"Costs 15 minutes",act:()=>{ applyFx({time:5,story:"Key card died. Waited at the front desk behind a guy in a bathrobe."}); finishAfters("bed"); }},
+    {label:"📱 Call your crew to let you in",battery:3,act:()=>{
+      changeBattery(-3);
+      if(Math.random()<0.6){ story("Key card died. The crew let me in."); finishAfters("bed"); }
+      else { addLog("📵 Straight to voicemail. They're asleep. Phones on silent. Traitors."); keyCardStuck(); }
+    }},
+    {label:"🪑 Sleep in the lobby armchair",act:()=>finishAfters("lobby")},
+  ]);
+
+  // ─── The campground afters ───
+  const WRONG_TENTS: (()=>void)[] = [
+    ()=>applyFx({vibe:-5,time:2,log:"⛺ Four people in sleeping bags stare at you. One of them says \"Dude.\" You zip it back up. -5 vibe"}),
+    ()=>applyFx({vibe:8,time:6,log:"⛺ Someone inside is playing a didgeridoo. You sit in the doorway and listen for a while. +8 vibe",story:"Opened the wrong tent and got a private didgeridoo concert."}),
+    ()=>applyFx({vibe:-8,time:2,log:"⛺ A couple. You zip it back up very, VERY fast. -8 vibe",story:"Opened the wrong tent. Zipped it back up very fast."}),
+    ()=>applyFx({vibe:-3,time:2,log:"🦝 A raccoon is eating someone's trail mix. It looks at you like YOU'RE the intruder. -3 vibe",story:"Got stared down by a raccoon in someone else's tent."}),
+    ()=>applyFx({hydration:25,time:2,sfx:"gulp",log:"🧊 Nobody's home, but there's a cooler of ice water by the door. You borrow one. +25 hydration"}),
+    ()=>applyFx({vibe:3,time:2,log:"✨ A guy in a full-body unitard hands you a glow stick and zips the tent back up. +3 vibe"}),
+    ()=>applyFx({vibe:3,time:4,log:"📱 Four people are watching tonight's set on a phone. In the tent. Two hundred yards from where it happened. +3 vibe"}),
+    ()=>applyFx({vibe:-4,time:2,log:"🤢 It smells like five days of festival in there. You recoil. -4 vibe"}),
+    ()=>ask("⛺","AN EMPTY TENT","Nobody's home, and the air mattress looks incredible. It's not yours. You're pretty sure it's not yours.","#f8e070",[
+      {label:"💤 Crash here anyway",hint:"Ends the night",act:()=>finishAfters("crash")},
+      {label:"🚶 Keep looking",act:()=>{}}]),
+  ];
+  const openTent = (x: number, y: number) => {
+    const mine=myTentRef.current;
+    if(!mine) return;
+    if(mine.x===x&&mine.y===y){
+      ask("⛺","THIS IS IT!",`Camp ${mine.camp}, the ${mine.color} one, your crew's flag tied to the pole. Home sweet home.`,"#80ff90",[
+        {label:"💤 Crawl in and sleep",hint:"Ends the night. Earlier = more energy tomorrow",act:()=>finishAfters("bed")},
+        {label:"🌙 Not yet. The night is young.",act:()=>{ setTentPin({x,y}); addLog("📍 You'll remember where it is this time. Probably."); }},
+      ]);
+      return;
+    }
+    const k=x+","+y;
+    if(checkedTentsRef.current.has(k)){ sfx("bump"); addLog("⛺ You already checked that one. Definitely not yours."); return; }
+    checkedTentsRef.current.add(k);
+    const color=tentColor(x,y), camp=campAt(x,y);
+    if(color!==mine.color||camp!==mine.camp){
+      // Wrong color or wrong camp: something funny happens, and you get a nudge.
+      const hint=camp!==mine.camp?`This is Camp ${camp}. Yours is Camp ${mine.camp}.`:`This one's ${color}. Yours is ${mine.color}.`;
+      addLog(`🤔 ${hint}`);
+    }
+    if(wrongTentLinesRef.current.length===0) wrongTentLinesRef.current=WRONG_TENTS.map((_,i)=>i).sort(()=>Math.random()-0.5);
+    const i=wrongTentLinesRef.current.pop() as number;
+    WRONG_TENTS[i]();
+  };
+  const openFestSpot = (id: SpotId) => {
+    const step=stepRef.current;
+    const mine=myTentRef.current;
+    if(id==="campA"||id==="campB"||id==="campC"||id==="campD"){
+      const c=id.slice(4);
+      const yours=!!mine&&mine.camp===c;
+      ask("🪧",`CAMP ${c}`,yours?`Rows of tents. They all look the same in the dark. Yours is in here somewhere: the ${mine!.color} one... right?`:`Rows of tents. They all look the same in the dark. This isn't your camp. You're in Camp ${mine?mine.camp:"?"}.`,"#f8e070",[
+        {label:"📍 Open the pin you dropped earlier",hint:"Uses 5% battery. Shows your tent",battery:5,act:()=>{ if(mine) setTentPin({x:mine.x,y:mine.y}); applyFx({battery:-5,log:"📍 There it is. Follow the yellow arrow."}); }},
+        nevermind]);
+    } else if(id==="disco"){
+      if(step>=95){ ask("🎧","SILENT DISCO","The silent disco packed up. One guy is still dancing, alone, to nothing. He's having the best night of anyone here.","#60f0ff",[
+        {label:"🕺 Join him",act:()=>applyFx({vibe:10,energy:-5,time:6,log:"🕺 Two people dancing to silence at 5 AM. A movement is born. +10 vibe",story:"Danced to absolutely nothing with a stranger after the silent disco closed."})},
+        nevermind]); return; }
+      ask("🎧","SILENT DISCO","Three hundred people in glowing headphones, dancing in total silence and singing three different songs at once.","#60f0ff",[
+        {label:"🎧 Rent headphones ($10)",hint:"+Heady, costs energy",cash:10,act:()=>{
+          if(Math.random()<0.5) applyFx({cash:-10,heady:6,vibe:15,energy:-10,time:18,log:"🎧 You found the good channel. Everyone on blue is your best friend now. +6 Heady",story:"Owned the blue channel at the silent disco."});
+          else applyFx({cash:-10,heady:3,vibe:8,energy:-10,time:18,log:"🎧 You were on the wrong channel the entire time. Still fun. +3 Heady",story:"Spent the silent disco on the wrong channel. Still fun."});
+        }},
+        {label:"🤫 Dance without headphones",hint:"Free",act:()=>applyFx({vibe:8,energy:-5,time:8,log:"🤫 You danced at the silent disco with no headphones. Nobody noticed. +8 vibe",story:"Danced at the silent disco without headphones. Nobody noticed."})},
+        nevermind]);
+    } else if(id==="showers"){
+      ask("🚿","SHOWERS","The shower line is 40 minutes long at 3 AM. Somehow.","#80b0ff",[
+        {label:"🚿 Hot shower ($8)",hint:"+20 energy, +15 vibe, takes a while",cash:8,act:()=>applyFx({cash:-8,energy:20,vibe:15,time:14,log:"🚿 Hot water. You are reborn. +20 energy, +15 vibe",story:"Hot shower at 3 AM. Reborn."})},
+        {label:"🥶 Free cold shower",hint:"Fast. Loud.",act:()=>applyFx({energy:12,vibe:4,time:5,sfx:"gasp",log:"🥶 You screamed. The whole row screamed with you. +12 energy",story:"Took a free cold shower at 3 AM. Screamed."})},
+        nevermind]);
+    } else if(id==="medic"){
+      ask("⛑️","FIRST AID","The volunteers have seen absolutely everything tonight. They offer you water and a cot, no questions asked.","#ff5050",[
+        {label:"💧 Water and a sit-down",hint:"+30 water, +10 energy",act:()=>applyFx({hydration:30,energy:10,time:10,sfx:"gulp",log:"⛑️ Two waters and an electrolyte packet. A volunteer named Sunshine gives you a thumbs up. +30 water"})},
+        {label:"🛏️ Sleep on the cot",hint:"Ends the night here",act:()=>finishAfters("medic")},
+        nevermind]);
+    } else if(id==="fireB"){
+      ask("🥁","DRUM CIRCLE","Forty people, one rhythm, zero drummers who know each other. Somebody hands you a bucket.","#ff8a30",[
+        {label:"🥁 Drum",hint:"+Heady, costs energy",act:()=>applyFx({heady:8,vibe:15,energy:-12,time:20,log:"🥁 You locked in with forty strangers. For one minute, it was perfect. +8 Heady",story:"Played a bucket in a 3 AM drum circle."})},
+        {label:"🔥 Warm up by the fire",act:()=>applyFx({energy:8,vibe:6,time:8,log:"🔥 You warm your hands and nod along. +8 energy"})},
+        nevermind]);
+    } else {
+      ask("🔥","CAMPFIRE","Someone's got an acoustic guitar and only knows the first half of every song. Nobody minds.","#ff8a30",[
+        {label:"🔥 Sit by the fire",hint:"+energy, +vibe",act:()=>applyFx({energy:8,vibe:8,time:10,log:"🔥 Warm hands, good people, half-songs. +8 energy, +8 vibe"})},
+        {label:"🎸 Lead a singalong",hint:"+Heady",act:()=>applyFx({heady:5,vibe:12,energy:-5,time:15,log:"🎸 You led a singalong. You knew half the words. So did everyone. +5 Heady",story:"Led a campfire singalong. Knew half the words. So did everyone."})},
+        nevermind]);
+    }
+  };
+
+  const openSpot = (id: SpotId) => {
+    if(isFestAfters(venue?.key)){ openFestSpot(id); return; }
+    const step=stepRef.current;
+    if(id==="rideshare"){
+      ask("🚗","RIDESHARE PICKUP","Surge pricing is 4.8x. Three hundred people are refreshing the same app and yelling 'IS THAT US?' at every car.","#ff5ad0",[
+        {label:"💸 Pay the surge ($60)",hint:"Straight to your hotel",cash:60,battery:5,act:()=>applyFx({cash:-60,battery:-5,time:8,to:HOTEL_OUT,sfx:"coin",log:"🚗 $60 for a nine-minute ride. The driver played smooth jazz the whole way. Worth it.",story:"Paid $60 in surge pricing for a nine-minute ride."})},
+        {label:"🤝 Split one with strangers ($20)",hint:"What could go wrong?",cash:20,act:()=>{
+          const r=Math.random();
+          if(r<0.45) applyFx({cash:-20,energy:15,time:22,to:HOTEL_OUT,log:"🌮 Your ride-mates demanded a drive-thru stop. Best tacos of your life. Dropped at your hotel. +15 energy",story:"Split a ride with strangers. Detoured for tacos. No regrets."});
+          else if(r<0.75) applyFx({cash:-20,vibe:-5,time:28,to:PARTY_OUT,log:"🚗 Turns out they're staying at THE PINES, not your hotel. Wrong end of the strip. -5 vibe",story:"Split a ride with strangers and got dropped at the wrong hotel."});
+          else applyFx({cash:-20,vibe:15,heady:8,time:30,to:HOTEL_OUT,log:"🎤 The whole car sang the second set a cappella. Every. Single. Song. +8 Heady",story:"Sang the entire second set a cappella with four strangers in a hatchback."});
+        }},
+        {label:"🔄 Keep refreshing",hint:"10 minutes of battery drain",battery:5,act:()=>{
+          if(Math.random()<0.3&&statsRef.current.cash>=18) applyFx({cash:-18,battery:-12,time:10,to:HOTEL_OUT,sfx:"coin",log:"🚗 A car at NORMAL price! You sprint. You make it. $18.",story:"Scored a normal-price ride after ten minutes of refreshing. A miracle."});
+          else applyFx({battery:-12,vibe:-5,time:10,sfx:"sad",log:"📱 Your driver canceled. Then the next one did too. -5 vibe"});
+        }},
+        nevermind]);
+    } else if(id==="shuttle"){
+      if(step>=90){
+        ask("🚌","SHUTTLE STOP","The last shuttle left at 4:30. A guy is asleep on the bench, hugging the sign.","#5ad0ff",[
+          {label:"👋 Wake him up",act:()=>applyFx({vibe:3,log:"👋 He says 'thanks man' and goes right back to sleep. +3 vibe"})},
+          nevermind]);
+        return;
+      }
+      ask("🚌","SHUTTLE LINE","The shuttle line wraps around the lot twice. Somebody is playing a whole bootleg off a Bluetooth speaker.","#5ad0ff",[
+        {label:"🧍 Wait in line ($10)",hint:"Slow but safe. Drops you at the hotels",cash:10,act:()=>applyFx({cash:-10,time:30,energy:-6,vibe:6,to:SHUTTLE_DROP,log:"🚌 45 minutes in line, 15 on the bus. The back row sang the whole way. You're on the hotel strip.",story:"Rode the shuttle. The back row sang the whole way."})},
+        {label:"🏃 Cut the line ($10)",hint:"Coin flip",cash:10,act:()=>{
+          if(Math.random()<0.5) applyFx({cash:-10,time:10,vibe:-3,to:SHUTTLE_DROP,log:"🏃 Nobody noticed. You feel a little bad. A little.",story:"Cut the shuttle line. Got away with it."});
+          else applyFx({time:12,vibe:-12,sfx:"whistle",log:"👮 Lot security walked you to the very back of the line. Everyone clapped. -12 vibe",story:"Got caught cutting the shuttle line. Everyone clapped."});
+        }},
+        nevermind]);
+    } else if(id==="club"){
+      const p=posRef.current;
+      if(inClub(p.x,p.y)){
+        ask("🎛️","THE LOW END","Leave the late-night? The bouncer was very clear: no re-entry.","#b070ff",[
+          {label:"🚪 Leave",act:()=>{ ticketRef.current="left"; applyFx({to:CLUB.outside,log:"🚪 You step out into the cold. Your ears are ringing in a good way."}); }},
+          {label:"🕺 Stay",act:()=>{}}]);
+        return;
+      }
+      if(ticketRef.current==="left"){
+        ask("🎛️","THE LOW END","\"No re-entry.\" The bouncer remembers your face. And your shirt.","#b070ff",[{label:"😔 Fair enough",act:()=>{}}]);
+        return;
+      }
+      if(step>=80){
+        ask("🎛️","THE LOW END","The late-night just let out. Everyone looks like they've seen the face of God.","#b070ff",[
+          {label:"🗣️ Ask what they played",act:()=>applyFx({vibe:4,time:3,log:"🗣️ \"Dude. DUDE.\" That's all anyone can tell you. +4 vibe"})},
+          nevermind]);
+        return;
+      }
+      ask("🎛️","THE LOW END · LATE NIGHT",step<30?"The late-night starts at 1:30 and the line's already forming. $30, cash only, no re-entry.":"The late-night set is ON. You can feel the bass through the wall. $30, cash only, no re-entry.","#b070ff",[
+        {label:"🎟️ Pay $30 and go in",hint:"Dance in the glow for Heady",cash:30,act:()=>{ ticketRef.current="in"; applyFx({cash:-30,to:CLUB.inside,sfx:"coin",log:"🎛️ You're in. Stand in the glow and dance: late-night Heady counts too.",story:"Caught the late-night at The Low End."}); }},
+        {label:"📋 Say you're on the list",hint:"You are not on the list",act:()=>{
+          if(Math.random()<0.25){ ticketRef.current="in"; applyFx({to:CLUB.inside,vibe:10,log:"📋 He squints... and waves you in. You were not on the list. +10 vibe",story:"Talked my way into the late-night. Was not on the list."}); }
+          else applyFx({vibe:-8,log:"📋 \"What's the name?\" You said your own name. He laughed for a long time. -8 vibe"});
+        }},
+        nevermind]);
+    } else if(id==="diner"){
+      ask("🥞","GOLDIE'S 24-HOUR DINER","Half of tonight's crowd is in here explaining jams to the waitstaff. The coffee could strip paint.","#ff6060",[
+        {label:"🥞 Pancakes and coffee ($14)",hint:"+25 energy, sobers you up",cash:14,act:()=>applyFx({cash:-14,energy:25,hydration:10,buzz:-20,time:12,sfx:"coin",log:"🥞 Pancakes. Coffee. You feel like a person again. +25 energy",story:"4 AM pancakes at Goldie's."})},
+        {label:"🔌 Charge your phone at the booth ($4)",hint:"+45% battery, takes a while",cash:4,act:()=>applyFx({cash:-4,battery:45,hydration:5,time:15,log:"🔌 Your phone charges while you nurse a coffee. +45% battery"})},
+        {label:"🗣️ Explain the second set to a trucker",hint:"Free. Takes forever",act:()=>applyFx({vibe:12,time:18,log:"🗣️ You explained a 25-minute jam to a trucker named Gil. He gets it now. +12 vibe",story:"Explained a 25-minute jam to a trucker named Gil. He gets it now."})},
+        nevermind]);
+    } else if(id==="gas"){
+      ask("⛽","GAS N GO","Fluorescent lights. A hot dog that's been rotating since Tuesday. The clerk has seen things.","#60ff90",[
+        {label:"💧 Big water ($3)",hint:"+40 hydration",cash:3,act:()=>applyFx({cash:-3,hydration:40,sfx:"gulp",log:"💧 A gallon of water. You drink half of it standing at the register. +40 hydration"})},
+        {label:"🌭 Roller dog + sports drink ($7)",hint:"Brave",cash:7,act:()=>{
+          if(Math.random()<0.75) applyFx({cash:-7,energy:15,hydration:20,sfx:"gulp",log:"🌭 Honestly? Incredible. +15 energy, +20 hydration"});
+          else applyFx({cash:-7,energy:5,hydration:20,vibe:-10,log:"🌭 The hot dog fought back. -10 vibe",story:"Lost a fight with a gas station hot dog."});
+        }},
+        {label:"🔋 Phone charger ($15)",hint:"+60% battery",cash:15,act:()=>applyFx({cash:-15,battery:60,sfx:"coin",log:"🔋 A charger with a cable exactly long enough to reach nothing. You hold it to the wall. +60% battery"})},
+        {label:"🎰 Scratch-off ticket ($2)",cash:2,act:()=>{
+          if(Math.random()<0.06) applyFx({cash:98,vibe:15,sfx:"fanfare",log:"🎰 WINNER! $100! The clerk does not care. +15 vibe",story:"Won $100 on a gas station scratch-off at 4 AM."});
+          else applyFx({cash:-2,log:"🎰 Nothing. Not even a free ticket."});
+        }},
+        nevermind]);
+    } else if(id==="party"){
+      if(step>=95){
+        ask("🏨","THE PINES","The party in 418 got shut down. A guy in a towel waves goodbye from the balcony.","#ffb040",[
+          {label:"👋 Wave back",act:()=>applyFx({vibe:3,log:"👋 He salutes you. A true gentleman. +3 vibe"})},
+          nevermind]);
+        return;
+      }
+      ask("🏨","THE PINES","Somebody's cousin says there's a party in Room 418. You can hear a didgeridoo from the parking lot.","#ffb040",[
+        {label:"🛗 Go up to 418",act:()=>ask("🎉","ROOM 418","Thirty people, one bathroom, a guy who knows every song on acoustic guitar. Someone is selling grilled cheese out of the bathtub.","#ffb040",[
+          {label:"🎸 Join the jam circle",hint:"+Heady, costs energy and time",act:()=>applyFx({heady:10,vibe:15,energy:-15,time:22,log:"🎸 The acoustic guy knew EVERY song. You harmonized. Kind of. +10 Heady",story:"Sang along in a hotel-room jam circle in Room 418."})},
+          {label:"🧀 Bathtub grilled cheese ($5)",cash:5,act:()=>{
+            if(Math.random()<0.7) applyFx({cash:-5,energy:18,time:5,log:"🧀 Somehow the best grilled cheese of the tour. +18 energy"});
+            else applyFx({cash:-5,energy:5,vibe:-12,time:5,log:"🧀 That was not cheese. -12 vibe",story:"Ate a bathtub grilled cheese. It was not cheese."});
+          }},
+          {label:"💤 Crash on the floor",hint:"Ends the night here",act:()=>finishAfters("crash")},
+          {label:"🚪 Head back out",act:()=>addLog("🚪 You slip out as someone starts a drum circle on the ice machine.")},
+        ])},
+        nevermind]);
+    } else if(id==="hotel"){
+      ask("🏨","YOUR HOTEL","The lobby smells like chlorine and patchouli. The night clerk does not look up.","#f8f0a0",[
+        {label:"🛏️ Go up to bed",hint:"Ends the night. Earlier = more energy tomorrow",act:()=>{
+          if(Math.random()<(buzzRef.current>=40?0.55:0.3)) keyCardStuck();
+          else finishAfters("bed");
+        }},
+        {label:"♨️ Sneak into the hot tub",hint:"It closed at 11",act:()=>{
+          if(Math.random()<0.55) applyFx({vibe:18,energy:5,time:15,log:"♨️ Hot tub at 3 AM with strangers from the show. Legendary. +18 vibe",story:"Snuck into the hotel hot tub after hours."});
+          else applyFx({vibe:-10,time:8,sfx:"whistle",log:"🔦 Hotel security flashlight. \"Out. Now.\" -10 vibe",story:"Got kicked out of the hotel hot tub."});
+        }},
+        {label:"🌙 Not yet. The night is young.",act:()=>{}},
+      ]);
+    }
+  };
+
+  // Things that happen to you on the street. Each one at most once a night.
+  const randomEncounter = () => {
+    const step=stepRef.current;
+    const fest=isFestAfters(venue?.key);
+    const pool: {id:string;ok:boolean;run:()=>void}[] = [
+      {id:"van",ok:!fest&&step<90,run:()=>ask("🚐","THE CLIPBOARD KID","A kid with a clipboard swears there's an afterparty 'at a house in Aurora, the band might show up.' His van is running. The sliding door is held on with a bungee cord.","#ffd84a",[
+        {label:"🚐 Get in the van",act:()=>{
+          if(Math.random()<0.35) applyFx({heady:15,vibe:20,energy:-15,time:30,to:{x:20,y:21},log:"🚐 It was REAL. A guy from the light crew DJ'd. You high-fived the drummer's cousin. +15 Heady",story:"Got in a stranger's van to an afterparty in Aurora. It was real."});
+          else applyFx({energy:15,vibe:-8,time:35,to:PARTY_OUT,log:"🚐 It was his mom's house. She made everyone nachos and asked if you're eating enough. +15 energy",story:"Got in a stranger's van. It was his mom's house. Great nachos."});
+        }},
+        {label:"✋ Hard pass",act:()=>applyFx({vibe:2,log:"✋ Good instincts. +2 vibe"})}])},
+      {id:"wizard",ok:true,run:()=>ask("🧙","A WIZARD, PROBABLY","A stranger in a full wizard robe offers you a 'nightcap.' It's in a Pringles can.","#a070ff",[
+        {label:"🥤 Sure, why not",act:()=>{
+          applyFx({buzz:30,vibe:15,hydration:-10,story:"Drank something a wizard handed me out of a Pringles can."});
+          if(Math.random()<0.35) applyFx({energy:-20,log:"🧙 It was VERY strong. The street is breathing now. -20 energy"});
+          else addLog("🧙 Tastes like cinnamon and bad decisions. +15 vibe");
+        }},
+        {label:"🙅 Absolutely not",act:()=>applyFx({vibe:2,log:"🧙 The wizard respects your decision. +2 vibe"})}])},
+      {id:"scooter",ok:!fest,run:()=>ask("🛴","SCOOTER GUY","A guy offers you a ride on his rental scooter. There are already two people on it.","#60d0ff",[
+        {label:"🛴 Hop on",act:()=>{
+          if(Math.random()<0.5) applyFx({time:4,vibe:8,to:HOTEL_OUT,log:"🛴 Three people, one scooter, zero helmets. At your hotel in four minutes. +8 vibe",story:"Rode a rental scooter three-deep to the hotel."});
+          else applyFx({energy:-12,vibe:-4,time:6,sfx:"bump",log:"🛴 You all ate it at the first curb. Everyone's fine. Mostly. -12 energy",story:"Crashed a three-person scooter at the first curb."});
+        }},
+        {label:"🚶 I'll walk",act:()=>{}}])},
+      {id:"chat",ok:batteryRef.current>0,run:()=>ask("📱","GROUP CHAT","Your phone buzzes. It's the group chat. 'WHERE ARE YOU' times fourteen.","#00ff88",[
+        {label:"📍 Drop a pin",battery:3,act:()=>{ applyFx({battery:-3,vibe:15,log:"📍 Your crew finds you. Group hug in the middle of the street. They've got your back now. +15 vibe",story:"Dropped a pin and found the crew again."}); setCrewShield(true); }},
+        {label:"🔕 Leave them on read",act:()=>applyFx({vibe:-6,log:"🔕 The FOMO is real. -6 vibe"})}])},
+      {id:"bus",ok:step>=70,run:()=>ask("🚌","THE BUS ROOF","A wook leans out of a hand-painted school bus. 'Brother. BROTHER. Want to watch the sunrise from the roof?'","#ff9a50",[
+        {label:"🪜 Climb up",act:()=>applyFx({vibe:20,energy:-10,heady:step>=95?8:3,time:20,log:"🌄 You sat on a school bus roof and talked about the universe. He was right about everything. +20 vibe",story:"Watched the sky from a wook's bus roof. He was right about everything."})},
+        {label:"🙏 Keep walking",act:()=>{}}])},
+      {id:"trade",ok:inventoryRef.current.length>0&&!!runRef.current&&runRef.current.night<RUN_NIGHTS,run:()=>ask("🎟️","A TRADE","Someone offers to hook up your spot for tomorrow night. 'Rail access, my friend. For whatever's in your pockets.'","#ffd84a",[
+        {label:"🤝 Empty your pockets",act:()=>{ setInventory([]); headyBonusNextRef.current+=10; applyFx({log:"🤝 Pockets emptied. Tomorrow night you start with +10 Heady. Hopefully.",story:"Traded everything in my pockets for a better spot tomorrow."}); }},
+        {label:"🙅 Keep your stuff",act:()=>{}}])},
+      {id:"crier",ok:true,run:()=>ask("😭","EMOTIONAL SUPPORT","A grown man is sobbing on the curb. 'That jam, man. It was so BEAUTIFUL.'","#60a0ff",[
+        {label:"🫂 Hug it out",act:()=>applyFx({vibe:10,time:3,log:"🫂 He's going to be okay. So are you. +10 vibe",story:"Hugged a crying stranger about a jam. Would do it again."})},
+        {label:"🚶 Give him space",act:()=>{}}])},
+      {id:"burrito",ok:true,run:()=>ask("🌯","NO-NAME FOOD TRUCK","A food truck with no name and one working light is selling burritos 'until we run out or the cops come.'","#ff6b35",[
+        {label:"🌯 One burrito ($9)",cash:9,act:()=>applyFx({cash:-9,energy:20,hydration:5,sfx:"coin",log:"🌯 Wrapped in foil, heavy as a brick, perfect. +20 energy"})},
+        {label:"🚶 Pass",act:()=>{}}])},
+    ];
+    if(fest) pool.push(
+      {id:"banana",ok:true,run:()=>ask("🍌","BANANA EMERGENCY","A man in a banana costume grabs your arm. 'Have you seen my friend? He's also a banana.'","#f8e070",[
+        {label:"🍌 Help him look",act:()=>applyFx({vibe:12,time:10,log:"🍌 You found the other banana asleep in a hammock. A reunion for the ages. +12 vibe",story:"Helped a banana find another banana at 2 AM."})},
+        {label:"🙅 Not my circus",act:()=>{}}])},
+      {id:"stove",ok:true,run:()=>ask("🧀","CAMP STOVE","A campsite of strangers is making grilled cheese on a camp stove and handing them to anyone who walks by.","#ffb040",[
+        {label:"🧀 Take one",act:()=>applyFx({energy:15,vibe:4,log:"🧀 Perfectly burnt. +15 energy"})},
+        {label:"🚶 Pass",act:()=>{}}])},
+      {id:"kandi",ok:true,run:()=>ask("🌈","KANDI TRADE","A raver in light-up shoes holds out a beaded bracelet. 'Trade?'","#ff70f0",[
+        {label:"🌈 Trade",act:()=>applyFx({vibe:10,log:"🌈 Peace, love, unity, respect, and a bracelet that says CHAOS. +10 vibe",story:"Traded kandi with a stranger. PLUR."})},
+        {label:"🙅 Pass",act:()=>{}}])},
+      {id:"generator",ok:step<100,run:()=>ask("🪩","GENERATOR PARTY","One campsite has a full sound system, a fog machine and a disco ball hanging from a canopy.","#c080ff",[
+        {label:"🪩 Dance",hint:"+Heady, costs energy",act:()=>applyFx({heady:6,vibe:12,energy:-12,time:15,log:"🪩 You danced under a canopy disco ball until the generator ran out of gas. +6 Heady",story:"Danced at a generator party until it ran out of gas."})},
+        {label:"🚶 Pass",act:()=>{}}])},
+      {id:"pancakes",ok:step>=75,run:()=>ask("🥞","SUNRISE PANCAKES","Your neighbors are making pancakes for anyone who's still awake. That's you.","#ffb040",[
+        {label:"🥞 Pull up a chair",act:()=>applyFx({energy:20,hydration:5,time:10,log:"🥞 Pancakes on a camp griddle as the sky goes pink. +20 energy",story:"Ate sunrise pancakes with the neighbors."})},
+        {label:"🚶 Keep moving",act:()=>{}}])},
+      {id:"stake",ok:true,run:()=>ask("🪢","TENT STAKE","You trip over a tent stake. Then another one. Then the first one again.","#aaaaaa",[
+        {label:"😬 Apologize to the tent",act:()=>applyFx({vibe:2,energy:-3,log:"😬 The tent forgives you. -3 energy"})},
+        {label:"😤 Get up",act:()=>applyFx({energy:-3})}])},
+    );
+    const open=pool.filter(e=>e.ok&&!encountersSeenRef.current.has(e.id));
+    if(!open.length) return;
+    const e=open[Math.floor(Math.random()*open.length)];
+    encountersSeenRef.current.add(e.id);
+    e.run();
+  };
+  const randomEncounterRef = useRef(randomEncounter);
+  randomEncounterRef.current = randomEncounter;
+
+  // From the win screen after a night at Rick's.
+  const hitTheAfters = () => {
+    const r=runRef.current;
+    goToVenue((r?RUNS[r.venue].afters:AFTERS_KEY) as VenueKey,{stats:{...statsRef.current},inventory:inventoryRef.current,buzz:buzzRef.current,battery:batteryRef.current,headyBonus:0});
+  };
+  const skipTheAfters = () => {
+    const carry=morningCarry("straight",statsRef.current,buzzRef.current,batteryRef.current,0,inventoryRef.current,0);
+    setRun(r=>r?{...r,aftersHeady:[...r.aftersHeady,0]}:r);
+    setMorning({city:!!runRef.current&&RUNS[runRef.current.venue].city,ending:"straight",story:[],heady:0,clock:null,carry,hangover:buzzRef.current>=40});
+    goTo("morning");
+  };
+  const startNextNight = () => {
+    const r=runRef.current;
+    if(!morning||!r) { goTo("select"); return; }
+    const next={...r,night:r.night+1};
+    runRef.current=next; setRun(next);
+    goToVenue(r.venue as VenueKey,morning.carry);
+  };
+
+  // The last set ended: give the player a beat to see the house lights before the win screen.
+  const showOverRef = useRef(false);
+  const handleWinRef = useRef<()=>void>(()=>{});
+  const endTheNight = () => {
+    if(showOverRef.current) return;
+    showOverRef.current=true;
+    addLog("🎆 House lights up. That's the show!");
+    later(()=>handleWinRef.current(),1200);
+  };
+
   const handleWin = () => {
+    if(wonRef.current||screen!=="game") return;
+    wonRef.current=true;
+    if(venue){
+      const h=Math.round(headyPoints);
+      setFinalHeady(h);
+      if(runRef.current&&runRef.current.venue===venue.key) setRun(r=>r?{...r,nightHeady:[...r.nightHeady,h]}:r);
+      awardXp(h+20+(strikes===0?10:0));
+      const prevBest=bestHeady[venue.key];
+      setNewBest(prevBest===undefined||h>prevBest);
+      if(prevBest===undefined||h>prevBest) setBestHeady(b=>({...b,[venue.key]:h}));
+    }
+    sfx("fanfare");
     const earned=(venue?.repReward??0)+(strikes===0?15:0)+(stats.vibe>70?10:0)+(stats.cash>60?5:0);
     setRep(p=>p+earned);
-    setScreen("win");
+    document.body.style.transition="opacity 0.2s linear";
+    document.body.style.opacity="0";
+    setTimeout(()=>{ setScreen("win"); document.body.style.opacity="1"; },200);
+  };
+  handleWinRef.current = handleWin;
+
+  const goTo = (s: string) => {
+    document.body.style.transition="opacity 0.2s linear";
+    document.body.style.opacity="0";
+    setTimeout(()=>{ setScreen(s); document.body.style.opacity="1"; },200);
+  };
+
+  const goToVenue = (key: VenueKey, carry?: Carry) => {
+    document.body.style.transition="opacity 0.2s linear";
+    document.body.style.opacity="0";
+    setTimeout(()=>{ initVenue(key,carry); document.body.style.opacity="1"; },200);
   };
 
   useEffect(()=>{
@@ -955,17 +2224,128 @@ export default function FestivalSurvivor() {
     const hasShrooms=inventory.some(i=>i.id==="shrooms");
     const shroomSpike=hasShrooms&&Math.random()<0.08?8:0;
     const heatBonus=venue.heat>85?0.12:0;
-    setBladder(b=>Math.min(100,b+0.35+heatBonus+shroomSpike));
+    setBladder(b=>Math.min(100,b+(0.35+heatBonus+shroomSpike)*(levelRef.current>=5?0.85:1)));
+  },[steps]);
+
+  // Update position quality when player or guards change
+  useEffect(()=>{
+    if(screen!=="game"||!venue) return;
+    const pq=calcPositionQuality(venue.map,playerPos.x,playerPos.y,guards);
+    setPositionQuality(pq);
+    positionQualityRef.current=pq;
+  },[playerPos,guards,venue,screen]);
+
+  // Update current phase based on steps
+  useEffect(()=>{
+    if(!venue) return;
+    const schedule=VENUE_SCHEDULES[venue.key];
+    if(!schedule) return;
+    const end=nightEnd(venue.key);
+    const phase=steps>=end?(isAftersKey(venue.key)?schedule[schedule.length-1]:SHOW_OVER):(schedule.find(p=>steps>=p.startStep&&steps<p.endStep)||null);
+    setCurrentPhase(phase);
+    currentPhaseRef.current=phase;
+  },[steps,venue]);
+
+  // Heady accrual, arrival bonus, boredom, surprise events
+  useEffect(()=>{
+    if(screen!=="game"||!venue) return;
+    const phase=currentPhaseRef.current;
+    const inZone=inStageZoneRef.current;
+    const pq=positionQualityRef.current;
+    const schedule=VENUE_SCHEDULES[venue.key];
+    if(!schedule) return;
+
+    // Heady accrual
+    if(inZone&&phase&&phase.headyMult>0){
+      const gain=(pq/100)*phase.headyMult*(crewShieldRef.current?1.3:1.0)*0.5*(levelRef.current>=7?1.2:levelRef.current>=4?1.1:1);
+      setHeadyPoints(p=>{
+        const nv=Math.min(100,p+gain);
+        headyPointsRef.current=nv;
+        return nv;
+      });
+    }
+
+    // Arrival timing bonus when headliner phase first starts
+    if(!headlinerBonusAppliedRef.current&&phase?.isHeadliner){
+      headlinerBonusAppliedRef.current=true;
+      const headlinerStart=phase.startStep;
+      const arrival=arrivalStepRef.current;
+      let bonus=0;
+      if(arrival===null) bonus=-20;
+      else {
+        const diff=headlinerStart-arrival;
+        if(diff>100) bonus=-10;
+        else if(diff>=40) bonus=10;
+        else if(diff>=10) bonus=25;
+        else if(diff>=0) bonus=5;
+        else if(diff>=-30) bonus=-5;
+        else if(diff>=-80) bonus=-15;
+        else bonus=-30;
+      }
+      setHeadyPoints(p=>Math.max(0,Math.min(100,p+bonus)));
+    }
+
+    // Pre-show boredom tracking
+    if(inZone&&phase&&phase.headyMult===0){
+      stepsInPreShowZoneRef.current=stepsInPreShowZoneRef.current+1;
+      const psz=stepsInPreShowZoneRef.current;
+      if(psz>=50&&(psz-50)%20===0&&!modalRef.current){
+        const idx=Math.floor(Math.random()*BOREDOM_EVENTS.length);
+        const ev=BOREDOM_EVENTS[idx];
+        if(ev.yesStats||ev.yesMove||ev.noSecurity) setModal({type:"boredom",idx});
+        else {
+          if(ev.autoStats){
+            const auto=ev.autoStats;
+            setStats(p=>({
+              ...p,
+              vibe:Math.max(0,Math.min(100,p.vibe+(auto.vibe||0))),
+              energy:Math.max(0,Math.min(100,p.energy+(auto.energy||0))),
+              hydration:Math.max(0,Math.min(100,p.hydration+(auto.hydration||0))),
+              cash:Math.max(0,p.cash+(auto.cash||0)),
+            }));
+          }
+          if(ev.autoHeady) setHeadyPoints(p=>Math.min(100,p+(ev.autoHeady||0)));
+          addLog(`😴 ${ev.text}`);
+        }
+      }
+    }
+
+    // Surprise events — once per phase, based on surpriseChance
+    if(phase&&phase.surpriseChance&&!surpriseFiredRef.current.has(phase.startStep)&&(!isAftersKey(venue.key)||inZone)){
+      if(Math.random()<phase.surpriseChance){
+        surpriseFiredRef.current.add(phase.startStep);
+        const isOpener=!phase.isHeadliner&&phase.headyMult>0;
+        const pool=isOpener?OPENER_SURPRISES:HEADLINER_SURPRISES;
+        const ev=pool[Math.floor(Math.random()*pool.length)];
+        setHeadyPoints(p=>Math.min(100,p+ev.headyDelta));
+        if(ev.vibeDelta>0) setStats(p=>({...p,vibe:Math.min(100,p.vibe+ev.vibeDelta)}));
+        addLog(`⚡ ${ev.text}${ev.headyDelta?` +${ev.headyDelta} heady`:""}`);
+      }
+    }
   },[steps]);
 
   useEffect(()=>{
     if(screen==="game"&&venue){
-      if(stats.hydration<=0||stats.energy<=0) setScreen("gameover");
-      if(steps>=venue.stepGoal) handleWin();
+      if(isAftersKey(venue.key)){
+        if(stats.hydration<=0||stats.energy<=0) finishAfters("passout");
+        else if(steps>=nightEnd(venue.key)) finishAfters(isFestAfters(venue.key)&&inStageZoneRef.current?"sunriseset":"sunrise");
+      } else {
+        if((stats.hydration<=0||stats.energy<=0)&&!showOverRef.current){ sfx("sad"); setScreen("gameover"); }
+        if(steps>=nightEnd(venue.key)) endTheNight();
+      }
       if(bladder>=100&&!modal){
         setBladder(0);
         setStats(p=>({...p,vibe:Math.max(0,p.vibe-40),cash:Math.max(0,p.cash-15)}));
-        setModal({type:"accident"});
+        addLog("💦 Nature called and you didn't make it. -40 vibe, -$15 for emergency shorts.");
+      }
+      // Thirst warnings, once each per night, so new players learn water matters before it's too late.
+      if(stats.hydration<30&&!thirstWarnedRef.current.has(30)){
+        thirstWarnedRef.current.add(30);
+        addLog("💧 You're getting thirsty. Find a water station soon!");
+      } else if(stats.hydration<15&&!thirstWarnedRef.current.has(15)){
+        thirstWarnedRef.current.add(15);
+        sfx("bump");
+        addLog("🥵 You're seriously dehydrated. Drink NOW or you're done for the night!");
       }
       // Vibe milestones — one-time cash rewards per run
       if(!modal){
@@ -974,7 +2354,8 @@ export default function FestivalSurvivor() {
           if(stats.vibe>=t&&!vibeMilestonesRef.current.has(t)){
             vibeMilestonesRef.current.add(t);
             setStats(p=>({...p,cash:p.cash+b}));
-            setModal({type:"vibemilestone",threshold:t,bonus:b});
+            sfx("coin");
+            addLog(`🎵 ${t}% vibe! Vibes pay the bills: +$${b}`);
             break;
           }
         }
@@ -983,6 +2364,11 @@ export default function FestivalSurvivor() {
   },[stats,steps,bladder]);
 
   useEffect(()=>{ if(screen==="game") gameRef.current?.focus(); },[screen]);
+  // Clicking a window's button moves keyboard focus off the game; take it back when the window closes.
+  useEffect(()=>{
+    if(screen==="game"&&!modal&&!showInventory) gameRef.current?.focus();
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  },[modal,showInventory]);
 
   const StatBar = ({label,value,color,thick}:{label:string;value:number;color:string;thick?:boolean}) => (
     <div style={{marginBottom:6}}>
@@ -1001,15 +2387,17 @@ export default function FestivalSurvivor() {
   // ---- SCREENS ----
 
   if(screen==="title") return (
-    <div style={{width:"100%",minHeight:"100vh",background:"#0a0a0a",display:"flex",flexDirection:"column",alignItems:"center",justifyContent:"center",fontFamily:"'Press Start 2P',monospace",animation:"fadeIn 0.3s ease"}}>
+    <div style={{width:"100%",minHeight:"100vh",background:"#0a0a0a",display:"flex",flexDirection:"column",alignItems:"center",justifyContent:"center",fontFamily:"'Press Start 2P',monospace",animation:"fadeIn 0.3s ease",position:"relative",overflow:"hidden"}}>
+      <TitleScene map={VENUES.dicks.map} venueKey="dicks" avatarId={avatar?.id??"deadhead"}/>
+      <div style={{position:"absolute",inset:0,background:"radial-gradient(ellipse at center, rgba(10,10,10,0.35) 0%, rgba(10,10,10,0.92) 75%)",pointerEvents:"none"}}/>
       <style>{`${pf} @keyframes flicker{0%,100%{opacity:1}92%{opacity:1}93%{opacity:.4}95%{opacity:1}97%{opacity:.7}} @keyframes pulse{0%,100%{transform:scale(1)}50%{transform:scale(1.05)}} @keyframes fadeIn{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:translateY(0)}}`}</style>
-      <div style={{textAlign:"center",padding:40}}>
+      <div style={{textAlign:"center",padding:40,position:"relative",zIndex:1}}>
         <div style={{fontSize:56,marginBottom:16,animation:"pulse 2s infinite"}}>🎪</div>
         <h1 style={{color:"#00ff88",fontSize:20,letterSpacing:2,animation:"flicker 4s infinite",marginBottom:8,textShadow:"0 0 20px #00ff88"}}>FESTIVAL</h1>
         <h1 style={{color:"#ff6b35",fontSize:14,letterSpacing:4,marginBottom:40,textShadow:"0 0 20px #ff6b35"}}>SURVIVOR</h1>
         <p style={{color:"#666",fontSize:8,marginBottom:40,lineHeight:2}}>NAVIGATE THE GROUNDS<br/>AVOID WOOKS & SECURITY<br/>SURVIVE THE WEEKEND</p>
-        <button onClick={()=>setScreen("avatar")} style={{background:"transparent",border:"2px solid #00ff88",color:"#00ff88",padding:"12px 32px",fontSize:10,fontFamily:"'Press Start 2P',monospace",cursor:"pointer",letterSpacing:2,textShadow:"0 0 10px #00ff88",boxShadow:"0 0 20px #00ff8844"}}>▶ PRESS START</button>
-        <p style={{color:"#333",fontSize:7,marginTop:40}}>WASD/arrows • Space/Enter to interact • I = inventory</p>
+        <button onClick={()=>goTo("avatar")} style={{background:"transparent",border:"2px solid #00ff88",color:"#00ff88",padding:"12px 32px",fontSize:10,fontFamily:"'Press Start 2P',monospace",cursor:"pointer",letterSpacing:2,textShadow:"0 0 10px #00ff88",boxShadow:"0 0 20px #00ff8844"}}>▶ PRESS START</button>
+        <p style={{color:"#555",fontSize:7,marginTop:40,lineHeight:2}}>{IS_TOUCH?"D-pad to move • A to interact • B for your bag":"WASD/arrows • Space/Enter to interact • I = inventory"}</p>
       </div>
     </div>
   );
@@ -1021,7 +2409,7 @@ export default function FestivalSurvivor() {
       <p style={{color:"#444",fontSize:8,marginBottom:32}}>EACH HAS A UNIQUE PERK</p>
       <div style={{display:"flex",gap:12,flexWrap:"wrap",justifyContent:"center"}}>
         {AVATARS.map((av,i)=>(
-          <div key={av.id} className="av" onClick={()=>{setCursor(i);setAvatar(av);setScreen("crew");}} style={{background:cursor===i?"#0d1f0d":"#111",border:`2px solid ${cursor===i?"#00ff88":avatar?.id===av.id?"#3a5e3a":"#333"}`,padding:20,width:160,cursor:"pointer",transition:"all 0.2s",textAlign:"center"}}>
+          <div key={av.id} className="av" onClick={()=>{setCursor(i);setAvatar(av);goTo("crew");}} style={{background:cursor===i?"#0d1f0d":"#111",border:`2px solid ${cursor===i?"#00ff88":avatar?.id===av.id?"#3a5e3a":"#333"}`,padding:20,width:160,cursor:"pointer",transition:"all 0.2s",textAlign:"center"}}>
             <div style={{fontSize:40,marginBottom:12}}>{av.emoji}</div>
             <div style={{color:cursor===i?"#00ff88":"#fff",fontSize:9,marginBottom:8}}>{cursor===i?"▶ ":""}{av.name}</div>
             <div style={{color:"#888",fontSize:7,marginBottom:12,lineHeight:1.8}}>{av.desc}</div>
@@ -1048,11 +2436,11 @@ export default function FestivalSurvivor() {
           </div>
         ))}
       </div>
-      <button onClick={()=>{setCrew(crewInput.filter(Boolean));setScreen("select");}}
+      <button onClick={()=>{setCrew(crewInput.filter(Boolean));goTo("select");}}
         style={{marginTop:32,background:"transparent",border:"2px solid #00ff88",color:"#00ff88",padding:"12px 32px",fontSize:9,fontFamily:"'Press Start 2P',monospace",cursor:"pointer",textShadow:"0 0 10px #00ff88"}}>
         LET'S GO 🤘
       </button>
-      <button onClick={()=>{setCrew([]);setScreen("select");}}
+      <button onClick={()=>{setCrew([]);goTo("select");}}
         style={{marginTop:12,background:"transparent",border:"none",color:"#333",padding:"8px",fontSize:7,fontFamily:"'Press Start 2P',monospace",cursor:"pointer"}}>
         skip (solo run)
       </button>
@@ -1067,8 +2455,13 @@ export default function FestivalSurvivor() {
         <div>
           <h2 style={{color:"#00ff88",fontSize:12,textShadow:"0 0 10px #00ff88",marginBottom:4}}>SELECT VENUE</h2>
           <div style={{color:"#ff6b35",fontSize:8}}>REP: {rep} pts</div>
+          <div style={{color:"#aa44ff",fontSize:8,marginTop:6}}>LEVEL {level}{level<LEVELS.length?` · ${xp}/${LEVELS[level].xp} XP`:" · MAX"}</div>
+          <div style={{width:160,height:5,background:"#222",marginTop:4}}><div style={{height:"100%",background:"#aa44ff",width:`${level<LEVELS.length?Math.round(100*(xp-LEVELS[level-1].xp)/(LEVELS[level].xp-LEVELS[level-1].xp)):100}%`}}/></div>
         </div>
       </div>
+      {level>1&&<div style={{width:"100%",maxWidth:800,marginBottom:20,color:"#777",fontSize:6,lineHeight:2}}>
+        PERKS: {LEVELS.slice(1,level).map(l=>l.perk.split(":")[0]).join(" · ")}
+      </div>}
       {(()=>{ const allVenueKeys=Object.keys(VENUES) as VenueKey[]; return [1,2,3,4].map(tier=>{
         const locked=rep<TIER_REQ[tier];
         const tierVenues=Object.entries(VENUES).filter(([,v])=>v.tier===tier);
@@ -1080,16 +2473,17 @@ export default function FestivalSurvivor() {
                 const flatIdx=allVenueKeys.indexOf(key as VenueKey);
                 const isSelected=cursor===flatIdx;
                 return (
-                <div key={key} className={`vc${locked?" locked":""}`} onClick={()=>{ if(!locked){ setCursor(flatIdx); initVenue(key as VenueKey); } }}
-                  style={{background:isSelected?"#0d1a0d":"#111",border:`2px solid ${isSelected?"#00ff88":"#333"}`,padding:16,width:175,cursor:"pointer",transition:"all 0.2s"}}>
+                <div key={key} className={`vc${locked?" locked":""}`} onClick={()=>{ if(!locked){ setCursor(flatIdx); goToVenue(key as VenueKey); } }}
+                  style={{background:isSelected?"#0d1a0d":"#111",border:`2px solid ${isSelected?"#00ff88":"#333"}`,padding:16,flex:"1 1 150px",maxWidth:220,boxSizing:"border-box",cursor:"pointer",transition:"all 0.2s"}}>
                   <div style={{fontSize:28,marginBottom:8}}>{v.emoji}</div>
-                  <div style={{color:isSelected?"#00ff88":"#fff",fontSize:9,marginBottom:4}}>{isSelected?"▶ ":""}{v.name}</div>
+                  <div style={{color:isSelected?"#00ff88":"#fff",fontSize:9,marginBottom:4}}>{isSelected?"▶ ":""}{v.name}{key===TUTORIAL_VENUE&&<span style={{color:"#ffd84a",fontSize:6,marginLeft:6}}>TUTORIAL</span>}</div>
                   <div style={{color:"#888",fontSize:7,marginBottom:8}}>{v.location}</div>
                   <div style={{color:"#aaa",fontSize:6,lineHeight:1.8,marginBottom:8}}>{v.desc}</div>
                   <div style={{display:"flex",gap:2,marginBottom:8}}>
                     {Array.from({length:4}).map((_,i)=><span key={i} style={{color:i<v.difficulty?"#ff6b35":"#222",fontSize:10}}>⚡</span>)}
                   </div>
                   <div style={{color:"#00ff88",fontSize:6}}>+{v.repReward} rep on win</div>
+                  {bestHeady[key]!==undefined&&<div style={{color:"#aa44ff",fontSize:6,marginTop:6}}>BEST: {bestHeady[key]} HEADY</div>}
                 </div>
                 );
               })}
@@ -1097,7 +2491,11 @@ export default function FestivalSurvivor() {
           </div>
         );
       }); })()}
-      <button onClick={()=>setScreen("crew")} style={{marginTop:8,background:"transparent",border:"1px solid #333",color:"#555",padding:"8px 20px",fontSize:8,fontFamily:"'Press Start 2P',monospace",cursor:"pointer"}}>← BACK</button>
+      <button onClick={()=>goTo("crew")} style={{marginTop:8,background:"transparent",border:"1px solid #333",color:"#555",padding:"8px 20px",fontSize:8,fontFamily:"'Press Start 2P',monospace",cursor:"pointer"}}>← BACK</button>
+      {(rep>0||xp>0)&&<button onClick={()=>{
+        if(!window.confirm("Reset all progress? Rep, levels, perks and best scores will be erased.")) return;
+        setRep(0); setXp(0); setBestHeady({}); setCursor(0);
+      }} style={{marginTop:16,background:"transparent",border:"none",color:"#3a3a3a",padding:"6px",fontSize:6,fontFamily:"'Press Start 2P',monospace",cursor:"pointer"}}>reset progress</button>}
     </div>
   );
 
@@ -1107,10 +2505,15 @@ export default function FestivalSurvivor() {
       <div style={{fontSize:64,marginBottom:24}}>🚔</div>
       <h1 style={{color:"#ff4444",fontSize:16,marginBottom:16,textShadow:"0 0 20px #ff4444"}}>BUSTED</h1>
       <p style={{color:"#666",fontSize:9,marginBottom:8}}>3 strikes. Security escorted you out.</p>
-      <p style={{color:"#444",fontSize:8,marginBottom:40}}>You lasted {steps} steps.</p>
+      <p style={{color:"#444",fontSize:8,marginBottom:24}}>You lasted {steps} steps.</p>
+      {xpResult&&<div style={{textAlign:"center",marginBottom:24}}>
+        <div style={{color:"#aa44ff",fontSize:9}}>+{xpResult.earned} XP</div>
+        {xpResult.levelUp&&<div style={{color:"#ffd84a",fontSize:9,marginTop:10,lineHeight:2,maxWidth:360}}>⬆ LEVEL {xpResult.levelUp}!<br/><span style={{color:"#ccc",fontSize:7}}>{LEVELS[xpResult.levelUp-1].perk}</span></div>}
+      </div>}
+      
       <div style={{display:"flex",gap:16}}>
-        <button onClick={()=>{setCursor(0);if(venue) initVenue(venue.key);}} style={{background:"transparent",border:`2px solid ${cursor===0?"#ff4444":"#333"}`,color:cursor===0?"#ff4444":"#555",padding:"10px 24px",fontSize:9,fontFamily:"'Press Start 2P',monospace",cursor:"pointer"}}>{cursor===0?"▶ ":""}↺ TRY AGAIN</button>
-        <button onClick={()=>{setCursor(1);setScreen("select");}} style={{background:"transparent",border:`2px solid ${cursor===1?"#aaa":"#333"}`,color:cursor===1?"#aaa":"#555",padding:"10px 24px",fontSize:9,fontFamily:"'Press Start 2P',monospace",cursor:"pointer"}}>{cursor===1?"▶ ":""}⇐ SELECT</button>
+        <button onClick={()=>{setCursor(0);if(venue) goToVenue((isAftersKey(venue.key)?runOfAfters(venue.key):venue.key) as VenueKey);}} style={{background:"transparent",border:`2px solid ${cursor===0?"#ff4444":"#333"}`,color:cursor===0?"#ff4444":"#555",padding:"10px 24px",fontSize:9,fontFamily:"'Press Start 2P',monospace",cursor:"pointer"}}>{cursor===0?"▶ ":""}↺ TRY AGAIN</button>
+        <button onClick={()=>{setCursor(1);goTo("select");}} style={{background:"transparent",border:`2px solid ${cursor===1?"#aaa":"#333"}`,color:cursor===1?"#aaa":"#555",padding:"10px 24px",fontSize:9,fontFamily:"'Press Start 2P',monospace",cursor:"pointer"}}>{cursor===1?"▶ ":""}⇐ SELECT</button>
       </div>
     </div>
   );
@@ -1121,37 +2524,250 @@ export default function FestivalSurvivor() {
       <div style={{fontSize:64,marginBottom:24}}>💀</div>
       <h1 style={{color:"#ff4444",fontSize:18,marginBottom:16,textShadow:"0 0 20px #ff4444"}}>YOU DIDN'T SURVIVE</h1>
       <p style={{color:"#666",fontSize:9,marginBottom:8}}>{stats.hydration<=0?"Dehydration got you.":"Exhaustion took you down."}</p>
-      <p style={{color:"#444",fontSize:8,marginBottom:40}}>Steps: {steps}</p>
+      <p style={{color:"#444",fontSize:8,marginBottom:24}}>Steps: {steps}</p>
+      {xpResult&&<div style={{textAlign:"center",marginBottom:24}}>
+        <div style={{color:"#aa44ff",fontSize:9}}>+{xpResult.earned} XP</div>
+        {xpResult.levelUp&&<div style={{color:"#ffd84a",fontSize:9,marginTop:10,lineHeight:2,maxWidth:360}}>⬆ LEVEL {xpResult.levelUp}!<br/><span style={{color:"#ccc",fontSize:7}}>{LEVELS[xpResult.levelUp-1].perk}</span></div>}
+      </div>}
+      
       <div style={{display:"flex",gap:16}}>
-        <button onClick={()=>{setCursor(0);if(venue) initVenue(venue.key);}} style={{background:"transparent",border:`2px solid ${cursor===0?"#ff4444":"#333"}`,color:cursor===0?"#ff4444":"#555",padding:"10px 24px",fontSize:9,fontFamily:"'Press Start 2P',monospace",cursor:"pointer"}}>{cursor===0?"▶ ":""}↺ TRY AGAIN</button>
-        <button onClick={()=>{setCursor(1);setScreen("select");}} style={{background:"transparent",border:`2px solid ${cursor===1?"#aaa":"#333"}`,color:cursor===1?"#aaa":"#555",padding:"10px 24px",fontSize:9,fontFamily:"'Press Start 2P',monospace",cursor:"pointer"}}>{cursor===1?"▶ ":""}⇐ SELECT</button>
+        <button onClick={()=>{setCursor(0);if(venue) goToVenue((isAftersKey(venue.key)?runOfAfters(venue.key):venue.key) as VenueKey);}} style={{background:"transparent",border:`2px solid ${cursor===0?"#ff4444":"#333"}`,color:cursor===0?"#ff4444":"#555",padding:"10px 24px",fontSize:9,fontFamily:"'Press Start 2P',monospace",cursor:"pointer"}}>{cursor===0?"▶ ":""}↺ TRY AGAIN</button>
+        <button onClick={()=>{setCursor(1);goTo("select");}} style={{background:"transparent",border:`2px solid ${cursor===1?"#aaa":"#333"}`,color:cursor===1?"#aaa":"#555",padding:"10px 24px",fontSize:9,fontFamily:"'Press Start 2P',monospace",cursor:"pointer"}}>{cursor===1?"▶ ":""}⇐ SELECT</button>
       </div>
     </div>
   );
 
+  const inRun=!!run&&!!venue&&venue.key===run.venue;
+  const runUnit=run?RUNS[run.venue].unit:"Night";
+  const runCity=run?RUNS[run.venue].city:true;
+
+  if(screen==="morning"&&morning){
+    const end=endingFor(morning.ending,morning.city);
+    const unit=run?RUNS[run.venue].unit:"Night";
+    const homeName=run?VENUES[run.venue as VenueKey].name:"";
+    const c=morning.carry;
+    const nextNight=(run?.night??1)+1;
+    const bar=(icon:string,label:string,v:number,color:string)=>(
+      <div style={{display:"grid",gridTemplateColumns:"88px 1fr 34px",alignItems:"center",gap:8,fontSize:7,color:"#ddd"}}>
+        <span>{icon} {label}</span>
+        <div style={{height:7,background:"rgba(0,0,0,0.45)",border:"1px solid rgba(255,255,255,0.15)"}}><div style={{height:"100%",width:`${v}%`,background:color}}/></div>
+        <span style={{textAlign:"right"}}>{Math.round(v)}</span>
+      </div>
+    );
+    return (
+      <div style={{width:"100%",minHeight:"100vh",background:"linear-gradient(180deg,#120c26 0%,#3a1c4a 38%,#a2465a 72%,#f0904a 92%,#f8c860 100%)",display:"flex",flexDirection:"column",alignItems:"center",justifyContent:"center",fontFamily:"'Press Start 2P',monospace",padding:20,animation:"fadeIn 0.4s ease"}}>
+        <style>{`${pf} @keyframes fadeIn{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:translateY(0)}} @keyframes rise{from{transform:translateY(10px)}to{transform:translateY(0)}}`}</style>
+        <div style={{width:"100%",maxWidth:460,display:"flex",flexDirection:"column",alignItems:"center",textAlign:"center",gap:14}}>
+          <div style={{color:"#f8d8a0",fontSize:7,letterSpacing:3}}>THE MORNING AFTER {unit.toUpperCase()} {nextNight-1}{morning.clock?` · ${morning.clock}`:""}</div>
+          <div style={{fontSize:56,animation:"rise 1.2s ease"}}>{end.emoji}</div>
+          <h1 style={{color:"#fff4d8",fontSize:14,lineHeight:1.6,textShadow:"0 2px 0 #3a1c4a"}}>{end.title}</h1>
+          <p style={{color:"#f0e0d0",fontSize:8,lineHeight:2}}>{end.text}</p>
+          {morning.story.length>0&&<div style={{width:"100%",background:"rgba(10,6,20,0.55)",border:"2px solid #f8c860",padding:"12px 14px",textAlign:"left"}}>
+            <div style={{color:"#f8c860",fontSize:7,letterSpacing:2,marginBottom:10}}>📖 HOW THE NIGHT WENT</div>
+            {morning.story.map((l,i)=><div key={i} style={{color:"#eee",fontSize:7,lineHeight:2,marginBottom:2}}>• {l}</div>)}
+          </div>}
+          {morning.ending!=="straight"&&<div style={{color:"#e0c0ff",fontSize:8}}>✨ AFTERS HEADY: {morning.heady}{xpResult?` · +${xpResult.earned} XP`:""}</div>}
+          {morning.ending!=="straight"&&xpResult?.levelUp&&<div style={{color:"#ffd84a",fontSize:8,lineHeight:2}}>⬆ LEVEL {xpResult.levelUp}! <span style={{color:"#eee",fontSize:7}}>{LEVELS[xpResult.levelUp-1].perk}</span></div>}
+          <div style={{width:"100%",background:"rgba(10,6,20,0.6)",border:"2px solid #6878a0",padding:"12px 14px",display:"flex",flexDirection:"column",gap:7}}>
+            <div style={{color:"#aab8e0",fontSize:7,letterSpacing:2,marginBottom:4,textAlign:"left"}}>YOU BRING TO {unit.toUpperCase()} {nextNight}</div>
+            {bar("⚡","ENERGY",c.stats.energy,c.stats.energy<35?"#ff5050":"#ffcc00")}
+            {bar("💧","WATER",c.stats.hydration,"#00aaff")}
+            {bar("🎵","VIBE",c.stats.vibe,"#00ff88")}
+            {bar("🔋","PHONE",c.battery,c.battery<20?"#ff5050":"#80e0a0")}
+            <div style={{display:"flex",justifyContent:"space-between",fontSize:7,color:"#ddd",marginTop:2}}><span>💰 ${c.stats.cash}</span><span>🎒 {c.inventory.length} item{c.inventory.length===1?"":"s"}</span></div>
+            {morning.hangover&&<div style={{color:"#ff9090",fontSize:7,textAlign:"left"}}>🤕 Hangover: -15 energy</div>}
+            {c.headyBonus>0&&<div style={{color:"#e0c0ff",fontSize:7,textAlign:"left"}}>🎟️ Better spot: start with +{c.headyBonus} Heady</div>}
+          </div>
+          <button onClick={startNextNight} style={{background:"rgba(10,6,20,0.5)",border:"2px solid #fff4d8",color:"#fff4d8",padding:"12px 28px",fontSize:9,fontFamily:"'Press Start 2P',monospace",cursor:"pointer",marginTop:4}}>▶ {unit.toUpperCase()} {nextNight} · {homeName.toUpperCase()}</button>
+        </div>
+      </div>
+    );
+  }
+
   if(screen==="win") return (
-    <div style={{width:"100%",minHeight:"100vh",background:"#0a0a0a",display:"flex",flexDirection:"column",alignItems:"center",justifyContent:"center",fontFamily:"'Press Start 2P',monospace",animation:"fadeIn 0.3s ease"}}>
+    <div style={{width:"100%",minHeight:"100vh",background:"#0a0a0a",display:"flex",flexDirection:"column",alignItems:"center",justifyContent:"center",fontFamily:"'Press Start 2P',monospace",animation:"fadeIn 0.3s ease",position:"relative",overflow:"hidden",padding:20}}>
+      {venue&&<TitleScene map={venue.map} venueKey={venue.key} avatarId={avatar?.id??"deadhead"}/>}
+      <div style={{position:"absolute",inset:0,background:"radial-gradient(ellipse at center, rgba(10,10,10,0.6) 0%, rgba(10,10,10,0.78) 45%, rgba(10,10,10,0.9) 85%)",pointerEvents:"none"}}/>
+      <div style={{position:"relative",zIndex:1,display:"flex",flexDirection:"column",alignItems:"center",textAlign:"center"}}>
       <style>{`${pf} @keyframes rainbow{0%{color:#ff6b35}33%{color:#00ff88}66%{color:#00aaff}100%{color:#ff6b35}} @keyframes fadeIn{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:translateY(0)}}`}</style>
       <div style={{fontSize:64,marginBottom:24}}>🎉</div>
-      <h1 style={{fontSize:16,marginBottom:16,animation:"rainbow 2s infinite"}}>YOU SURVIVED!</h1>
-      <p style={{color:"#00ff88",fontSize:9,marginBottom:8}}>{venue?.name} — COMPLETE</p>
+      <h1 style={{fontSize:16,marginBottom:16,animation:"rainbow 2s infinite"}}>{inRun?`${runUnit.toUpperCase()} ${run!.night} SURVIVED!`:"YOU SURVIVED!"}</h1>
+      <p style={{color:"#00ff88",fontSize:9,marginBottom:8}}>{venue?.name} — {inRun?`${runUnit.toUpperCase()} ${run!.night} OF ${RUN_NIGHTS}`:"COMPLETE"}</p>
       <p style={{color:"#666",fontSize:8,marginBottom:4}}>Vibe: {Math.round(stats.vibe)}% | Cash: ${stats.cash} | Strikes: {strikes}</p>
-      <p style={{color:"#ff6b35",fontSize:9,marginBottom:32}}>REP: {rep} pts</p>
-      <button onClick={()=>setScreen("select")} style={{background:"transparent",border:"2px solid #00ff88",color:"#00ff88",padding:"12px 28px",fontSize:9,fontFamily:"'Press Start 2P',monospace",cursor:"pointer",textShadow:"0 0 10px #00ff88"}}>▶ PLAY AGAIN</button>
+      <p style={{color:"#ff6b35",fontSize:9,marginBottom:16}}>REP: {rep} pts</p>
+      {finalHeady>0&&(()=>{
+        const rating=finalHeady>=90?"All-time show 🌟":finalHeady>=70?"Rail life 🤘":finalHeady>=50?"Front 20 🎵":finalHeady>=30?"Mid-crowd vibes 😐":"Were you really there? 🤷";
+        const col=finalHeady>=90?"#aa44ff":finalHeady>=70?"#9933ff":finalHeady>=50?"#7722cc":finalHeady>=30?"#555":"#333";
+        return <div style={{textAlign:"center",marginBottom:28,padding:"12px 24px",border:`2px solid ${col}`,boxShadow:`0 0 20px ${col}44`}}>
+          <div style={{color:"#aa44ff",fontSize:7,marginBottom:8,letterSpacing:2}}>✨ HEADY SCORE{newBest?" — NEW BEST!":""}</div>
+          <div style={{color:col,fontSize:11,marginBottom:4}}>{finalHeady} pts</div>
+          <div style={{color:"#aaa",fontSize:8}}>{rating}</div>
+        </div>;
+      })()}
+{xpResult&&<div style={{textAlign:"center",marginBottom:24}}>
+        <div style={{color:"#aa44ff",fontSize:9}}>+{xpResult.earned} XP</div>
+        {xpResult.levelUp&&<div style={{color:"#ffd84a",fontSize:9,marginTop:10,lineHeight:2,maxWidth:360}}>⬆ LEVEL {xpResult.levelUp}!<br/><span style={{color:"#ccc",fontSize:7}}>{LEVELS[xpResult.levelUp-1].perk}</span></div>}
+      </div>}
+      {inRun&&run!.night<RUN_NIGHTS?(
+        <div style={{display:"flex",flexDirection:"column",alignItems:"center",gap:12,maxWidth:420}}>
+          <p style={{color:"#ccc",fontSize:8,lineHeight:2}}>The house lights are up. The night isn't over.<br/><span style={{color:"#888",fontSize:7}}>Whatever shape you're in tonight, you bring to {runUnit} {run!.night+1}.</span></p>
+          <button onClick={()=>{setCursor(0);hitTheAfters();}} style={{...btnStyle(cursor===0?"#b070ff":"#444",cursor===0?"#d0a0ff":"#777"),fontSize:9,padding:"12px 20px",textShadow:cursor===0?"0 0 10px #b070ff":"none"}}>{cursor===0?"▶ ":""}🌙 HIT THE AFTERS</button>
+          <div style={{color:"#666",fontSize:6,lineHeight:1.8,marginTop:-6}}>{runCity?<>Late-night show, a party in Room 418, terrible decisions.<br/>Get to your hotel before sunrise.</>:<>Late-night stage, a sunrise set, the wrong tent.<br/>Find your tent before sunrise.</>}</div>
+          <button onClick={()=>{setCursor(1);skipTheAfters();}} style={{...btnStyle(cursor===1?"#f8f0a0":"#333",cursor===1?"#f8f0a0":"#666"),fontSize:8}}>{cursor===1?"▶ ":""}{runCity?"🛏️ STRAIGHT TO THE HOTEL":"⛺ STRAIGHT TO YOUR TENT"}</button>
+          <div style={{color:"#555",fontSize:6,marginTop:-6}}>Full night's sleep. Massive FOMO.</div>
+        </div>
+      ):inRun?(
+        <div style={{display:"flex",flexDirection:"column",alignItems:"center",gap:14}}>
+          <div style={{border:"2px solid #b070ff",padding:"14px 22px",boxShadow:"0 0 20px #b070ff44",minWidth:260}}>
+            <div style={{color:"#d0a0ff",fontSize:9,marginBottom:12,letterSpacing:2}}>{venue?.emoji} 3-{runUnit.toUpperCase()} RUN COMPLETE</div>
+            {[0,1,2].map(i=>(
+              <div key={i} style={{fontSize:7,lineHeight:2.2}}>
+                <div style={{display:"flex",justifyContent:"space-between",color:"#ccc"}}><span>{runUnit} {i+1}</span><span>{run!.nightHeady[i]??0} Heady</span></div>
+                {i<2&&<div style={{display:"flex",justifyContent:"space-between",color:"#887aa8"}}><span>&nbsp;&nbsp;Afters {i+1}</span><span>{run!.aftersHeady[i]??0} Heady</span></div>}
+              </div>
+            ))}
+            <div style={{display:"flex",justifyContent:"space-between",color:"#ffd84a",fontSize:9,marginTop:10,borderTop:"1px solid #333",paddingTop:10}}><span>TOTAL</span><span>{run!.nightHeady.concat(run!.aftersHeady).reduce((a,b)=>a+b,0)}</span></div>
+          </div>
+          <button onClick={()=>goTo("select")} style={{background:"transparent",border:"2px solid #00ff88",color:"#00ff88",padding:"12px 28px",fontSize:9,fontFamily:"'Press Start 2P',monospace",cursor:"pointer",textShadow:"0 0 10px #00ff88"}}>▶ PLAY AGAIN</button>
+        </div>
+      ):(
+      <button onClick={()=>goTo("select")} style={{background:"transparent",border:"2px solid #00ff88",color:"#00ff88",padding:"12px 28px",fontSize:9,fontFamily:"'Press Start 2P',monospace",cursor:"pointer",textShadow:"0 0 10px #00ff88"}}>▶ PLAY AGAIN</button>
+      )}
+      </div>
     </div>
   );
 
   if(screen==="game"&&venue){
     const streakMult=Math.min(5,1+Math.floor(setStreak/4));
+    const landscape=layout==="landscape";
+
+    const padBtn:React.CSSProperties={background:"#23232b",border:"2px solid #3a3a46",color:"#d8d8e0",fontSize:16,display:"flex",alignItems:"center",justifyContent:"center",touchAction:"none",userSelect:"none",WebkitUserSelect:"none",borderRadius:6,padding:0,fontFamily:"'Press Start 2P',monospace"};
+    const dpadSize=landscape?132:146;
+    const dpad=(
+      <div style={{display:"grid",gridTemplateColumns:"1fr 1fr 1fr",gridTemplateRows:"1fr 1fr 1fr",width:dpadSize,height:dpadSize,gap:2,touchAction:"none"}}>
+        <div/>
+        <button aria-label="Up" {...holdProps("ArrowUp")} style={padBtn}>▲</button>
+        <div/>
+        <button aria-label="Left" {...holdProps("ArrowLeft")} style={padBtn}>◀</button>
+        <div style={{background:"#23232b",borderRadius:4}}/>
+        <button aria-label="Right" {...holdProps("ArrowRight")} style={padBtn}>▶</button>
+        <div/>
+        <button aria-label="Down" {...holdProps("ArrowDown")} style={padBtn}>▼</button>
+        <div/>
+      </div>
+    );
+    const roundBtn=(bg:string):React.CSSProperties=>({width:landscape?60:66,height:landscape?60:66,borderRadius:"50%",background:bg,border:"3px solid #1a1018",color:"#fff",fontSize:16,fontFamily:"'Press Start 2P',monospace",touchAction:"none",userSelect:"none",WebkitUserSelect:"none",boxShadow:"0 4px 0 #0a060a",padding:0});
+    const abButtons=(
+      <div style={{position:"relative",width:150,height:dpadSize,touchAction:"none"}}>
+        <div style={{position:"absolute",left:0,bottom:8,display:"flex",flexDirection:"column",alignItems:"center",gap:4}}>
+          <button aria-label="B: bag" {...tapProps(pressB)} style={roundBtn("#7a2a6a")}>B</button>
+          <span style={{color:"#777",fontSize:6}}>{modal||showInventory?"BACK":"BAG"}</span>
+        </div>
+        <div style={{position:"absolute",right:0,top:4,display:"flex",flexDirection:"column",alignItems:"center",gap:4}}>
+          <button aria-label="A: interact" {...tapProps(()=>pressKey(" "))} style={roundBtn("#a02a3a")}>A</button>
+          <span style={{color:"#777",fontSize:6}}>{modal?"OK":"USE"}</span>
+        </div>
+      </div>
+    );
+    const smallBtn:React.CSSProperties={background:"#18181e",border:"1px solid #3a3a46",color:"#aaa",fontSize:6,padding:"6px 8px",borderRadius:10,fontFamily:"'Press Start 2P',monospace",touchAction:"none",userSelect:"none",WebkitUserSelect:"none",letterSpacing:1};
+    const centerButtons=(
+      <div style={{display:"flex",flexDirection:"column",alignItems:"center",gap:6}}>
+        <button {...tapProps(()=>pressKey("p"))} style={smallBtn}>{modal?.type==="pause"?"RESUME":"PAUSE"}</button>
+        <button {...tapProps(()=>pressKey("m"))} style={{...smallBtn,color:muted?"#555":"#aaa"}}>{muted?"SOUND OFF":"SOUND ON"}</button>
+        {stats.vibe>=60&&homieCooldown<=0
+          ? <button {...tapProps(callHomies)} style={{...smallBtn,borderColor:"#00ff88",color:"#00ff88"}}>📱 CREW</button>
+          : <span style={{color:"#444",fontSize:6,textAlign:"center",lineHeight:1.6}}>{homieCooldown>0?`CREW IN ${homieCooldown}`:`CREW AT 60 VIBE`}</span>}
+      </div>
+    );
+    const miniStat=(icon:string,v:number,color:string)=>(
+      <div style={{display:"flex",flexDirection:"column",gap:3,minWidth:0}}>
+        <div style={{color:"#ccc",fontSize:7,whiteSpace:"nowrap"}}>{icon} {Math.round(v)}</div>
+        <div style={{height:5,background:"#222",borderRadius:2,overflow:"hidden"}}><div style={{width:`${Math.max(0,Math.min(100,v))}%`,height:"100%",background:color}}/></div>
+      </div>
+    );
+    const statStrip=(
+      <div style={{display:"flex",flexDirection:"column",gap:4,width:"100%"}}>
+        <div style={{display:"grid",gridTemplateColumns:`repeat(${run?6:5},1fr)`,gap:6}}>
+          {miniStat("💧",stats.hydration,stats.hydration<25?"#ff4444":stats.hydration<50?"#ffaa00":"#00aaff")}
+          {miniStat("⚡",stats.energy,stats.energy<25?"#ff4444":"#ffcc00")}
+          {miniStat("🎵",stats.vibe,"#00ff88")}
+          {miniStat("🚽",bladder,bladder>=90?"#ff4444":bladder>=70?"#ffaa00":"#4499ff")}
+          {miniStat("✨",headyPoints,"#aa44ff")}
+          {run&&miniStat("🔋",battery,battery<20?"#ff4444":"#80e0a0")}
+        </div>
+        <div style={{display:"flex",gap:10,flexWrap:"wrap",fontSize:6,color:"#888",lineHeight:1.6}}>
+          {inStageZone&&<span>{positionQuality>=90?"📍 SWEET SPOT":positionQuality>=55?"📍 RAIL":positionQuality>=40?"📍 GOOD SPOT":"📍 TOO FAR BACK"}</span>}
+          {buzz>=15&&<span style={{color:buzz<40?"#f0e080":buzz<70?"#ffa050":"#ff70f0"}}>🍺 {buzzLabel(buzz).toUpperCase()}</span>}
+          {setStreak>0&&<span style={{color:"#00ff88"}}>🎸 x{streakMult}</span>}
+          {crewShield&&<span style={{color:"#9933ff"}}>🛡️ SHIELD</span>}
+          <span>{isAfters?`🕐 ${aftersClock(steps)}`:`${steps}/${nightEnd(venue.key)}`}</span>
+          {isAfters&&myTentRef.current&&<span style={{color:"#f8e070"}}>⛺ {myTentRef.current.camp} · {myTentRef.current.color.toUpperCase()}</span>}
+        </div>
+      </div>
+    );
+    const topBar=(
+      <div style={{width:"100%",display:"flex",justifyContent:"space-between",alignItems:"center",gap:8}}>
+        <div style={{color:"#00ff88",fontSize:8,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{venue.emoji} {venue.name}{run&&!isAfters?` ${RUNS[run.venue].unit.toUpperCase()} ${run.night}/${RUN_NIGHTS}`:""}</div>
+        <div style={{display:"flex",gap:8,alignItems:"center",flexShrink:0}}>
+          {bladder>=75&&<span style={{color:bladder>=90?"#ff4444":"#ffaa00",fontSize:8,animation:bladder>=90?"blink 0.6s infinite":"none"}}>🚽!</span>}
+          <span style={{color:"#ff4444",fontSize:8}}>{"⚠️".repeat(strikes)}{"·".repeat(Math.max(0,3-strikes))}</span>
+          <span style={{color:"#ff6b35",fontSize:8}}>${stats.cash}</span>
+        </div>
+      </div>
+    );
+    const tutBanner=tut!==null&&(
+      <div style={{width:"100%",background:"#1a1600",border:"2px solid #ffd84a",padding:"6px 8px",display:"flex",alignItems:"center",gap:8,boxSizing:"border-box"}}>
+        <div style={{flex:1,minWidth:0}}>
+          <div style={{color:"#ffd84a",fontSize:6,letterSpacing:1,marginBottom:4}}>TUTORIAL {tut+1}/{TUTORIAL_STEPS.length}</div>
+          <div style={{color:"#fff",fontSize:7,lineHeight:1.6}}>▶ {ctlText(TUTORIAL_STEPS[tut].objective)}</div>
+        </div>
+        <button {...tapProps(skipTutorial)} style={{...smallBtn,fontSize:5,padding:"5px 6px",flexShrink:0}}>SKIP</button>
+      </div>
+    );
+    const mobileCanvas=(
+      <canvas ref={canvasRef} width={MOBILE_CANVAS_W} height={MOBILE_CANVAS_H} onPointerDown={()=>{ if(!modal&&msgUp()) nextMsg(); }}
+        style={landscape
+          ? {display:"block",height:"calc(100dvh - 56px)",maxHeight:"calc(100vh - 56px)",width:"auto",maxWidth:"100%",border:"3px solid #283040",borderRadius:4,imageRendering:"pixelated"}
+          : {display:"block",width:"100%",maxWidth:"calc(52dvh * 1.111)",height:"auto",margin:"0 auto",border:"3px solid #283040",borderRadius:4,imageRendering:"pixelated"}}/>
+    );
+    const mobileGame=landscape?(
+      <div style={{width:"100%",display:"flex",flexDirection:"column",gap:4,alignItems:"center"}}>
+        {topBar}
+        <div style={{width:"100%",display:"flex",alignItems:"center",justifyContent:"space-between",gap:8}}>
+          <div style={{display:"flex",flexDirection:"column",alignItems:"center",gap:10}}>{dpad}{centerButtons}</div>
+          <div style={{flex:1,minWidth:0,display:"flex",flexDirection:"column",alignItems:"center",gap:4}}>
+            {mobileCanvas}
+          </div>
+          <div style={{display:"flex",flexDirection:"column",alignItems:"center",gap:8,width:170}}>
+            {tutBanner}
+            {abButtons}
+            {statStrip}
+          </div>
+        </div>
+      </div>
+    ):(
+      <div style={{width:"100%",maxWidth:520,display:"flex",flexDirection:"column",gap:6}}>
+        {topBar}
+        {tutBanner}
+        {mobileCanvas}
+        {statStrip}
+        <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginTop:2,touchAction:"none"}}>
+          {dpad}
+          {centerButtons}
+          {abButtons}
+        </div>
+      </div>
+    );
 
     return (
-      <div style={{width:"100%",minHeight:"100vh",background:"#0a0a0a",display:"flex",flexDirection:"column",alignItems:"center",padding:10,fontFamily:"'Press Start 2P',monospace"}}
+      <div style={{width:"100%",minHeight:"100vh",background:"#0a0a0a",display:"flex",flexDirection:"column",alignItems:"center",padding:layout==="desktop"?10:"6px 8px",boxSizing:"border-box",fontFamily:"'Press Start 2P',monospace",outline:"none"}}
         tabIndex={0} ref={gameRef} onKeyDown={handleKey}>
         <style>{`${pf} @keyframes blink{0%,100%{opacity:1}50%{opacity:.3}} @keyframes fadeIn{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:translateY(0)}}`}</style>
 
+        {layout==="desktop"&&(<>
         {/* Header */}
         <div style={{width:"100%",maxWidth:900,display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:6}}>
-          <div style={{color:"#00ff88",fontSize:9}}>{venue.emoji} {venue.name}</div>
+          <div style={{color:"#00ff88",fontSize:9}}>{venue.emoji} {venue.name}{run&&<span style={{color:"#d0a0ff",fontSize:7,marginLeft:10}}>{isAfters?`AFTER ${RUNS[run.venue].unit.toUpperCase()} ${run.night}`:`${RUNS[run.venue].unit.toUpperCase()} ${run.night}/${RUN_NIGHTS}`}</span>}</div>
           <div style={{display:"flex",gap:12,alignItems:"center"}}>
             {setStreak>0&&(
               <div style={{color:setStreak>=12?"#ff4444":setStreak>=8?"#ffaa00":"#00ff88",fontSize:8,
@@ -1169,9 +2785,9 @@ export default function FestivalSurvivor() {
         </div>
 
         <div style={{display:"flex",gap:10,width:"100%",maxWidth:900}}>
-          {/* Map */}
+          {/* Map — Three.js mount */}
           <div style={{flex:"0 0 auto"}}>
-            <canvas ref={canvasRef} width={COLS*TS} height={ROWS*TS} style={{display:"block",border:"2px solid #222"}}/>
+            <canvas ref={canvasRef} width={CANVAS_W} height={CANVAS_H} onClick={()=>{ gameRef.current?.focus(); if(!modal&&msgUp()) nextMsg(); }} style={{display:"block",border:"4px solid #283040",borderRadius:4,imageRendering:"pixelated"}}/>
             {/* Mobile controls */}
             <div style={{marginTop:6,display:"flex",flexDirection:"column",alignItems:"center",gap:3}}>
               <button onPointerDown={e=>{e.preventDefault();handleKey({key:"ArrowUp",preventDefault:()=>{}});}} style={{width:40,height:32,background:"#111",border:"1px solid #333",color:"#fff",cursor:"pointer",fontFamily:"'Press Start 2P',monospace",fontSize:11}}>▲</button>
@@ -1182,21 +2798,47 @@ export default function FestivalSurvivor() {
               </div>
               <button onPointerDown={e=>{e.preventDefault();handleKey({key:" ",preventDefault:()=>{}});}} style={{width:128,height:28,background:"#111",border:"1px solid #333",color:"#aaa",cursor:"pointer",fontFamily:"'Press Start 2P',monospace",fontSize:7,marginTop:2}}>SPACE: INTERACT</button>
               <button onPointerDown={()=>setShowInventory(p=>!p)} style={{width:128,height:28,background:"#111",border:"1px solid #333",color:"#aaa",cursor:"pointer",fontFamily:"'Press Start 2P',monospace",fontSize:7}}>I: INVENTORY</button>
+              <button onPointerDown={e=>{e.preventDefault();handleKey({key:"p",preventDefault:()=>{}});}} style={{width:128,height:28,background:"#111",border:"1px solid #333",color:"#aaa",cursor:"pointer",fontFamily:"'Press Start 2P',monospace",fontSize:7}}>{modal?.type==="pause"?"P: RESUME":"P: PAUSE"}</button>
+              <button onPointerDown={e=>{e.preventDefault();handleKey({key:"m",preventDefault:()=>{}});}} style={{width:128,height:28,background:"#111",border:"1px solid #333",color:muted?"#666":"#aaa",cursor:"pointer",fontFamily:"'Press Start 2P',monospace",fontSize:7}}>{muted?"M: SOUND OFF":"M: SOUND ON"}</button>
             </div>
           </div>
 
           {/* Sidebar */}
           <div style={{flex:1,display:"flex",flexDirection:"column",gap:8}}>
+            {tut!==null&&(
+              <div style={{background:"#1a1600",border:"2px solid #ffd84a",padding:10,boxShadow:"0 0 16px #ffd84a33"}}>
+                <div style={{color:"#ffd84a",fontSize:7,letterSpacing:2,marginBottom:6}}>TUTORIAL {tut+1}/{TUTORIAL_STEPS.length}</div>
+                <div style={{color:"#fff",fontSize:8,lineHeight:1.8,marginBottom:8}}>▶ {ctlText(TUTORIAL_STEPS[tut].objective)}</div>
+                <button onClick={skipTutorial} style={{background:"transparent",border:"1px solid #555",color:"#999",padding:"4px 8px",fontSize:6,fontFamily:"'Press Start 2P',monospace",cursor:"pointer"}}>SKIP TUTORIAL</button>
+              </div>
+            )}
             <div style={{background:"#111",border:"1px solid #222",padding:10}}>
               <div style={{color:"#666",fontSize:7,marginBottom:8,letterSpacing:2}}>SURVIVAL STATS</div>
               <StatBar label="💧 HYDRATION" value={stats.hydration} color={stats.hydration<25?"#ff4444":stats.hydration<50?"#ffaa00":"#00aaff"} thick={true}/>
               <StatBar label="⚡ ENERGY" value={stats.energy} color={stats.energy<25?"#ff4444":"#ffcc00"}/>
               <StatBar label="🎵 VIBE" value={stats.vibe} color="#00ff88"/>
               <StatBar label="🚽 BLADDER" value={bladder} color={bladder>=90?"#ff4444":bladder>=70?"#ffaa00":"#4499ff"}/>
-              <div style={{marginTop:6,color:"#555",fontSize:7}}>progress: {steps}/{venue.stepGoal}</div>
+              <StatBar label="✨ HEADY" value={headyPoints} color="#aa44ff"/>
+              {run&&<StatBar label="🔋 PHONE" value={battery} color={battery<20?"#ff4444":"#80e0a0"}/>}
+              <div style={{marginTop:6,display:"flex",flexDirection:"column",gap:3}}>
+                {isAfters
+                  ? <><div style={{color:"#d0a0ff",fontSize:7}}>🕐 {aftersClock(steps)} · sunrise 6:15</div>
+                    {myTentRef.current&&<div style={{color:"#f8e070",fontSize:7}}>⛺ Your tent: Camp {myTentRef.current.camp}, {myTentRef.current.color}</div>}</>
+                  : <div style={{color:"#555",fontSize:7}}>show clock: {steps}/{nightEnd(venue.key)}</div>}
+                {buzz>=15&&<div style={{color:buzz<40?"#f0e080":buzz<70?"#ffa050":"#ff70f0",fontSize:7}}>🍺 {buzzLabel(buzz)}</div>}
+                {currentPhase&&<div style={{color:"#aa44ff",fontSize:7}}>
+                  {currentPhase.isHeadliner?"🎸 "+currentPhase.name+" in progress":
+                   currentPhase.headyMult>0?"🎵 Opener: "+currentPhase.name:
+                   "⏳ "+currentPhase.name}
+                </div>}
+                {inStageZone&&<div style={{color:"#888",fontSize:6}}>
+                  {positionQuality>=90?"📍 Sweet spot":positionQuality>=55?"📍 Rail":positionQuality>=40?"📍 Good spot":"📍 Too far back"}
+                </div>}
+              </div>
             </div>
             <div style={{background:"#111",border:"1px solid #222",padding:10}}>
               <div style={{color:"#666",fontSize:7,marginBottom:6,letterSpacing:2}}>MAP KEY</div>
+              {isAfters&&<div style={{color:"#d0a0ff",fontSize:6,lineHeight:1.8,marginBottom:8}}>{isFestAfters(venue.key)?"🪧 Walk into a tent to check if it's yours. Walk into signs and campfires to visit":"🚪 Walk into a neon door or sign to go in"}</div>}
               {[["🎸","Stage"],["🌮","Vendor"],["⛺","Camp"],["💧","Water"],["🚽","Porta"],["👮","Security"],["🧟","Wook"],["🤫","Dealer"]].map(([e,l])=>(
                 <div key={l} style={{display:"flex",gap:6,marginBottom:3,alignItems:"center"}}>
                   <span style={{fontSize:11}}>{e}</span><span style={{color:"#555",fontSize:6}}>{l}</span>
@@ -1233,6 +2875,10 @@ export default function FestivalSurvivor() {
           )}
         </div>
 
+        </>)}
+
+        {layout!=="desktop"&&mobileGame}
+
         {/* INVENTORY OVERLAY */}
         {showInventory&&(
           <div style={{position:"fixed",inset:0,background:"rgba(0,0,0,0.9)",display:"flex",alignItems:"center",justifyContent:"center",zIndex:200}} onClick={()=>setShowInventory(false)}>
@@ -1240,7 +2886,8 @@ export default function FestivalSurvivor() {
               <div style={{color:"#ff6b35",fontSize:10,marginBottom:16,letterSpacing:2}}>🎒 INVENTORY ({inventory.length}/8)</div>
               {inventory.length===0&&<div style={{color:"#444",fontSize:8,marginBottom:16}}>Empty. Go find some stuff.</div>}
               {inventory.map((item,i)=>(
-                <div key={item.uid||i} style={{display:"flex",alignItems:"center",gap:10,marginBottom:8,padding:8,background:"#0a0a0a",border:"1px solid #222"}}>
+                <div key={item.uid||i} style={{display:"flex",alignItems:"center",gap:10,marginBottom:8,padding:8,background:inventoryCursor===i?"#191919":"#0a0a0a",border:`1px solid ${inventoryCursor===i?"#ff6b35":"#222"}`}}>
+                  {inventoryCursor===i&&<span style={{color:"#ff6b35",fontSize:12,minWidth:12}}>▶</span>}
                   <span style={{fontSize:18}}>{item.emoji}</span>
                   <div style={{flex:1}}>
                     <div style={{color:"#ccc",fontSize:8}}>{item.name}</div>
@@ -1256,13 +2903,14 @@ export default function FestivalSurvivor() {
                       return n;
                     });
                     const bd=ITEM_BLADDER[item.id]??0;
-                    if(bd) setBladder(b=>Math.max(0,Math.min(100,b+bd)));
+                    if(bd) setBladder(b=>Math.max(0,Math.min(100,b+bd))); const bz=ITEM_BUZZ[item.id]??0; if(bz) setBuzz(b=>Math.min(100,b+bz));
                     setInventory(p=>p.filter((_,j)=>j!==i));
                     addLog(`${item.emoji} Used ${item.name}`);
                   }} style={{background:"transparent",border:"1px solid #444",color:"#aaa",padding:"4px 8px",fontSize:7,fontFamily:"'Press Start 2P',monospace",cursor:"pointer"}}>USE</button>
                 </div>
               ))}
-              <button onClick={()=>setShowInventory(false)} style={{marginTop:8,background:"transparent",border:"1px solid #333",color:"#555",padding:"8px 20px",fontSize:8,fontFamily:"'Press Start 2P',monospace",cursor:"pointer",width:"100%"}}>CLOSE [I]</button>
+              <div style={{color:"#333",fontSize:6,fontFamily:"'Press Start 2P',monospace",textAlign:"center",marginTop:8,marginBottom:4}}>↑↓ SELECT · ENTER USE</div>
+              <button onClick={()=>setShowInventory(false)} style={{marginTop:4,background:"transparent",border:"1px solid #333",color:"#555",padding:"8px 20px",fontSize:8,fontFamily:"'Press Start 2P',monospace",cursor:"pointer",width:"100%"}}>CLOSE [I/ESC]</button>
             </div>
           </div>
         )}
@@ -1358,42 +3006,18 @@ export default function FestivalSurvivor() {
           </div>
         )}
 
-        {/* WOOK MODAL */}
-        {modal?.type==="wook"&&(
-          <div style={{position:"fixed",inset:0,background:"rgba(0,0,0,0.85)",display:"flex",alignItems:"center",justifyContent:"center",zIndex:100}}>
-            <div style={{background:"#111",border:"2px solid #888",padding:28,maxWidth:340,textAlign:"center"}}>
-              <div style={{fontSize:36,marginBottom:12}}>🧟</div>
-              <div style={{color:"#aaa",fontSize:8,lineHeight:2,marginBottom:20}}>{modal.enc.text}</div>
-              <button onClick={resolveModal} style={{...btnStyle("#888"),animation:"blink 1.5s infinite"}}>OK [ENTER]</button>
-            </div>
-          </div>
-        )}
-
         {/* SECURITY MODAL */}
         {modal?.type==="security"&&(
           <div style={{position:"fixed",inset:0,background:"rgba(0,0,0,0.88)",display:"flex",alignItems:"center",justifyContent:"center",zIndex:100}}>
-            <div style={{background:"#0a0000",border:`2px solid ${modal.severity==="red"?"#ff4444":modal.severity==="yellow"?"#ffaa00":"#888"}`,padding:28,maxWidth:360,textAlign:"center"}}>
+            <div style={{background:"#0a0000",border:"2px solid #ff4444",padding:28,maxWidth:360,textAlign:"center"}}>
               <div style={{fontSize:36,marginBottom:12}}>👮</div>
-              <div style={{color:modal.severity==="red"?"#ff4444":modal.severity==="yellow"?"#ffaa00":"#888",fontSize:9,marginBottom:12,letterSpacing:2}}>
-                {modal.severity==="red"?"BUSTED — STRIKE "+(modal.newStrikes??"")+"/3":modal.severity==="yellow"?"FINED":"LET GO"}
+              <div style={{color:"#ff4444",fontSize:9,marginBottom:12,letterSpacing:2}}>
+                BUSTED — STRIKE {modal.newStrikes}/3
               </div>
               <div style={{color:"#aaa",fontSize:8,lineHeight:2,marginBottom:20}}>
-                {modal.severity==="red"?`Found your ${modal.item?.name}. Confiscated. ${(modal.newStrikes??0)>=3?"You're out.":"One more strike and you're out."}`:modal.severity==="yellow"?`Your ${modal.item?.name} is confiscated. $30 fine.`:"You're clean. Move along."}
+                Found your {modal.item.name}. Confiscated. {modal.newStrikes>=3?"You're out.":modal.newStrikes===2?"One more strike and you're out.":"Two more strikes and you're out."}
               </div>
-              <button onClick={resolveModal} style={btnStyle(modal.severity==="red"?"#ff4444":modal.severity==="yellow"?"#ffaa00":"#888")}>OK [ENTER]</button>
-            </div>
-          </div>
-        )}
-
-        {/* STAGE MOMENT MODAL */}
-        {modal?.type==="stage"&&(
-          <div style={{position:"fixed",inset:0,background:"rgba(0,0,0,0.85)",display:"flex",alignItems:"center",justifyContent:"center",zIndex:100}}>
-            <div style={{background:"#0d0020",border:"2px solid #9933ff",padding:28,maxWidth:360,textAlign:"center",boxShadow:"0 0 40px #9933ff44"}}>
-              <div style={{fontSize:32,marginBottom:12}}>🎸</div>
-              <div style={{color:"#9933ff",fontSize:8,marginBottom:12,letterSpacing:2}}>STAGE MOMENT</div>
-              <div style={{color:"#fff",fontSize:8,lineHeight:2,marginBottom:16}}>{modal.text}</div>
-              <div style={{color:"#00ff88",fontSize:8,marginBottom:16}}>+15 VIBE</div>
-              <button onClick={resolveModal} style={btnStyle("#9933ff")}>🤘 HELL YEAH [ENTER]</button>
+              <button onClick={resolveModal} style={btnStyle("#ff4444")}>OK [ENTER]</button>
             </div>
           </div>
         )}
@@ -1421,30 +3045,61 @@ export default function FestivalSurvivor() {
           </div>
         )}
 
-        {/* ACCIDENT MODAL */}
-        {modal?.type==="accident"&&(
-          <div style={{position:"fixed",inset:0,background:"rgba(0,0,0,0.92)",display:"flex",alignItems:"center",justifyContent:"center",zIndex:100}}>
-            <div style={{background:"#0a001a",border:"2px solid #00aaff",padding:28,maxWidth:380,textAlign:"center",boxShadow:"0 0 40px #00aaff22"}}>
-              <div style={{fontSize:36,marginBottom:12}}>💦</div>
-              <div style={{color:"#00aaff",fontSize:9,marginBottom:12,letterSpacing:2}}>NATURE CALLED.</div>
-              <div style={{color:"#aaa",fontSize:8,lineHeight:2,marginBottom:16}}>
-                Couldn't make it to a porta-john in time.<br/>The crowd noticed.
+        {/* BOREDOM MODAL */}
+        {modal?.type==="boredom"&&(()=>{
+          const ev=BOREDOM_EVENTS[modal.idx];
+          const isChoice=!!(ev.yesStats||ev.yesMove||ev.noSecurity);
+          return (
+            <div style={{position:"fixed",inset:0,background:"rgba(0,0,0,0.85)",display:"flex",alignItems:"center",justifyContent:"center",zIndex:100}}>
+              <div style={{background:"#0a0a1a",border:"2px solid #555",padding:28,maxWidth:360,textAlign:"center"}}>
+                <div style={{fontSize:32,marginBottom:12}}>😴</div>
+                <div style={{color:"#888",fontSize:8,letterSpacing:2,marginBottom:12}}>PRE-SHOW ENERGY</div>
+                <div style={{color:"#aaa",fontSize:7,lineHeight:2,marginBottom:20}}>{ev.text}</div>
+                {isChoice?(
+                  <div style={{display:"flex",flexDirection:"column",gap:8}}>
+                    <button onClick={()=>{setModalCursor(0);resolveModal();}} style={{...btnStyle("#555","#aaa"),outline:modalCursor===0?"2px solid #aaa":"none",outlineOffset:3}}>{modalCursor===0?"▶ ":""}YES</button>
+                    <button onClick={()=>{setModalCursor(1);resolveModal();}} style={{...btnStyle("#333","#666"),outline:modalCursor===1?"2px solid #666":"none",outlineOffset:3}}>{modalCursor===1?"▶ ":""}NO</button>
+                  </div>
+                ):(
+                  <button onClick={resolveModal} style={btnStyle("#555","#aaa")}>OK [ENTER]</button>
+                )}
               </div>
-              <div style={{color:"#ff4444",fontSize:8,marginBottom:20}}>-40 VIBE  -$15 (emergency shorts)</div>
-              <button onClick={resolveModal} style={btnStyle("#00aaff")}>WALK OF SHAME [ENTER]</button>
             </div>
-          </div>
+          );
+        })()}
+
+        {modal?.type==="porta"&&(
+          <PortaPotty
+            bladder={bladder}
+            wobble={0.5+buzz/100*1.3+(bladder>85?0.3:0)}
+            buzz={buzzLabel(buzz)}
+            indoor={venue.key==="diveBar"||venue.key==="theater"}
+            avatarId={avatar?.id??"dreads"}
+            touch={IS_TOUCH||layout!=="desktop"}
+            onSfx={sfx}
+            onDone={handlePortaDone}
+          />
         )}
 
-        {/* VIBE MILESTONE MODAL */}
-        {modal?.type==="vibemilestone"&&(
-          <div style={{position:"fixed",inset:0,background:"rgba(0,0,0,0.85)",display:"flex",alignItems:"center",justifyContent:"center",zIndex:100}}>
-            <div style={{background:"#0a1a0a",border:"2px solid #00ff88",padding:28,maxWidth:340,textAlign:"center",boxShadow:"0 0 40px #00ff8833"}}>
-              <div style={{fontSize:36,marginBottom:12}}>🎵</div>
-              <div style={{color:"#00ff88",fontSize:9,marginBottom:12,letterSpacing:2}}>VIBE MILESTONE</div>
-              <div style={{color:"#fff",fontSize:8,lineHeight:2,marginBottom:8}}>{modal.threshold}% VIBE ACHIEVED</div>
-              <div style={{color:"#ff6b35",fontSize:9,marginBottom:20}}>+${modal.bonus} VIBES PAY THE BILLS</div>
-              <button onClick={resolveModal} style={btnStyle("#00ff88")}>🤘 LET'S GO [ENTER]</button>
+        {/* AFTERS CHOICE */}
+        {modal?.type==="choice"&&(
+          <div style={{position:"fixed",inset:0,background:"rgba(4,2,12,0.86)",display:"flex",alignItems:"center",justifyContent:"center",zIndex:100,padding:12}}>
+            <div data-modal="choice" data-title={modal.title} style={{background:"#0c0816",border:`2px solid ${modal.color}`,padding:"22px 20px",maxWidth:400,width:"100%",boxShadow:`0 0 40px ${modal.color}44`,maxHeight:"92vh",overflowY:"auto"}}>
+              <div style={{fontSize:32,marginBottom:8,textAlign:"center"}}>{modal.emoji}</div>
+              <div style={{color:modal.color,fontSize:9,marginBottom:12,textAlign:"center",letterSpacing:2,textShadow:`0 0 8px ${modal.color}`}}>{modal.title}</div>
+              <div style={{color:"#ccc",fontSize:7,lineHeight:2,marginBottom:16}}>{modal.text}</div>
+              <div style={{display:"flex",flexDirection:"column",gap:8}}>
+                {modal.choices.map((c,i)=>{
+                  const active=modalCursor===i;
+                  const blocked=(!!c.cash&&stats.cash<c.cash)||(!!c.battery&&battery<c.battery);
+                  return (
+                    <button key={i} onClick={()=>{setModalCursor(i);pickChoice(c);}} style={{background:active?"#1a1228":"#110c1c",border:`1px solid ${active?modal.color:"#2e2840"}`,color:blocked?"#555":active?"#fff":"#bbb",padding:"9px 12px",fontSize:7,fontFamily:"'Press Start 2P',monospace",cursor:"pointer",textAlign:"left",lineHeight:1.9}}>
+                      <div>{active?"▶ ":""}{c.label}</div>
+                      {(c.hint||blocked)&&<div style={{color:blocked?"#a05050":"#777",fontSize:6}}>{blocked?(c.cash&&stats.cash<c.cash?`Need $${c.cash}`:"Need phone battery"):c.hint}</div>}
+                    </button>
+                  );
+                })}
+              </div>
             </div>
           </div>
         )}
@@ -1456,18 +3111,22 @@ export default function FestivalSurvivor() {
               <div style={{fontSize:32,marginBottom:16}}>⏸</div>
               <div style={{color:"#aaa",fontSize:12,marginBottom:8,letterSpacing:4}}>PAUSED</div>
               <div style={{color:"#555",fontSize:7,lineHeight:2,marginBottom:20}}>P or ESC to resume</div>
-              <button onClick={()=>setModal(null)} style={btnStyle("#555","#999")}>▶ RESUME</button>
+              <div style={{display:"flex",flexDirection:"column",gap:10}}>
+                <button onClick={()=>setModal(null)} style={btnStyle("#555","#999")}>▶ RESUME</button>
+                <button onClick={()=>{ setModal(null); goTo("select"); }} style={{...btnStyle("#333","#777"),fontSize:7}}>QUIT TO VENUES</button>
+              </div>
             </div>
           </div>
         )}
 
         {/* HUD HINTS */}
-        <div style={{width:"100%",maxWidth:900,marginTop:4,display:"flex",justifyContent:"center",gap:16,color:"#2a2a2a",fontSize:6,fontFamily:"'Press Start 2P',monospace",letterSpacing:1}}>
+        {layout==="desktop"&&<div style={{width:"100%",maxWidth:900,marginTop:4,display:"flex",justifyContent:"center",gap:16,color:"#777",fontSize:7,fontFamily:"'Press Start 2P',monospace",letterSpacing:1}}>
           <span>[↑↓←→] MOVE</span>
-          <span>[SPC] INTERACT</span>
+          <span>[SPC] INTERACT / NEXT</span>
           <span>[I] INVENTORY</span>
           <span>[P] PAUSE</span>
-        </div>
+          <span>[M] {muted?"SOUND OFF":"SOUND ON"}</span>
+        </div>}
       </div>
     );
   }

@@ -1,0 +1,163 @@
+# Festival Survivor — Claude Session Context
+
+## What This Is
+Top-down survival game set at music festivals. Player navigates venues, manages four stats (vibe, energy, hydration, bladder), avoids security guards, interacts with wooks and dealers, and tries to survive to the headliner. Built in React + TypeScript with a Canvas 2D pixel-art renderer.
+
+## Art Direction
+Top-down 2D pixel art in the spirit of Game Boy-era Pokémon (Red/Blue/Yellow). A Three.js 3D renderer was tried and **removed** because it read as unpolished; do not reintroduce 3D. Improvements should go toward better pixel sprites and tiles, not more dimensions.
+
+## Tech Stack & Hard Constraints
+- React 19, TypeScript 4.9.5, react-scripts 5.0.1
+- **tsconfig target is ES5** — no `for...of` on Maps, use `.forEach()` instead
+- Branch: `claude/implement-commands-DbNrH`
+
+## Architecture
+Everything lives in **`src/App.tsx`**:
+- All game state (playerPos, stats, guards, wooks, dealers, avatar, screen)
+- All game logic (movement, NPC AI, stat decay, item effects, collision)
+- All UI screens (title, avatar select, crew, venue select, game HUD, win/bust/gameover)
+- Venue data, avatar data, item data all defined here as constants
+**`src/pixel/renderer.ts`** — the whole visual layer, no game logic:
+- Native 16px tiles drawn at `SCALE=3` with smoothing off; the viewport is `VIEW_W×VIEW_H` (15×11) tiles and a camera follows the player, clamped to map edges
+- Characters are 16×16 text templates (`DOWN`, `UP`, `SIDE`, `CHEER`, plus `_STEP` walk frames); a `Look` (hair/skin/shirt/hat/dreads/etc.) recolors and patches them; results are cached per look/pose/frame
+- Tiles are painted procedurally per theme (`bar`, `theater`, `field`, `mud` — picked from the venue key) and cached
+- Per-map data (stage regions, crowd fan placements, light glows) is derived once and cached in a `WeakMap` keyed by the map array
+- Draw order: tiles → stage dressing (truss, LEDs, speakers, drum kit, band) → crowd fans → night overlay → additive lights (stage wash, beams, vendor glows) → guard vision cones → actors y-sorted → confetti → screen-space HUD (phase label, Pokémon-style message box showing the newest log line)
+- The show is "live" when the current `SetPhase.headyMult > 0`: band appears, beams sweep, fans cheer and bounce on the beat. Crowd density ramps up through pre-show
+- `npm`-free visual check: `validateTemplates()` returns any template rows that aren't 16 wide
+- `drawBanner` flashes a big centered announcement for ~2.5s whenever the phase changes (set starts, set break, "That's the show"); skipped for the initial Pre-show
+- `attract: true` in `RenderData` skips HUD, bubbles and banner; `src/ui/TitleScene.tsx` uses it to play a dimmed Rick's headliner behind the title screen
+
+**`src/audio/music.ts`** — original chiptune soundtrack synthesized with Web Audio (no audio files, nothing licensed):
+- Three songs as note data: `PRESHOW` (soft pad "house music" between sets), `OPENER` (laid-back Am–F–C–G groove), `HEADLINER` (D mixolydian D–C–G–D jam with drums, bass, pulse-wave lead and arpeggios)
+- A 25ms lookahead scheduler plays 16th-note steps; pulse waves are custom `PeriodicWave`s for a Game Boy tone
+- Crowd murmur bed plus a cheer swell when a set starts
+- `Music.sfx(name)` plays one-shot synthesized effects (gulp, coin, beer, whistle, wook, bump, select, confirm, flush, gasp, bang, fanfare, sad, phone) on a separate bus that skips the porta-john muffle. App calls `sfx()` at each event; the bathroom minigame reports gasp/bang through `onSfx`. M mutes music and effects ("SOUND ON/OFF")
+- App picks the track from the current `SetPhase` (pre-show/break → preshow; headliner or `headyMult >= 1` → headliner; other live sets → opener). Pause suspends the AudioContext; M toggles mute (saved in localStorage as `fs-muted`)
+- Browsers block audio until a user gesture, so `unlock()` is called from `initVenue` and `handleKey`
+- `VENUE_FLAVOR` gives each venue its own transpose / tempo / swing for the same songs (`Music.setVenue`)
+
+**Deploy:** `.github/workflows/deploy.yml` builds and publishes this branch to https://digital-buddha42.github.io/festival-survivor/ on every push (`PUBLIC_URL=/festival-survivor`, `CI=false` so lint warnings don't fail the build). An older, separate version of the game lives on `claude/determined-gauss-ccv4jo`, whose own workflow also deploys to the same URL if that branch is pushed.
+
+Rendering flow in App.tsx: a `useEffect` builds `renderDataRef` (map, positions, cone tiles, current phase, newest log line), and a `requestAnimationFrame` loop calls `drawFrame(ctx, renderDataRef.current, animRef.current)`. `handleKey` sets `animRef.current.lastDir` so the player sprite faces the pressed direction even when blocked.
+
+## Names (legal)
+Every band, venue and festival in the game is a parody/knockoff name: Fysh @ Rick's, Bananaroo, Rockskilde Festival, Low Sierra Music Fest, Fiddlesticks Green, The Tantamount (and bands like Fysh, mo'., The Mozzarella Stick Situation, Radiohat). **Never put real band, venue, festival or musician names in anything players can see** (venue names, descriptions, bands lists, chatter, graffiti, story lines), and not in code comments either. Internal keys (`dicks`, `bonnaroo`, `roskilde`, `smallFest`, `amphitheater`, `theater`, `dicksAfters`, ...) keep their old ids on purpose: saved best scores in `fs-save-v1` are keyed by them.
+
+## Current Game Content
+**Venues (7, across 4 tiers; rep unlocks tiers at 0 / 50 / 150 / 300):**
+- Tier 1 Local: The Rusty Nail (dive bar, tutorial), The Tantamount (theater)
+- Tier 2 Regional: Fiddlesticks Green (amphitheater), Low Sierra Music Fest (camping fest)
+- Tier 3 National: Bananaroo, Fysh @ Rick's
+- Tier 4 International: Rockskilde
+
+**Avatars (5):** Dreadhead, Hippie, Raver, Deadhead, Cowboy — each with a unique perk
+
+**Items (7):** water, granola bar, earplugs, flask, herbal supplements, magic mushrooms, mysterious powder — tiered by risk, priced accordingly
+
+**NPCs:** security guards (patrol paths, vision cones), wooks (follow player), dealers (sell items)
+
+**Stats:** hydration, energy, vibe, bladder (bladder fills based on what you consume), headyPoints (accrued in stage zone during active phases)
+
+**Other systems:** cash earning, rep, set streak multiplier, crew shield mechanic, strikes system
+
+**Dancing:** standing still in the stage zone (≤5 tiles from a stage) for over a second ticks the show clock about once per 1.1s via `advanceClock()` (the same per-step logic walking uses: clock, zone, streak, drain, vibe). The renderer shows the player cheering on the beat (`playerDancing`) and a white pointer marks the player whenever they're on a crowd or stage tile.
+
+**Concert attendance mechanic:** `SetPhase` defines named show phases (Pre-show, Opener, Headliner) with `startStep`, `endStep`, `headyMult`, `surpriseChance`, `isHeadliner`. `VENUE_SCHEDULES` maps venue key → `SetPhase[]`. `distToNearestStage()` and `calcPositionQuality()` are module-level helpers. Key state: `headyPoints`, `currentPhase`, `arrivalStep`, `inStageZone`, `positionQuality`. All have paired refs to avoid stale closures in `useEffect([steps])`. Arrival timing bonus fires once when headliner starts if player was already in zone. Boredom events trigger at 50 pre-show zone steps, then every 20 after. Surprise events fire once per phase keyed by `phase.startStep` using `surpriseFiredRef`. Win screen shows heady score with 5-tier rating.
+
+## Rendering Details
+- Avatars each have a `Look` in `AVATAR_LOOKS` (deadhead = tie-dye, cowboy = hat, etc.)
+- Guards: dark shirt, yellow stripe, cap; vision cones are red-tinted tiles drawn after the night overlay
+- Wooks bob and have dreads + beard; dealers are hooded with glowing purple eyes and a purple glow
+- The warm glow in front of each stage marks the heady "vibe zone"; it pulses on the beat during sets
+- The Rusty Nail map was redesigned as a real bar: stage on the back wall, dance floor in front, bar on the left, bathrooms right, entrance at the bottom
+
+## Tutorial (The Rusty Nail)
+`TUTORIAL_VENUE = "diveBar"` always runs the tutorial; a SKIP TUTORIAL button sits in the yellow objective panel at the top of the sidebar.
+- Mentor **Dusty** (constant `MENTOR`) follows one tile behind the player (`mentorPos` = the player's previous tile) and narrates through the message box. When the tutorial ends or is skipped he parks at the bar (`MENTOR_BAR_SPOT`). Don't rename him back to "Jam Father"
+- Steps (`TUT`): MOVE (4 moves) → WATER (drink) → BAR (burrito/beer) → WOOK (scripted: a wook walks up and takes half your cigarettes, then Dusty's "valuable lesson about wooks") → SECURITY (scripted: Dusty hands you his flask, a guard walks over and confiscates it, then Dusty's "...that was MY flask" lesson) → ZONE (get in the glow) → SHOW (dance until the band comes on)
+- The show clock (`steps`) is frozen until ZONE, so pre-show can't run out while learning. Guards stay asleep until the security lesson finishes; wooks don't wander until after theirs
+- Scripted beats use `later()`, which waits for pause/modals and until the player has dismissed every message (`messagesIdle`) so lines never get skipped. The end-of-show "House lights up" line also waits to be dismissed before the win screen
+- Yellow bouncing arrows on the map come from `renderData.targets`
+- Movement side effects run outside React state updaters (StrictMode would otherwise double-count steps and drain in dev)
+
+## The Afters + 3-Night / 3-Day Runs
+`RUNS` lists the multi-night venues: Fysh @ Rick's ("Night", city afters `dicksAfters`) and the camping festivals Bananaroo, Low Sierra (`smallFest`) and Rockskilde ("Day", campground afters `bonnarooAfters` / `smallFestAfters` / `roskildeAfters`). Picking one starts a run (`run` state: `venue`, `night`, `nightHeady[]`, `aftersHeady[]`; `RUN_NIGHTS = 3`). Other venues clear `run`. Helpers: `isAftersKey()`, `isFestAfters()`, `runOfAfters()`, `spotsFor()`, `endingFor(kind, city)`.
+- After nights 1 and 2 the win screen offers **HIT THE AFTERS** or **STRAIGHT TO THE HOTEL**. Night 3's win screen shows the run total (nights + afters Heady)
+- The afters is a hidden venue `dicksAfters` (tier 5, so it never shows on the select screen): a 36×23 night street map, theme `street` in the renderer (asphalt, sidewalks, buildings with lit windows, a sunrise tint from `RenderData.dawn`). The HUD corner shows a clock (`RenderData.clock`, `aftersClock(step)`: 3 minutes per step, midnight to sunrise at 6:15 = `AFTERS_END` 125)
+- Schedule: Midnight → Late-Night Set (headyMult 1.2, only counts inside the club: `zoneAt()` / `inClub()`) → 3 AM → First Light. `SetPhase.sub` sets the banner subtitle
+- **Doors and signs** (`AFTERS_SPOTS`, drawn by the renderer from `RenderData.spots` with neon labels) sit on wall tiles; walking into one calls `openSpot(id)`: rideshare (surge / split with strangers / keep refreshing), shuttle, THE LOW END late-night club ($30, no re-entry, `ticketRef`), Goldie's diner, Gas N Go, THE PINES (Room 418 party; "crash on the floor" ends the night), YOUR HOTEL (bed, key card fails sometimes → `keyCardStuck`, hot tub)
+- **Decisions** use the `choice` modal: `ask(emoji,title,text,color,choices)`; a `Choice` has optional `cash` / `battery` requirements and an `act()` that usually calls `applyFx(fx)` (stats, heady, buzz, battery, time, teleport `to`, log, `story`). `act` may open another choice
+- **Street encounters** (`randomEncounter`): at most one every 16 steps (20% chance per step) outside the club, each at most once a night: clipboard kid's van, wizard nightcap, scooter, group chat, wook bus roof, ticket trade (+10 Heady next night for your whole inventory), crying guy, no-name burrito truck
+- **Endings** (`finishAfters(kind)`): bed, crash (Room 418), lobby, sunrise (clock ran out), passout (hydration or energy hit 0: no game over in the afters). `morningCarry()` turns the ending, time and buzz into next night's stats (earlier bed = more energy; buzz ≥ 40 = hangover). The `morning` screen shows the ending, "How the night went" (`storyRef` lines) and what you carry, then starts the next night via `initVenue("dicks", carry)`
+- **Phone battery** (only during a run): drains per step (more while filming in the glow during a set, more in the afters), needed for rides and crew calls (crew calls cost 4%). Diner/Gas N Go charge it; sleeping in your own bed refills it
+- Test bot pattern: the choice modal root has `data-modal="choice"` and `data-title`, so a bot can tell an intended door from a random encounter
+
+### Campground afters (festivals)
+- One shared 40×24 map `FEST_AFTERS_MAP` (built with `festAfters(name, location)`): a late-night stage up top, food/portas/water, signs for SILENT DISCO, SHOWERS, FIRST AID, four camps (A/B top, C/D bottom, `campAt(x,y)`) of 12 tents each, and campfire spots (`kind: "fire"`, drawn as a flickering fire with a big orange glow; the one labeled DRUM CIRCLE is a drum circle). Rockskilde's uses the `mud` theme, the others `field`. Any afters map gets the night/sunrise tint (`RenderData.dawn`)
+- Schedule `FEST_AFTERS_SCHEDULE`: Midnight → Late-Night Set → 3 AM → Sunrise Set (live, so dancing at the end = the "danced till sunrise" ending, `sunriseset`)
+- **Find your tent:** `initVenue` picks a random tent (`myTentRef`: x, y, camp, color from the renderer's `tentColor(x,y)`, the same variant the tile painter draws). The player only knows "Camp C, the blue one" (welcome message, sidebar and mobile strip). Tents can't be walked through in the campground: walking into one calls `openTent(x,y)`. The right one offers "crawl in and sleep" (bed ending); wrong ones give a nudge ("This is Camp A. Yours is Camp C." / "This one's green") plus a random funny outcome from `WRONG_TENTS` (each used once before repeating; one is an empty tent you can crash in = the wrong-tent ending). Camp signs offer "open the pin you dropped" (5% battery) which puts a yellow arrow on your tent (`tentPin` → `renderData.targets`)
+- Festival endings reuse the kinds with campground text (`FEST_ENDINGS`): made it to your tent, woke up in the wrong tent, sunrise on a cooler, passed out in a hammock, straight to your tent, plus `sunriseset` and `medic` (sleep on the first-aid cot)
+- Encounters are tagged: the van and the scooter are city-only; festivals add a banana looking for another banana, a camp-stove grilled cheese, a kandi trade, a generator party, sunrise pancakes (after 3:45) and a tent stake
+
+## Bathroom Minigame
+Using a PORTA tile opens `src/ui/PortaPotty.tsx` (modal type `porta`) instead of instantly emptying the bladder. It has its own canvas, RAF loop and window key listeners; `handleKey` ignores input while it's open.
+- **Line:** 2–4 fans ahead, one goes in every ~1.3s with a quip. C cuts the line (-10 vibe)
+- **Door:** a random condition (pristine, no TP, busted light, flies, heat) changes breath drain, fly count and visibility
+- **Inside:** hold Space to go, arrows steer a wobbling aim; relief only fills on target, misses add mess and splashes; breath drains and a gasp costs vibe; a random door bang shakes your aim. Wobble = `0.5 + buzz/100*1.3` (+0.3 if bladder > 85), so sober is easy and cosmic is a fight
+- **Buzz** (0–100, state `buzz`): beers +15 (crew beers +12), and per-item amounts in `ITEM_BUZZ` (flask 20, herbs 15, shrooms 30, molly 25). Wears off 0.25 per step. `buzzLabel()` gives Sober / Buzzed / Drunk / Cosmic, shown in the sidebar and the bathroom HUD
+- **Report:** rating line, then `handlePortaDone` empties the bladder, applies the vibe change and adds the minutes to the show clock (2 per person in line + 3 inside), so a mid-headliner trip costs you
+- Indoor venues (dive bar, theater) get a tiled bathroom; outdoor venues get blue porta-johns. Music is muffled through a lowpass while inside (`Music.setMuffled`)
+
+## Mobile
+- `getLayout()` returns `desktop` (window ≥ 900×640), else `portrait` or `landscape`; `layout` state updates on resize/rotation. The RAF effect depends on `[screen, layout]` because each layout mounts its own canvas
+- Phones use a Game Boy shaped 10×9 tile canvas (`MOBILE_CANVAS_W/H`). The renderer derives the viewport from `ctx.canvas` size, and the HUD scales text by `k` (from `clientWidth` vs canvas width) so it stays readable when shrunk. Long messages wrap to 3 lines and shrink to fit
+- Controls: D-pad (`holdProps`: repeats every 170ms while held, thumb can slide between directions), A = Space, B = bag (or back/close when a window is open), plus PAUSE / MUSIC / CREW pills. Compact stat strip replaces the sidebar; map key and event log are desktop-only
+- Windows (tile, dealer, etc.) cover the controls on phones; players tap the option buttons directly
+- `toTouch()` rewrites keyboard instructions ("arrow keys" → "D-pad", "press Space" → "tap A") for tutorial lines and objectives when on touch or a phone layout
+- Bathroom on touch: finger down = go, drag = aim, tap advances door/report; CUT THE LINE and BAIL are buttons under the canvas. HUD draws in logical units (`CW`/`CH`) scaled by `k`
+- Viewport meta disables pinch zoom (`maximum-scale=1`) so the D-pad and crew name inputs don't trigger zoom; `index.css` sets `touch-action: manipulation` and `overscroll-behavior: none`
+- Test with Playwright device emulation (`devices['iPhone 13']`, and `'iPhone 13 landscape'`) and CDP `Input.dispatchTouchEvent` for real touch input
+
+## What's NOT Built Yet (Roadmap)
+1. ~~**Tutorial**~~ ✅ DONE at The Rusty Nail (see above)
+2. ~~**Concert attendance mechanic**~~ ✅ DONE — `SetPhase` schedules, heady points, boredom/surprise events, win screen rating
+3. ~~**XP + leveling system**~~ ✅ DONE — XP per night = Heady + 20 for surviving + 10 for no strikes (half your Heady on a loss). `LEVELS` defines thresholds and perks (Lv2 +$20, Lv3 start with water, Lv4 +10% Heady, Lv5 bladder fills 15% slower, Lv6 crew cooldown halved, Lv7 +20% Heady). Perks read `levelRef`. XP is saved with rep, best Heady and crew in localStorage key `fs-save-v1`
+4. ~~**Larger scrolling maps**~~ ✅ Bananaroo (36×24: main stage, second stage, campgrounds, food court) Rockskilde (40×24, three stages) Low Sierra (34×19: main stage plus Grandstand stage side by side, food between them, a big campground and a services row), Fiddlesticks Green (32×22: pavilion seats inside the stage zone, a guarded walkway, and a lawn too far back for Heady, so the game is sneaking down from the lawn), The Tantamount (24×18 theater: stage, two seat blocks split by a carpet aisle, cross aisle, lobby with bar, couches and restrooms), and Fysh @ Rick's (38×26: stage, huge GA floor, side concourses, and Shakedown Alley in the lot where you start) are big hand-drawn maps written as text grids via `parseMap()` (# wall, . grass, S stage, c crowd, V vendor, T tent, W water, = path, P porta). Nothing assumes 20×15 any more: all bounds come from `map.length` / `map[0].length`. Other venues could be enlarged the same way
+5. ~~**NPC dialogue**~~ ✅ DONE — speech bubbles: after each move (2.6s cooldown, not during the tutorial) a nearby dealer (35%), wook (30%), guard (20%) or visible crowd fan (9%) may speak. Fan lines react to state in this order: thirsty → needs the bathroom → cosmic → show over → live → set break → pre-show. Walking up to Dusty at the bar gets a tip from `MENTOR_TIPS` in the message box (once per visit, `nearDustyRef`). Other NPC bubbles stay timed, longer for longer lines. Lines live in `FAN_CHATTER`, `GUARD_CHATTER`, `WOOK_CHATTER`, `DEALER_CHATTER`; `visibleFanTiles()` makes sure only fans actually drawn can talk; `drawBubbles` renders them in screen space
+6. ~~**Mobile version**~~ ✅ DONE (see Mobile section)
+
+### Ideas for next time
+- Every venue except The Rusty Nail (the tutorial) is now a large hand-drawn map. When editing maps, keep dealers away from bathrooms, water, vendors and tents: next to a dealer, the dealer window wins over the tile you meant to use
+- Proper multi-stage festivals: a per-stage schedule so you choose which set to catch (right now every stage plays at once)
+- Real lighting for stage-specific shows: the second/third stage band could differ from the main stage
+- Afters for the other venues (a Tantamount lobby bar, a Fiddlesticks Green parking lot), and a per-festival twist for each campground
+- A "Lot" economy at Rick's: sell grilled cheese or stickers on Shakedown Alley for cash (PATH tiles already have a `work_lot` action)
+- Persist settings (sound) and add a "reset progress" button on the venue screen
+- Gamepad support (the D-pad/A/B layout maps directly)
+
+## Testing Tools
+Playwright test bots used during development live outside the repo (they were in the session scratchpad). The useful patterns:
+- Drive menus with Enter, wait for `text=SURVIVAL STATS` to know the game screen is up (the title also has a canvas, so don't wait for `canvas`)
+- Dev-only shortcut: `localhost:3000/?afters` jumps straight into the Rick's afters after Night 1, `?afters=bonnaroo` (or `smallFest`, `roskilde`) into a campground afters (ignored in production builds). Dev builds also expose `window.__fsTent()` (your tent) and `window.__fsPos()` (player position) for bots
+- Unlock everything with `localStorage.setItem("fs-save-v1", JSON.stringify({rep:999,best:{},crew:[],xp:0}))`
+- Path with BFS over the venue map (extract `VENUES` from App.tsx and define `parseMap` before `eval`) to walk to water, bathrooms or the stage deterministically
+- Phones: `devices['iPhone 13']` plus CDP `Input.dispatchTouchEvent` for real touch
+
+## Common Gotchas
+- `index.css` sets `box-sizing: border-box` on everything. Screens use `width: 100%` plus padding, which overflowed phones before this
+- Map iteration: use `map.forEach((val, key) => {...})` not `for (const [k,v] of map)`
+- The RAF loop only depends on `[screen]`; it reads state through `renderDataRef`, so never read React state directly inside `drawGame`
+- Keyboard: the game wrapper div has `tabIndex={0}` and gets focus when the game screen opens, whenever a window or the bag closes (clicking a window button would otherwise steal focus and kill the arrow keys), and when the canvas is clicked
+- Messages wait for the player (Pokémon style): a line stays in the box until Space/Enter, A, or a tap/click on the canvas. The first press finishes the typing, the next moves on; the box shows "SPACE" / "TAP A" and how many lines are queued. While a message is up (`msgUp()` = renderer's `messageShowing(anim, logSeq)`), walking is blocked and guards, wooks and the dance clock freeze, so reading never costs you. `advanceMessage(anim)` steps through. In dev builds `window.__fsMsg()` reports whether a message is waiting (test bots use it to press Space like a reader would, never while a `position: fixed` window is open)
+- Pop-ups vs messages: only events that need a decision open a modal (tile, dealer, homie, boredom choices, security strike, pause). Everything informational applies its effect immediately and calls `addLog`, which the canvas message box queues and types out. Don't add new info-only modals
+- `addLog` bumps `logSeqRef`; the renderer uses that sequence number to queue every new line, so always log through `addLog` (or bump the ref yourself when calling `setLog` directly)
+- Any open modal (including pause) stops guard patrols and wook wandering via `modalRef`; the renderer freezes animation when `paused` is set
+- Security checks have a 6-second cooldown (`securityCooldownRef`) so standing in a cone doesn't spam messages
+- `securityPaths` are waypoints; `expandPath()` turns them into tile-by-tile routes and guards step every 600ms, bouncing at the ends (they used to teleport between waypoints)
+
+## Session Startup Checklist
+1. `git checkout claude/implement-commands-DbNrH && git pull`
+2. `npm install` (run after every pull that changes package.json)
+3. `npm start` — say Y if asked about port conflict
+4. Read `src/App.tsx` before making changes
