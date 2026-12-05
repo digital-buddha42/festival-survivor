@@ -49,7 +49,7 @@ const VENUE_ITEMS = {
 const VENUES = {
   diveBar:{
     name:"The Rusty Nail",tier:1,location:"Your Town, USA",emoji:"🍺",
-    difficulty:1,heat:70,repReward:25,stepGoal:80,
+    difficulty:1,heat:70,repReward:25,
     desc:"Local dive. Sticky floors, great sound.",
     bands:["Local opener","Headliner"],
     map:[
@@ -75,7 +75,7 @@ const VENUES = {
   },
   theater:{
     name:"The Paramount",tier:1,location:"Downtown",emoji:"🎶",
-    difficulty:1,heat:68,repReward:30,stepGoal:90,
+    difficulty:1,heat:68,repReward:30,
     desc:"Seated venue. Someone's always in your spot.",
     bands:["Opening Act","Main Event"],
     map:[
@@ -101,7 +101,7 @@ const VENUES = {
   },
   amphitheater:{
     name:"Fiddler's Green",tier:2,location:"Greenwood Village, CO",emoji:"🏟️",
-    difficulty:2,heat:80,repReward:50,stepGoal:110,
+    difficulty:2,heat:80,repReward:50,
     desc:"Lawn rats vs pavilion snobs. You're lawn.",
     bands:["Opener","String Cheese Incident"],
     map:[
@@ -127,7 +127,7 @@ const VENUES = {
   },
   smallFest:{
     name:"High Sierra Music Fest",tier:2,location:"Quincy, CA",emoji:"🎪",
-    difficulty:2,heat:85,repReward:60,stepGoal:120,
+    difficulty:2,heat:85,repReward:60,
     desc:"First real camping fest. You're not ready.",
     bands:["moe.","Leftover Salmon","Trey Anastasio Band"],
     map:[
@@ -153,7 +153,7 @@ const VENUES = {
   },
   bonnaroo:{
     name:"Bonnaroo",tier:3,location:"Manchester, TN",emoji:"🌻",
-    difficulty:3,heat:95,repReward:80,stepGoal:150,
+    difficulty:3,heat:95,repReward:80,
     desc:"4 days of music in the Tennessee heat.",
     bands:["Phish","String Cheese","moe.","Widespread Panic"],
     map:[
@@ -179,7 +179,7 @@ const VENUES = {
   },
   dicks:{
     name:"Phish @ Dicks",tier:3,location:"Commerce City, CO",emoji:"🐟",
-    difficulty:3,heat:75,repReward:80,stepGoal:150,
+    difficulty:3,heat:75,repReward:80,
     desc:"3 nights of Phish under Colorado stars.",
     bands:["Phish"],
     map:[
@@ -205,7 +205,7 @@ const VENUES = {
   },
   roskilde:{
     name:"Roskilde Festival",tier:4,location:"Roskilde, Denmark",emoji:"🇩🇰",
-    difficulty:4,heat:65,repReward:100,stepGoal:180,
+    difficulty:4,heat:65,repReward:100,
     desc:"8 days in Denmark — survive the mud!",
     bands:["Radiohead","The National","Nick Cave"],
     map:[
@@ -264,47 +264,54 @@ interface BoredomEventDef {
 
 interface SurpriseEventDef { text: string; headyDelta: number; vibeDelta: number; }
 
+// Steps are the show clock (roughly a minute each). The night ends when the last phase ends.
 const VENUE_SCHEDULES: Record<string, SetPhase[]> = {
   diveBar:[
-    {name:"Pre-show",startStep:0,endStep:30,headyMult:0},
-    {name:"Opener",startStep:30,endStep:60,headyMult:0.5,surpriseChance:0.05},
-    {name:"Headliner",startStep:60,endStep:150,headyMult:1.0,isHeadliner:true},
+    {name:"Pre-show",startStep:0,endStep:25,headyMult:0},
+    {name:"Opener",startStep:25,endStep:50,headyMult:0.5,surpriseChance:0.05},
+    {name:"Headliner",startStep:50,endStep:110,headyMult:1.0,isHeadliner:true},
   ],
   theater:[
-    {name:"Pre-show",startStep:0,endStep:40,headyMult:0},
-    {name:"Opener",startStep:40,endStep:80,headyMult:0.5,surpriseChance:0.08},
-    {name:"Set Break",startStep:80,endStep:100,headyMult:0},
-    {name:"Headliner",startStep:100,endStep:200,headyMult:1.2,isHeadliner:true},
+    {name:"Pre-show",startStep:0,endStep:30,headyMult:0},
+    {name:"Opener",startStep:30,endStep:60,headyMult:0.5,surpriseChance:0.08},
+    {name:"Set Break",startStep:60,endStep:75,headyMult:0},
+    {name:"Headliner",startStep:75,endStep:150,headyMult:1.2,isHeadliner:true},
   ],
   amphitheater:[
-    {name:"Pre-show",startStep:0,endStep:40,headyMult:0},
-    {name:"Opener",startStep:40,endStep:90,headyMult:0.5,surpriseChance:0.1},
-    {name:"Break",startStep:90,endStep:110,headyMult:0},
-    {name:"Headliner",startStep:110,endStep:230,headyMult:1.3,isHeadliner:true},
+    {name:"Pre-show",startStep:0,endStep:30,headyMult:0},
+    {name:"Opener",startStep:30,endStep:65,headyMult:0.5,surpriseChance:0.1},
+    {name:"Break",startStep:65,endStep:80,headyMult:0},
+    {name:"Headliner",startStep:80,endStep:170,headyMult:1.3,isHeadliner:true},
   ],
   smallFest:[
-    {name:"Pre-show",startStep:0,endStep:30,headyMult:0},
-    {name:"Opener",startStep:30,endStep:80,headyMult:0.6,surpriseChance:0.12},
-    {name:"Headliner",startStep:80,endStep:170,headyMult:1.4,isHeadliner:true},
+    {name:"Pre-show",startStep:0,endStep:25,headyMult:0},
+    {name:"Opener",startStep:25,endStep:65,headyMult:0.6,surpriseChance:0.12},
+    {name:"Headliner",startStep:65,endStep:150,headyMult:1.4,isHeadliner:true},
   ],
   bonnaroo:[
-    {name:"Pre-show",startStep:0,endStep:30,headyMult:0},
-    {name:"Opener",startStep:30,endStep:70,headyMult:0.6,surpriseChance:0.15},
-    {name:"Headliner",startStep:70,endStep:190,headyMult:1.5,surpriseChance:0.2,isHeadliner:true},
+    {name:"Pre-show",startStep:0,endStep:25,headyMult:0},
+    {name:"Opener",startStep:25,endStep:60,headyMult:0.6,surpriseChance:0.15},
+    {name:"Headliner",startStep:60,endStep:170,headyMult:1.5,surpriseChance:0.2,isHeadliner:true},
   ],
   dicks:[
-    {name:"Pre-show",startStep:0,endStep:40,headyMult:0},
-    {name:"Set 1",startStep:40,endStep:130,headyMult:1.5,surpriseChance:0.25,isHeadliner:true},
-    {name:"Set Break",startStep:130,endStep:160,headyMult:0},
-    {name:"Set 2",startStep:160,endStep:280,headyMult:2.0,surpriseChance:0.3},
-    {name:"Encore",startStep:280,endStep:310,headyMult:2.5,surpriseChance:0.4},
+    {name:"Pre-show",startStep:0,endStep:30,headyMult:0},
+    {name:"Set 1",startStep:30,endStep:100,headyMult:1.5,surpriseChance:0.25,isHeadliner:true},
+    {name:"Set Break",startStep:100,endStep:120,headyMult:0},
+    {name:"Set 2",startStep:120,endStep:200,headyMult:2.0,surpriseChance:0.3},
+    {name:"Encore",startStep:200,endStep:225,headyMult:2.5,surpriseChance:0.4},
   ],
   roskilde:[
-    {name:"Pre-show",startStep:0,endStep:30,headyMult:0},
-    {name:"Opener",startStep:30,endStep:80,headyMult:0.6,surpriseChance:0.15},
-    {name:"Headliner",startStep:80,endStep:200,headyMult:1.6,surpriseChance:0.25,isHeadliner:true},
+    {name:"Pre-show",startStep:0,endStep:25,headyMult:0},
+    {name:"Opener",startStep:25,endStep:65,headyMult:0.6,surpriseChance:0.15},
+    {name:"Headliner",startStep:65,endStep:180,headyMult:1.6,surpriseChance:0.25,isHeadliner:true},
   ],
 };
+
+function nightEnd(key: string): number {
+  const sch = VENUE_SCHEDULES[key];
+  return sch ? sch[sch.length - 1].endStep : 150;
+}
+const SHOW_OVER: SetPhase = { name: "Show's over", startStep: 0, endStep: 0, headyMult: 0 };
 
 const BOREDOM_EVENTS: BoredomEventDef[] = [
   {text:"You've been standing here 45 minutes. Buy a beer?",yesStats:{vibe:5,cash:-8},noStats:{vibe:-5}},
@@ -787,6 +794,7 @@ export default function FestivalSurvivor() {
   const initVenue = (key: VenueKey) => {
     getMusic().unlock();
     wonRef.current=false;
+    showOverRef.current=false;
     const v = VENUES[key];
     setVenue({...v,key});
     setPlayerPos({...v.startPos});
@@ -1121,8 +1129,9 @@ export default function FestivalSurvivor() {
     const mult=Math.min(5,1+Math.floor(next/4));
     const baseDrain=venue.heat>85?0.4:0.25;
     const crowdMult=atStage?1+Math.min(0.8,next/40):1;
-    const hd=baseDrain*crowdMult;
-    const ed=(avatar?.id==="raver"?0.15:0.2)*crowdMult;
+    const showOver=showOverRef.current;
+    const hd=showOver?0:baseDrain*crowdMult;
+    const ed=showOver?0:(avatar?.id==="raver"?0.15:0.2)*crowdMult;
     const vibeGain=atStage?0.1*mult:-0.05;
     setBuzz(b=>Math.max(0,b-0.25));
     setStats(p=>({
@@ -1186,7 +1195,7 @@ export default function FestivalSurvivor() {
     setModal(null);
     setTimeout(()=>{
       if(statsRef.current.hydration<=0||statsRef.current.energy<=0) setScreen("gameover");
-      if(stepRef.current>=(venue?.stepGoal||150)) setScreen("win");
+      if(venue&&stepRef.current>=nightEnd(venue.key)) endTheNight();
     },100);
   };
 
@@ -1275,8 +1284,18 @@ export default function FestivalSurvivor() {
     addLog(`${item.emoji} Sold ${item.name} to dealer — +$${earned}`);
   };
 
+  // The last set ended: give the player a beat to see the house lights before the win screen.
+  const showOverRef = useRef(false);
+  const handleWinRef = useRef<()=>void>(()=>{});
+  const endTheNight = () => {
+    if(showOverRef.current) return;
+    showOverRef.current=true;
+    addLog("🎆 House lights up. That's the show!");
+    window.setTimeout(()=>handleWinRef.current(),2600);
+  };
+
   const handleWin = () => {
-    if(wonRef.current) return;
+    if(wonRef.current||screen!=="game") return;
     wonRef.current=true;
     if(venue){
       const h=Math.round(headyPoints);
@@ -1291,6 +1310,7 @@ export default function FestivalSurvivor() {
     document.body.style.opacity="0";
     setTimeout(()=>{ setScreen("win"); document.body.style.opacity="1"; },200);
   };
+  handleWinRef.current = handleWin;
 
   const goTo = (s: string) => {
     document.body.style.transition="opacity 0.2s linear";
@@ -1325,7 +1345,7 @@ export default function FestivalSurvivor() {
     if(!venue) return;
     const schedule=VENUE_SCHEDULES[venue.key];
     if(!schedule) return;
-    const phase=schedule.find(p=>steps>=p.startStep&&steps<p.endStep)||null;
+    const phase=steps>=nightEnd(venue.key)?SHOW_OVER:(schedule.find(p=>steps>=p.startStep&&steps<p.endStep)||null);
     setCurrentPhase(phase);
     currentPhaseRef.current=phase;
   },[steps,venue]);
@@ -1410,8 +1430,8 @@ export default function FestivalSurvivor() {
 
   useEffect(()=>{
     if(screen==="game"&&venue){
-      if(stats.hydration<=0||stats.energy<=0) setScreen("gameover");
-      if(steps>=venue.stepGoal) handleWin();
+      if((stats.hydration<=0||stats.energy<=0)&&!showOverRef.current) setScreen("gameover");
+      if(steps>=nightEnd(venue.key)) endTheNight();
       if(bladder>=100&&!modal){
         setBladder(0);
         setStats(p=>({...p,vibe:Math.max(0,p.vibe-40),cash:Math.max(0,p.cash-15)}));
@@ -1663,7 +1683,7 @@ export default function FestivalSurvivor() {
           {buzz>=15&&<span style={{color:buzz<40?"#f0e080":buzz<70?"#ffa050":"#ff70f0"}}>🍺 {buzzLabel(buzz).toUpperCase()}</span>}
           {setStreak>0&&<span style={{color:"#00ff88"}}>🎸 x{streakMult}</span>}
           {crewShield&&<span style={{color:"#9933ff"}}>🛡️ SHIELD</span>}
-          <span>{steps}/{venue.stepGoal}</span>
+          <span>{steps}/{nightEnd(venue.key)}</span>
         </div>
       </div>
     );
@@ -1782,7 +1802,7 @@ export default function FestivalSurvivor() {
               <StatBar label="🚽 BLADDER" value={bladder} color={bladder>=90?"#ff4444":bladder>=70?"#ffaa00":"#4499ff"}/>
               <StatBar label="✨ HEADY" value={headyPoints} color="#aa44ff"/>
               <div style={{marginTop:6,display:"flex",flexDirection:"column",gap:3}}>
-                <div style={{color:"#555",fontSize:7}}>progress: {steps}/{venue.stepGoal}</div>
+                <div style={{color:"#555",fontSize:7}}>show clock: {steps}/{nightEnd(venue.key)}</div>
                 {buzz>=15&&<div style={{color:buzz<40?"#f0e080":buzz<70?"#ffa050":"#ff70f0",fontSize:7}}>🍺 {buzzLabel(buzz)}</div>}
                 {currentPhase&&<div style={{color:"#aa44ff",fontSize:7}}>
                   {currentPhase.isHeadliner?"🎸 "+currentPhase.name+" in progress":
