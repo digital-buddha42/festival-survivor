@@ -1664,7 +1664,7 @@ export default function FestivalSurvivor() {
                 const isSelected=cursor===flatIdx;
                 return (
                 <div key={key} className={`vc${locked?" locked":""}`} onClick={()=>{ if(!locked){ setCursor(flatIdx); goToVenue(key as VenueKey); } }}
-                  style={{background:isSelected?"#0d1a0d":"#111",border:`2px solid ${isSelected?"#00ff88":"#333"}`,padding:16,width:175,cursor:"pointer",transition:"all 0.2s"}}>
+                  style={{background:isSelected?"#0d1a0d":"#111",border:`2px solid ${isSelected?"#00ff88":"#333"}`,padding:16,flex:"1 1 150px",maxWidth:220,boxSizing:"border-box",cursor:"pointer",transition:"all 0.2s"}}>
                   <div style={{fontSize:28,marginBottom:8}}>{v.emoji}</div>
                   <div style={{color:isSelected?"#00ff88":"#fff",fontSize:9,marginBottom:4}}>{isSelected?"▶ ":""}{v.name}{key===TUTORIAL_VENUE&&<span style={{color:"#ffd84a",fontSize:6,marginLeft:6}}>TUTORIAL</span>}</div>
                   <div style={{color:"#888",fontSize:7,marginBottom:8}}>{v.location}</div>

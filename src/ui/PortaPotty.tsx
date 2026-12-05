@@ -60,6 +60,7 @@ interface St {
   shake: number; flash: number; bangs: number[]; bangText: number;
   splashes: Splash[]; wobble: number; result: PortaResult | null;
   events: ("gasp" | "bang")[];
+  finger: { x: number; y: number } | null;
 }
 
 function pickCondition(): Cond {
@@ -83,7 +84,7 @@ function createState(bladder: number, wobble: number): St {
     ax: BOWL.x, ay: BOWL.y, vx: 0, vy: 0, holding: false,
     relief: 0, need: 70 + bladder * 1.6, breath: 100, gasps: 0, mess: 0,
     shake: 0, flash: 0, bangs: Math.random() < 0.7 ? [120 + Math.floor(Math.random() * 120)] : [], bangText: 0,
-    splashes: [], wobble, result: null, events: [],
+    splashes: [], wobble, result: null, events: [], finger: null,
   };
 }
 
@@ -124,6 +125,11 @@ function step(st: St, keys: Record<string, boolean>) {
   st.vx *= 0.92; st.vy *= 0.92;
   st.ax = Math.max(14, Math.min(W - 14, st.ax + st.vx + (R ? 1.3 : 0) - (L ? 1.3 : 0)));
   st.ay = Math.max(46, Math.min(H - 20, st.ay + st.vy + (D ? 1 : 0) - (U ? 1 : 0)));
+  if (st.finger) {
+    // The aim follows your finger, but less firmly the more impaired you are.
+    const pull = 0.07 / Math.max(0.5, st.wobble);
+    st.ax += (st.finger.x - st.ax) * pull; st.ay += (st.finger.y - st.ay) * pull;
+  }
   st.holding = !!keys[" "];
   if (st.holding) {
     const dx = (st.ax - BOWL.x) / BOWL.rx, dy = (st.ay - BOWL.y) / BOWL.ry;
@@ -359,7 +365,7 @@ function drawHud(ctx: CanvasRenderingContext2D, st: St, indoor: boolean, buzz: s
       centered(ctx, "BANG BANG BANG", CH / 2 - 30);
       centered(ctx, "\"HURRY UP IN THERE!\"", CH / 2 - 6);
     }
-    hint(ctx, touch ? "HOLD FINGER TO GO · DRAG TO AIM" : "HOLD [SPACE] TO GO   [ARROWS] AIM   [ESC] BAIL");
+    hint(ctx, touch ? "HOLD YOUR FINGER ON THE BOWL" : "HOLD [SPACE] TO GO   [ARROWS] AIM   [ESC] BAIL");
     return;
   }
   if (st.result) {
@@ -436,23 +442,23 @@ export default function PortaPotty({ bladder, wobble, buzz, indoor, avatarId, to
     window.addEventListener("keyup", up);
 
     // Touch: finger down = go, drag = steer the aim directly; taps advance the door and report screens.
-    let lastX = 0, lastY = 0, dragging = false;
+    const toScene = (e: PointerEvent) => {
+      const r = canvas.getBoundingClientRect();
+      return { x: (e.clientX - r.left) * W / (r.width || W), y: (e.clientY - r.top) * H / (r.height || H) };
+    };
     const pdown = (e: PointerEvent) => {
       e.preventDefault();
       if (st.phase === "enter") { st.phase = "inside"; st.phaseT = 0; return; }
       if (st.phase === "result") { if (st.phaseT > 20 && st.result && !finished) { finished = true; doneRef.current(st.result); } return; }
       if (st.phase !== "inside") return;
       try { canvas.setPointerCapture(e.pointerId); } catch (err) { /* capture is best-effort */ }
-      dragging = true; lastX = e.clientX; lastY = e.clientY; keys[" "] = true;
+      st.finger = toScene(e); keys[" "] = true;
     };
     const pmove = (e: PointerEvent) => {
-      if (!dragging || st.phase !== "inside") return;
-      const r = W / (canvas.clientWidth || W);
-      st.ax = Math.max(14, Math.min(W - 14, st.ax + (e.clientX - lastX) * r));
-      st.ay = Math.max(46, Math.min(H - 20, st.ay + (e.clientY - lastY) * r));
-      lastX = e.clientX; lastY = e.clientY;
+      if (!st.finger || st.phase !== "inside") return;
+      st.finger = toScene(e);
     };
-    const pup = () => { dragging = false; keys[" "] = false; };
+    const pup = () => { st.finger = null; keys[" "] = false; };
     canvas.addEventListener("pointerdown", pdown);
     canvas.addEventListener("pointermove", pmove);
     canvas.addEventListener("pointerup", pup);

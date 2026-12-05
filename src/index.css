@@ -22,3 +22,7 @@ html, body {
 button {
   -webkit-touch-callout: none;
 }
+
+*, *::before, *::after {
+  box-sizing: border-box;
+}
