@@ -42,11 +42,11 @@ Everything lives in **`src/App.tsx`**:
 Rendering flow in App.tsx: a `useEffect` builds `renderDataRef` (map, positions, cone tiles, current phase, newest log line), and a `requestAnimationFrame` loop calls `drawFrame(ctx, renderDataRef.current, animRef.current)`. `handleKey` sets `animRef.current.lastDir` so the player sprite faces the pressed direction even when blocked.
 
 ## Current Game Content
-**Venues (6, across 4 tiers):**
-- Tier 1: The Rusty Nail (dive bar), The Paramount (theater)
-- Tier 2: Amphitheater
-- Tier 3: Small Festival
-- Tier 4: Bonnaroo, Dick's Sporting Goods Park, Roskilde
+**Venues (7, across 4 tiers; rep unlocks tiers at 0 / 50 / 150 / 300):**
+- Tier 1 Local: The Rusty Nail (dive bar, tutorial), The Paramount (theater)
+- Tier 2 Regional: Fiddler's Green (amphitheater), High Sierra Music Fest (camping fest)
+- Tier 3 National: Bonnaroo, Phish @ Dick's
+- Tier 4 International: Roskilde
 
 **Avatars (5):** Dreadhead, Hippie, Raver, Deadhead, Cowboy — each with a unique perk
 
