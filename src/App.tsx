@@ -347,6 +347,15 @@ const FAN_CHATTER: Record<string, string[]> = {
   potty: ["You good? You're doing the potty dance.", "Bathroom line is NOT short right now."],
   cosmic: ["Whoa. You're like... vibrating, man.", "Your aura is SO purple right now."],
 };
+const MENTOR_TIPS = [
+  "Sweet spot's a few rows back. The rail is cramped and guards love it.",
+  "Hit the bathroom during set break, never during the headliner.",
+  "Water's free. Drink before you're thirsty.",
+  "Stand in the glow and dance. The show comes to you.",
+  "Keep your pockets clean when security's around.",
+  "Wooks can smell an open wallet. Walk wide.",
+  "Call your crew when the vibe's high. They come through.",
+];
 const GUARD_CHATTER = ["Keep it moving.", "I see you.", "No crowd surfing. I mean it.", "Long night. Don't make it longer.", "Pockets clean? Good."];
 const WOOK_CHATTER = ["Heyyy, got any extra kind bud?", "Spare a dollar for a miracle?", "Love your energy, man. Got a smoke?", "Trading this crystal for a grilled cheese."];
 const DEALER_CHATTER = ["Psst... need anything?", "You didn't see me.", "Got what you need. Ask around.", "..."];
@@ -773,7 +782,8 @@ export default function FestivalSurvivor() {
     const pick=(a:string[])=>a[Math.floor(Math.random()*a.length)];
     const d=dealers.find(o=>near(o,1)), w=wooks.find(o=>near(o,2)), g=guards.find(o=>near(o,2));
     let say: {x:number;y:number;text:string}|null=null;
-    if(d&&Math.random()<0.35) say={x:d.x,y:d.y,text:pick(DEALER_CHATTER)};
+    if(mentorPos&&near(mentorPos,1)) say={x:mentorPos.x,y:mentorPos.y,text:`${MENTOR}: ${pick(MENTOR_TIPS)}`};
+    else if(d&&Math.random()<0.35) say={x:d.x,y:d.y,text:pick(DEALER_CHATTER)};
     else if(w&&Math.random()<0.3) say={x:w.x,y:w.y,text:pick(WOOK_CHATTER)};
     else if(g&&Math.random()<0.2) say={x:g.x,y:g.y,text:pick(GUARD_CHATTER)};
     else if(Math.random()<0.09){

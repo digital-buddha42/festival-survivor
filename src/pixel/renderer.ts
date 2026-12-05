@@ -910,7 +910,7 @@ function drawBubbles(ctx: CanvasRenderingContext2D, data: RenderData, anim: Anim
   data.bubbles.forEach(b => {
     if (anim.bubbleSeen[b.id] === undefined) anim.bubbleSeen[b.id] = anim.frame;
     const age = anim.frame - anim.bubbleSeen[b.id];
-    const lines = wrap(ctx, b.text, Math.round(150 * k)).slice(0, 3);
+    const lines = wrap(ctx, b.text, Math.round((b.text.length > 45 ? 210 : 150) * k)).slice(0, 5);
     const lh = Math.round(14 * k), padX = Math.round(8 * k), padY = Math.round(8 * k);
     const w = Math.max.apply(null, lines.map(l => ctx.measureText(l).width)) + padX * 2;
     const h = lines.length * lh + padY * 2 - Math.round(3 * k);
