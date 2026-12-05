@@ -890,10 +890,10 @@ export default function FestivalSurvivor() {
       setSetStreak(streak=>{
         const next=atStage?streak+1:0;
         const mult=Math.min(5,1+Math.floor(next/4));
-        const baseDrain=venue.heat>85?0.5:0.2;
-        const crowdMult=atStage?1+(next/10):1;
+        const baseDrain=venue.heat>85?0.4:0.25;
+        const crowdMult=atStage?1+Math.min(0.8,next/40):1;
         const hd=baseDrain*crowdMult;
-        const ed=(avatar?.id==="raver"?0.15:0.2)*(atStage?1+(next/12):1);
+        const ed=(avatar?.id==="raver"?0.15:0.2)*crowdMult;
         const vibeGain=atStage?0.1*mult:-0.05;
         setStats(p=>({
           ...p,
