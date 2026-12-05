@@ -1754,7 +1754,10 @@ export default function FestivalSurvivor() {
   );
 
   if(screen==="win") return (
-    <div style={{width:"100%",minHeight:"100vh",background:"#0a0a0a",display:"flex",flexDirection:"column",alignItems:"center",justifyContent:"center",fontFamily:"'Press Start 2P',monospace",animation:"fadeIn 0.3s ease"}}>
+    <div style={{width:"100%",minHeight:"100vh",background:"#0a0a0a",display:"flex",flexDirection:"column",alignItems:"center",justifyContent:"center",fontFamily:"'Press Start 2P',monospace",animation:"fadeIn 0.3s ease",position:"relative",overflow:"hidden",padding:20}}>
+      {venue&&<TitleScene map={venue.map} venueKey={venue.key} avatarId={avatar?.id??"deadhead"}/>}
+      <div style={{position:"absolute",inset:0,background:"radial-gradient(ellipse at center, rgba(10,10,10,0.6) 0%, rgba(10,10,10,0.78) 45%, rgba(10,10,10,0.9) 85%)",pointerEvents:"none"}}/>
+      <div style={{position:"relative",zIndex:1,display:"flex",flexDirection:"column",alignItems:"center",textAlign:"center"}}>
       <style>{`${pf} @keyframes rainbow{0%{color:#ff6b35}33%{color:#00ff88}66%{color:#00aaff}100%{color:#ff6b35}} @keyframes fadeIn{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:translateY(0)}}`}</style>
       <div style={{fontSize:64,marginBottom:24}}>🎉</div>
       <h1 style={{fontSize:16,marginBottom:16,animation:"rainbow 2s infinite"}}>YOU SURVIVED!</h1>
@@ -1775,6 +1778,7 @@ export default function FestivalSurvivor() {
         {xpResult.levelUp&&<div style={{color:"#ffd84a",fontSize:9,marginTop:10,lineHeight:2,maxWidth:360}}>⬆ LEVEL {xpResult.levelUp}!<br/><span style={{color:"#ccc",fontSize:7}}>{LEVELS[xpResult.levelUp-1].perk}</span></div>}
       </div>}
       <button onClick={()=>goTo("select")} style={{background:"transparent",border:"2px solid #00ff88",color:"#00ff88",padding:"12px 28px",fontSize:9,fontFamily:"'Press Start 2P',monospace",cursor:"pointer",textShadow:"0 0 10px #00ff88"}}>▶ PLAY AGAIN</button>
+      </div>
     </div>
   );
 
@@ -2222,7 +2226,10 @@ export default function FestivalSurvivor() {
               <div style={{fontSize:32,marginBottom:16}}>⏸</div>
               <div style={{color:"#aaa",fontSize:12,marginBottom:8,letterSpacing:4}}>PAUSED</div>
               <div style={{color:"#555",fontSize:7,lineHeight:2,marginBottom:20}}>P or ESC to resume</div>
-              <button onClick={()=>setModal(null)} style={btnStyle("#555","#999")}>▶ RESUME</button>
+              <div style={{display:"flex",flexDirection:"column",gap:10}}>
+                <button onClick={()=>setModal(null)} style={btnStyle("#555","#999")}>▶ RESUME</button>
+                <button onClick={()=>{ setModal(null); goTo("select"); }} style={{...btnStyle("#333","#777"),fontSize:7}}>QUIT TO VENUES</button>
+              </div>
             </div>
           </div>
         )}
