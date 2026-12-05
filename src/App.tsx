@@ -193,7 +193,7 @@ const VENUES = {
     ]),
     startPos:{x:16,y:22},
     securityPaths:[[[1,11],[34,11]],[[12,4],[27,4]],[[8,13],[8,22]],[[19,17],[34,17]]],
-    wookCount:6,dealerPos:[{x:33,y:13},{x:2,y:19},{x:28,y:21},{x:26,y:6}],
+    wookCount:6,dealerPos:[{x:33,y:13},{x:2,y:19},{x:31,y:22},{x:26,y:6}],
   },
   dicks:{
     name:"Phish @ Dicks",tier:3,location:"Commerce City, CO",emoji:"🐟",
