@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback, useRef } from "react";
 import { drawFrame, createAnim, AnimState, RenderData, CANVAS_W, CANVAS_H } from "./pixel/renderer";
+import { Music } from "./audio/music";
 
 const COLS = 20, ROWS = 15;
 const T = { GRASS:0,STAGE:1,CROWD:2,VENDOR:3,WALL:4,TENT:5,WATER:6,PATH:7,PORTA:8 };
@@ -485,6 +486,24 @@ export default function FestivalSurvivor() {
   const modalRef = useRef<Modal | null>(null);
   const securityCooldownRef = useRef(0);
   const logSeqRef = useRef(0);
+  const musicRef = useRef<Music | null>(null);
+  const [muted, setMuted] = useState(()=>{ try { return localStorage.getItem("fs-muted")==="1"; } catch(e) { return false; } });
+
+  useEffect(()=>{
+    musicRef.current?.setMuted(muted);
+    try { localStorage.setItem("fs-muted",muted?"1":"0"); } catch(e) { /* storage unavailable */ }
+  },[muted]);
+
+  useEffect(()=>{
+    const m=musicRef.current; if(!m) return;
+    if(screen!=="game"){ m.setTrack(null); return; }
+    const live=!!currentPhase&&currentPhase.headyMult>0;
+    m.setTrack(!live?"preshow":(currentPhase!.isHeadliner||currentPhase!.headyMult>=1)?"headliner":"opener");
+  },[screen,currentPhase]);
+
+  useEffect(()=>{ musicRef.current?.setPaused(modal?.type==="pause"); },[modal]);
+
+  useEffect(()=>()=>{ musicRef.current?.dispose(); },[]);
 
   useEffect(()=>{ statsRef.current=stats; },[stats]);
   useEffect(()=>{ posRef.current=playerPos; },[playerPos]);
@@ -556,7 +575,13 @@ export default function FestivalSurvivor() {
 
   const addLog = (msg: string) => { logSeqRef.current++; setLog(p=>[msg,...p].slice(0,5)); };
 
+  const getMusic = () => {
+    if(!musicRef.current) musicRef.current=new Music(muted);
+    return musicRef.current;
+  };
+
   const initVenue = (key: VenueKey) => {
+    getMusic().unlock();
     const v = VENUES[key];
     setVenue({...v,key});
     setPlayerPos({...v.startPos});
@@ -748,6 +773,8 @@ export default function FestivalSurvivor() {
   },[steps]);
 
   const handleKey = useCallback((e:{key:string;preventDefault:()=>void})=>{
+    getMusic().unlock();
+    if(e.key==="m"||e.key==="M"){ setMuted(m=>!m); return; }
     if(e.key==="i"||e.key==="I"){ setShowInventory(p=>!p); return; }
     if(e.key==="p"||e.key==="P"){
       if(modal?.type==="pause") setModal(null);
@@ -1345,6 +1372,7 @@ export default function FestivalSurvivor() {
               <button onPointerDown={e=>{e.preventDefault();handleKey({key:" ",preventDefault:()=>{}});}} style={{width:128,height:28,background:"#111",border:"1px solid #333",color:"#aaa",cursor:"pointer",fontFamily:"'Press Start 2P',monospace",fontSize:7,marginTop:2}}>SPACE: INTERACT</button>
               <button onPointerDown={()=>setShowInventory(p=>!p)} style={{width:128,height:28,background:"#111",border:"1px solid #333",color:"#aaa",cursor:"pointer",fontFamily:"'Press Start 2P',monospace",fontSize:7}}>I: INVENTORY</button>
               <button onPointerDown={e=>{e.preventDefault();handleKey({key:"p",preventDefault:()=>{}});}} style={{width:128,height:28,background:"#111",border:"1px solid #333",color:"#aaa",cursor:"pointer",fontFamily:"'Press Start 2P',monospace",fontSize:7}}>{modal?.type==="pause"?"P: RESUME":"P: PAUSE"}</button>
+              <button onPointerDown={e=>{e.preventDefault();handleKey({key:"m",preventDefault:()=>{}});}} style={{width:128,height:28,background:"#111",border:"1px solid #333",color:muted?"#666":"#aaa",cursor:"pointer",fontFamily:"'Press Start 2P',monospace",fontSize:7}}>{muted?"M: MUSIC OFF":"M: MUSIC ON"}</button>
             </div>
           </div>
 
@@ -1614,6 +1642,7 @@ export default function FestivalSurvivor() {
           <span>[SPC] INTERACT</span>
           <span>[I] INVENTORY</span>
           <span>[P] PAUSE</span>
+          <span>[M] {muted?"MUSIC OFF":"MUSIC ON"}</span>
         </div>
       </div>
     );

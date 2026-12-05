@@ -26,6 +26,15 @@ Everything lives in **`src/App.tsx`**:
 - The show is "live" when the current `SetPhase.headyMult > 0`: band appears, beams sweep, fans cheer and bounce on the beat. Crowd density ramps up through pre-show
 - `npm`-free visual check: `validateTemplates()` returns any template rows that aren't 16 wide
 
+**`src/audio/music.ts`** — original chiptune soundtrack synthesized with Web Audio (no audio files, nothing licensed):
+- Three songs as note data: `PRESHOW` (soft pad "house music" between sets), `OPENER` (laid-back Am–F–C–G groove), `HEADLINER` (D mixolydian D–C–G–D jam with drums, bass, pulse-wave lead and arpeggios)
+- A 25ms lookahead scheduler plays 16th-note steps; pulse waves are custom `PeriodicWave`s for a Game Boy tone
+- Crowd murmur bed plus a cheer swell when a set starts
+- App picks the track from the current `SetPhase` (pre-show/break → preshow; headliner or `headyMult >= 1` → headliner; other live sets → opener). Pause suspends the AudioContext; M toggles mute (saved in localStorage as `fs-muted`)
+- Browsers block audio until a user gesture, so `unlock()` is called from `initVenue` and `handleKey`
+
+**Deploy:** `.github/workflows/deploy.yml` builds and publishes this branch to https://digital-buddha42.github.io/festival-survivor/ on every push (`PUBLIC_URL=/festival-survivor`, `CI=false` so lint warnings don't fail the build). An older, separate version of the game lives on `claude/determined-gauss-ccv4jo`, whose own workflow also deploys to the same URL if that branch is pushed.
+
 Rendering flow in App.tsx: a `useEffect` builds `renderDataRef` (map, positions, cone tiles, current phase, newest log line), and a `requestAnimationFrame` loop calls `drawFrame(ctx, renderDataRef.current, animRef.current)`. `handleKey` sets `animRef.current.lastDir` so the player sprite faces the pressed direction even when blocked.
 
 ## Current Game Content
