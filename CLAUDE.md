@@ -17,9 +17,16 @@ Everything lives in **`src/App.tsx`**:
 - All game logic (movement, NPC AI, stat decay, item effects, collision)
 - All UI screens (title, avatar select, crew, venue select, game HUD, win/bust/gameover)
 - Venue data, avatar data, item data all defined here as constants
-- Canvas renderer (module-level functions above the component): `drawTileCanvas`, `drawStageAura`, `drawPlayerCanvas`, `drawGuardCanvas`, `drawWookCanvas`, `drawDealerCanvas`, stage particles, and `drawGame` which composes them
+**`src/pixel/renderer.ts`** — the whole visual layer, no game logic:
+- Native 16px tiles drawn at `SCALE=3` with smoothing off; the viewport is `VIEW_W×VIEW_H` (15×11) tiles and a camera follows the player, clamped to map edges
+- Characters are 16×16 text templates (`DOWN`, `UP`, `SIDE`, `CHEER`, plus `_STEP` walk frames); a `Look` (hair/skin/shirt/hat/dreads/etc.) recolors and patches them; results are cached per look/pose/frame
+- Tiles are painted procedurally per theme (`bar`, `theater`, `field`, `mud` — picked from the venue key) and cached
+- Per-map data (stage regions, crowd fan placements, light glows) is derived once and cached in a `WeakMap` keyed by the map array
+- Draw order: tiles → stage dressing (truss, LEDs, speakers, drum kit, band) → crowd fans → night overlay → additive lights (stage wash, beams, vendor glows) → guard vision cones → actors y-sorted → confetti → screen-space HUD (phase label, Pokémon-style message box showing the newest log line)
+- The show is "live" when the current `SetPhase.headyMult > 0`: band appears, beams sweep, fans cheer and bounce on the beat. Crowd density ramps up through pre-show
+- `npm`-free visual check: `validateTemplates()` returns any template rows that aren't 16 wide
 
-Rendering flow: a `useEffect` copies React state into `renderDataRef` (including the guard vision-cone tile set), and a separate `requestAnimationFrame` loop reads `renderDataRef` + `animRef` (walk frames, bobs, aura tick, particles) and redraws the canvas every frame. Sprites are hand-drawn with `fillRect` at scale `S=2` on 36px tiles.
+Rendering flow in App.tsx: a `useEffect` builds `renderDataRef` (map, positions, cone tiles, current phase, newest log line), and a `requestAnimationFrame` loop calls `drawFrame(ctx, renderDataRef.current, animRef.current)`. `handleKey` sets `animRef.current.lastDir` so the player sprite faces the pressed direction even when blocked.
 
 ## Current Game Content
 **Venues (6, across 4 tiers):**
@@ -41,11 +48,11 @@ Rendering flow: a `useEffect` copies React state into `renderDataRef` (including
 **Concert attendance mechanic:** `SetPhase` defines named show phases (Pre-show, Opener, Headliner) with `startStep`, `endStep`, `headyMult`, `surpriseChance`, `isHeadliner`. `VENUE_SCHEDULES` maps venue key → `SetPhase[]`. `distToNearestStage()` and `calcPositionQuality()` are module-level helpers. Key state: `headyPoints`, `currentPhase`, `arrivalStep`, `inStageZone`, `positionQuality`. All have paired refs to avoid stale closures in `useEffect([steps])`. Arrival timing bonus fires once when headliner starts if player was already in zone. Boredom events trigger at 50 pre-show zone steps, then every 20 after. Surprise events fire once per phase keyed by `phase.startStep` using `surpriseFiredRef`. Win screen shows heady score with 5-tier rating.
 
 ## Rendering Details
-- Player sprite has a green glow; colors vary by avatar
-- Guards: navy uniform sprite with red glow; their vision cones are tinted red tiles
-- Wooks bob; dealers pulse purple
-- Stage spawns colored particles when the player is within 7 tiles
-- `drawStageAura` draws a pulsing orange radial glow centered just in front of the stage, which marks the heady "vibe zone"
+- Avatars each have a `Look` in `AVATAR_LOOKS` (deadhead = tie-dye, cowboy = hat, etc.)
+- Guards: dark shirt, yellow stripe, cap; vision cones are red-tinted tiles drawn after the night overlay
+- Wooks bob and have dreads + beard; dealers are hooded with glowing purple eyes and a purple glow
+- The warm glow in front of each stage marks the heady "vibe zone"; it pulses on the beat during sets
+- The Rusty Nail map was redesigned as a real bar: stage on the back wall, dance floor in front, bar on the left, bathrooms right, entrance at the bottom
 
 ## What's NOT Built Yet (Roadmap)
 1. **Tutorial/demo for first two venues** — GTA-style onboarding, walk player through mechanics one at a time, disable security initially at The Rusty Nail

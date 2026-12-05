@@ -1,9 +1,8 @@
 import { useState, useEffect, useCallback, useRef } from "react";
+import { drawFrame, createAnim, AnimState, RenderData, CANVAS_W, CANVAS_H } from "./pixel/renderer";
 
-const COLS = 20, ROWS = 15, TS = 36;
+const COLS = 20, ROWS = 15;
 const T = { GRASS:0,STAGE:1,CROWD:2,VENDOR:3,WALL:4,TENT:5,WATER:6,PATH:7,PORTA:8 };
-const TC: Record<number,string> = {0:"#1a2e1a",1:"#2d1b4e",2:"#1e3a1e",3:"#3d2b00",4:"#111",5:"#1a1a3e",6:"#0a1a2e",7:"#2a2218",8:"#1a3a1a"};
-const TE: Record<number,string> = {0:"",1:"🎸",2:"",3:"🌮",4:"",5:"⛺",6:"💧",7:"",8:"🚽"};
 
 const AVATARS = [
   {id:"dreads",emoji:"🧑‍🎤",name:"Dreadhead",desc:"Veteran tour rat",perk:"Dealers trust you — 10% discount"},
@@ -46,23 +45,23 @@ const VENUES = {
     map:[
       [4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4],
       [4,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,4],
-      [4,0,4,4,4,4,4,4,0,0,0,0,4,4,4,4,4,4,0,4],
-      [4,0,4,1,1,1,1,4,0,3,0,0,4,0,0,0,0,4,0,4],
-      [4,0,4,1,1,1,1,4,0,0,0,0,4,0,0,0,0,4,0,4],
-      [4,0,4,4,4,4,4,4,0,0,0,0,4,4,4,0,4,4,0,4],
+      [4,0,0,0,0,0,1,1,1,1,1,1,1,1,0,0,0,0,0,4],
+      [4,0,0,0,0,0,1,1,1,1,1,1,1,1,0,0,0,0,8,4],
+      [4,3,0,0,0,2,2,2,2,2,2,2,2,2,2,0,0,0,8,4],
+      [4,3,0,0,0,2,2,2,2,2,2,2,2,2,2,0,0,0,0,4],
+      [4,3,0,0,0,0,2,2,2,2,2,2,2,2,0,0,0,0,6,4],
       [4,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,4],
+      [4,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,4],
+      [4,4,4,4,0,0,0,0,0,0,0,0,0,0,0,0,4,4,4,4],
+      [4,0,5,0,0,0,0,0,0,0,0,0,0,0,0,0,0,5,0,4],
       [4,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,4],
-      [4,0,0,0,2,2,2,2,2,2,2,2,2,0,0,0,0,0,0,4],
-      [4,0,0,0,2,2,2,2,2,2,2,2,2,0,0,8,0,0,0,4],
-      [4,0,3,0,0,0,0,0,0,0,0,0,0,0,0,0,0,3,0,4],
+      [4,0,5,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,4],
       [4,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,4],
-      [4,0,6,0,0,0,0,0,0,0,0,0,0,0,0,0,6,0,0,4],
-      [4,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,4],
-      [4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4],
+      [4,4,4,4,4,4,4,4,4,7,7,4,4,4,4,4,4,4,4,4],
     ],
-    startPos:{x:10,y:9},
-    securityPaths:[[[2,7],[17,7],[17,7],[2,7]]],
-    wookCount:1,dealerPos:[{x:15,y:3}],
+    startPos:{x:10,y:13},
+    securityPaths:[[[2,11],[17,11],[17,11],[2,11]]],
+    wookCount:1,dealerPos:[{x:17,y:13}],
   },
   theater:{
     name:"The Paramount",tier:1,location:"Downtown",emoji:"🎶",
@@ -440,151 +439,6 @@ function calcPositionQuality(map: number[][], px: number, py: number, guards: Gu
   return Math.max(0, q);
 }
 
-// ---- CANVAS RENDERING ----
-
-interface Particle { x:number; y:number; vx:number; vy:number; life:number; color:string; size:number; }
-interface AnimState { walkTick:number; walkFrame:number; lastDir:Dir; wookBob:number; guardBob:number; auraTick:number; particles:Particle[]; }
-interface RenderData { venue:VenueData|null; playerPos:{x:number,y:number}; guards:Guard[]; wooks:Wook[]; dealers:Dealer[]; avatar:AvatarData|null; coneSet:Set<string>; }
-
-function drawTileCanvas(ctx:CanvasRenderingContext2D, tile:number, x:number, y:number, inCone:boolean, hasEntity:boolean){
-  const px=x*TS, py=y*TS;
-  ctx.fillStyle=TC[tile]; ctx.fillRect(px,py,TS,TS);
-  if(inCone){ ctx.fillStyle="rgba(255,50,50,0.18)"; ctx.fillRect(px,py,TS,TS); }
-  if(tile!==T.WALL){ ctx.strokeStyle="rgba(255,255,255,0.03)"; ctx.lineWidth=1; ctx.strokeRect(px+0.5,py+0.5,TS-1,TS-1); }
-  if(!hasEntity){ const e=TE[tile]; if(e){ ctx.font="14px serif"; ctx.textAlign="center"; ctx.textBaseline="middle"; ctx.fillText(e,px+TS/2,py+TS/2); } }
-}
-
-function drawStageAura(ctx:CanvasRenderingContext2D, map:number[][], t:number){
-  let sx=0, sy=0, n=0;
-  for(let y=0;y<ROWS;y++) for(let x=0;x<COLS;x++) if(map[y][x]===T.STAGE){ sx+=x; sy+=y; n++; }
-  if(n===0) return;
-  sx/=n; sy/=n;
-  const cx=sx*TS+TS/2, cy=(sy+2)*TS+TS/2;
-  const pulse=0.12+0.06*Math.sin(t*0.05);
-  const grad=ctx.createRadialGradient(cx,cy,TS,cx,cy,TS*6);
-  grad.addColorStop(0, `rgba(255,140,0,${pulse.toFixed(3)})`);
-  grad.addColorStop(1, "rgba(255,140,0,0)");
-  ctx.save();
-  ctx.fillStyle=grad;
-  ctx.fillRect(0,0,COLS*TS,ROWS*TS);
-  ctx.restore();
-}
-
-function drawPlayerCanvas(ctx:CanvasRenderingContext2D, pos:{x:number,y:number}, av:AvatarData|null, anim:AnimState){
-  const S=2, cx=pos.x*TS+TS/2, cy=pos.y*TS+TS/2;
-  const ox=Math.floor(cx-4*S), oy=Math.floor(cy-7*S);
-  const id=av?.id||"dreads";
-  const bodyC=id==="dreads"?"#cc6600":id==="hippie"?"#dd7799":id==="raver"?"#003388":id==="deadhead"?"#333344":id==="cowboy"?"#664411":"#cc6600";
-  const hairC=id==="dreads"?"#553300":id==="hippie"?"#228822":id==="raver"?"#cc00ff":id==="deadhead"?"#111":id==="cowboy"?"#3a2200":"#553300";
-  ctx.save();
-  ctx.shadowColor="#00ff88"; ctx.shadowBlur=10;
-  ctx.fillStyle=hairC;
-  if(id==="cowboy"){ ctx.fillRect(ox-S,oy+S,10*S,S); ctx.fillRect(ox+S,oy-S,6*S,2*S); }
-  else { ctx.fillRect(ox,oy,8*S,2*S); }
-  ctx.fillStyle="#f0c070"; ctx.fillRect(ox+S,oy+2*S,6*S,4*S);
-  ctx.fillStyle="#222"; ctx.fillRect(ox+2*S,oy+3*S,S,S); ctx.fillRect(ox+5*S,oy+3*S,S,S);
-  ctx.fillStyle=bodyC; ctx.fillRect(ox,oy+6*S,8*S,4*S);
-  ctx.fillStyle="#1a1a2e";
-  if(anim.walkFrame===0){ ctx.fillRect(ox+S,oy+10*S,2*S,4*S); ctx.fillRect(ox+5*S,oy+10*S,2*S,4*S); }
-  else { ctx.fillRect(ox+S,oy+10*S,2*S,5*S); ctx.fillRect(ox+5*S,oy+11*S,2*S,3*S); }
-  ctx.fillStyle="#111"; ctx.fillRect(ox+S,oy+14*S,3*S,S); ctx.fillRect(ox+4*S,oy+14*S,3*S,S);
-  ctx.restore();
-}
-
-function drawGuardCanvas(ctx:CanvasRenderingContext2D, g:Guard, anim:AnimState){
-  const S=2, cx=g.x*TS+TS/2, cy=g.y*TS+TS/2;
-  const ox=Math.floor(cx-4*S), oy=Math.floor(cy-7*S);
-  ctx.save();
-  ctx.shadowColor="#ff4444"; ctx.shadowBlur=6;
-  ctx.fillStyle="#1a1a4e"; ctx.fillRect(ox-S,oy+S,10*S,S); ctx.fillRect(ox+S,oy-S,6*S,2*S);
-  ctx.fillStyle="#ffcc00"; ctx.fillRect(ox+3*S,oy,2*S,S);
-  ctx.fillStyle="#f0c070"; ctx.fillRect(ox+S,oy+2*S,6*S,4*S);
-  ctx.fillStyle="#222"; ctx.fillRect(ox+2*S,oy+3*S,S,S); ctx.fillRect(ox+5*S,oy+3*S,S,S);
-  ctx.fillStyle="#1a1a4e"; ctx.fillRect(ox,oy+6*S,8*S,4*S);
-  ctx.fillStyle="rgba(255,255,255,0.15)"; ctx.fillRect(ox,oy+7*S,8*S,S);
-  ctx.fillStyle="#111";
-  if(anim.walkFrame===0){ ctx.fillRect(ox+S,oy+10*S,2*S,4*S); ctx.fillRect(ox+5*S,oy+10*S,2*S,4*S); }
-  else { ctx.fillRect(ox+S,oy+10*S,2*S,5*S); ctx.fillRect(ox+5*S,oy+11*S,2*S,3*S); }
-  ctx.restore();
-}
-
-function drawWookCanvas(ctx:CanvasRenderingContext2D, w:Wook, anim:AnimState){
-  const S=2, cx=w.x*TS+TS/2;
-  const bob=Math.sin(anim.wookBob*0.05*Math.PI)*2;
-  const cy=w.y*TS+TS/2+bob;
-  const ox=Math.floor(cx-4*S), oy=Math.floor(cy-7*S);
-  ctx.save();
-  ctx.fillStyle="#5c3d00";
-  ctx.fillRect(ox,oy-2*S,S,3*S); ctx.fillRect(ox+2*S,oy-3*S,S,4*S);
-  ctx.fillRect(ox+4*S,oy-2*S,S,3*S); ctx.fillRect(ox+6*S,oy-3*S,S,4*S);
-  ctx.fillRect(ox,oy,8*S,S);
-  ctx.fillStyle="#b8c880"; ctx.fillRect(ox+S,oy+2*S,6*S,4*S);
-  ctx.fillStyle="#222"; ctx.fillRect(ox+2*S,oy+3*S,S,S); ctx.fillRect(ox+5*S,oy+3*S,S,S);
-  ctx.fillStyle="#443322"; ctx.fillRect(ox+3*S,oy+5*S,2*S,S);
-  ctx.fillStyle="#664400"; ctx.fillRect(ox,oy+6*S,8*S,4*S);
-  ctx.fillStyle="#3d2900"; ctx.fillRect(ox+S,oy+10*S,2*S,4*S); ctx.fillRect(ox+5*S,oy+10*S,2*S,4*S);
-  ctx.restore();
-}
-
-function drawDealerCanvas(ctx:CanvasRenderingContext2D, d:Dealer, anim:AnimState){
-  const S=2, cx=d.x*TS+TS/2, cy=d.y*TS+TS/2;
-  const ox=Math.floor(cx-4*S), oy=Math.floor(cy-7*S);
-  const pulse=0.4+0.3*Math.sin(anim.guardBob*0.03*Math.PI);
-  ctx.save();
-  ctx.shadowColor="#9933ff"; ctx.shadowBlur=12+pulse*8;
-  ctx.fillStyle="#2a0044"; ctx.fillRect(ox-S,oy+S,10*S,S); ctx.fillRect(ox,oy-S,8*S,2*S);
-  ctx.fillStyle="#1a0a2e"; ctx.fillRect(ox+S,oy+2*S,6*S,4*S);
-  ctx.fillStyle=`rgba(153,51,255,${(0.7+pulse*0.3).toFixed(2)})`;
-  ctx.fillRect(ox+2*S,oy+3*S,S,S); ctx.fillRect(ox+5*S,oy+3*S,S,S);
-  ctx.fillStyle="#1a0033"; ctx.fillRect(ox-S,oy+6*S,10*S,5*S); ctx.fillRect(ox,oy+11*S,8*S,3*S);
-  ctx.restore();
-}
-
-function spawnStageParticle(px:number, py:number, particles:Particle[]){
-  if(particles.length>80) return;
-  const colors=["#9933ff","#ff6b35","#00ff88","#00aaff","#ffcc00","#ff4488"];
-  particles.push({ x:px*TS+Math.random()*TS, y:py*TS+Math.random()*TS, vx:(Math.random()-0.5)*1.5, vy:-Math.random()*2-0.5, life:1, color:colors[Math.floor(Math.random()*colors.length)], size:1+Math.random()*2 });
-}
-
-function updateParticles(particles:Particle[]){
-  for(let i=particles.length-1;i>=0;i--){
-    const p=particles[i];
-    p.x+=p.vx; p.y+=p.vy; p.vy+=0.06; p.life-=0.018;
-    if(p.life<=0) particles.splice(i,1);
-  }
-}
-
-function drawParticles(ctx:CanvasRenderingContext2D, particles:Particle[]){
-  for(const p of particles){
-    ctx.save();
-    ctx.globalAlpha=Math.max(0,p.life);
-    ctx.fillStyle=p.color; ctx.shadowColor=p.color; ctx.shadowBlur=4;
-    ctx.fillRect(p.x-p.size/2,p.y-p.size/2,p.size,p.size);
-    ctx.restore();
-  }
-}
-
-function drawGame(ctx:CanvasRenderingContext2D, data:RenderData, anim:AnimState){
-  const {venue,playerPos,guards,wooks,dealers,avatar,coneSet}=data;
-  if(!venue) return;
-  const guardSet=new Set(guards.map(g=>`${g.x},${g.y}`));
-  const wookSet=new Set(wooks.map(w=>`${w.x},${w.y}`));
-  const dealerSet=new Set(dealers.map(d=>`${d.x},${d.y}`));
-  const playerKey=`${playerPos.x},${playerPos.y}`;
-  for(let y=0;y<ROWS;y++) for(let x=0;x<COLS;x++){
-    const inCone=coneSet.has(`${x},${y}`);
-    const k=`${x},${y}`;
-    const hasEnt=playerKey===k||guardSet.has(k)||wookSet.has(k)||dealerSet.has(k);
-    drawTileCanvas(ctx,venue.map[y][x],x,y,inCone,hasEnt);
-  }
-  drawStageAura(ctx,venue.map,anim.auraTick);
-  drawParticles(ctx,anim.particles);
-  for(const d of dealers) drawDealerCanvas(ctx,d,anim);
-  for(const w of wooks) drawWookCanvas(ctx,w,anim);
-  for(const g of guards) drawGuardCanvas(ctx,g,anim);
-  drawPlayerCanvas(ctx,playerPos,avatar,anim);
-}
-
 export default function FestivalSurvivor() {
   const [screen, setScreen] = useState("title");
   const [avatar, setAvatar] = useState<AvatarData | null>(null);
@@ -619,8 +473,8 @@ export default function FestivalSurvivor() {
   const vibeMilestonesRef = useRef<Set<number>>(new Set());
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const rafRef = useRef<number>(0);
-  const animRef = useRef<AnimState>({walkTick:0,walkFrame:0,lastDir:"down",wookBob:0,guardBob:0,auraTick:0,particles:[]});
-  const renderDataRef = useRef<RenderData>({venue:null,playerPos:{x:10,y:8},guards:[],wooks:[],dealers:[],avatar:null,coneSet:new Set()});
+  const animRef = useRef<AnimState>(createAnim());
+  const renderDataRef = useRef<RenderData>({venueKey:null,map:null,playerPos:{x:10,y:8},guards:[],wooks:[],dealers:[],avatarId:"dreads",coneSet:new Set(),phase:null,phaseProgress:0,message:null});
   const stepRef = useRef(0);
   const posRef = useRef({x:10,y:8});
   const statsRef = useRef(stats);
@@ -646,28 +500,21 @@ export default function FestivalSurvivor() {
 
   useEffect(()=>{
     const cs=venue?new Set(guards.flatMap(g=>getConePositions(g,venue.map)).map(c=>`${c.x},${c.y}`)):new Set<string>();
-    renderDataRef.current={venue,playerPos,guards,wooks,dealers,avatar,coneSet:cs};
-  },[venue,playerPos,guards,wooks,dealers,avatar]);
+    const span=currentPhase?Math.max(1,currentPhase.endStep-currentPhase.startStep):1;
+    renderDataRef.current={
+      venueKey:venue?.key??null, map:venue?.map??null, playerPos, guards, wooks, dealers,
+      avatarId:avatar?.id??"dreads", coneSet:cs, phase:currentPhase,
+      phaseProgress:currentPhase?Math.max(0,Math.min(1,(steps-currentPhase.startStep)/span)):0,
+      message:log[0]??null,
+    };
+  },[venue,playerPos,guards,wooks,dealers,avatar,currentPhase,steps,log]);
 
   useEffect(()=>{
     if(screen!=="game"){ cancelAnimationFrame(rafRef.current); return; }
     const canvas=canvasRef.current; if(!canvas) return;
     const ctx=canvas.getContext("2d"); if(!ctx) return;
-    let tick=0;
     const loop=()=>{
-      tick++;
-      const anim=animRef.current;
-      anim.walkTick++; if(anim.walkTick%8===0) anim.walkFrame=(anim.walkFrame+1)%2;
-      anim.wookBob++; anim.guardBob++; anim.auraTick++;
-      const data=renderDataRef.current;
-      if(data.venue&&tick%3===0){
-        for(let y=0;y<ROWS;y++) for(let x=0;x<COLS;x++){
-          if(data.venue.map[y][x]===T.STAGE&&Math.abs(x-data.playerPos.x)<=7&&Math.abs(y-data.playerPos.y)<=7&&Math.random()<0.25)
-            spawnStageParticle(x,y,anim.particles);
-        }
-      }
-      updateParticles(anim.particles);
-      drawGame(ctx,data,anim);
+      drawFrame(ctx,renderDataRef.current,animRef.current);
       rafRef.current=requestAnimationFrame(loop);
     };
     rafRef.current=requestAnimationFrame(loop);
@@ -1480,7 +1327,7 @@ export default function FestivalSurvivor() {
         <div style={{display:"flex",gap:10,width:"100%",maxWidth:900}}>
           {/* Map — Three.js mount */}
           <div style={{flex:"0 0 auto"}}>
-            <canvas ref={canvasRef} width={COLS*TS} height={ROWS*TS} onClick={()=>gameRef.current?.focus()} style={{display:"block",border:"2px solid #222"}}/>
+            <canvas ref={canvasRef} width={CANVAS_W} height={CANVAS_H} onClick={()=>gameRef.current?.focus()} style={{display:"block",border:"4px solid #283040",borderRadius:4,imageRendering:"pixelated"}}/>
             {/* Mobile controls */}
             <div style={{marginTop:6,display:"flex",flexDirection:"column",alignItems:"center",gap:3}}>
               <button onPointerDown={e=>{e.preventDefault();handleKey({key:"ArrowUp",preventDefault:()=>{}});}} style={{width:40,height:32,background:"#111",border:"1px solid #333",color:"#fff",cursor:"pointer",fontFamily:"'Press Start 2P',monospace",fontSize:11}}>▲</button>
