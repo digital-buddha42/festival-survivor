@@ -34,6 +34,7 @@ export interface RenderData {
   paused: boolean;
   targets: { x: number; y: number }[];
   mentor: { x: number; y: number } | null;
+  bubbles: { id: number; x: number; y: number; text: string }[];
 }
 
 interface Actor { x: number; y: number; dir: Dir; walk: number; moving: boolean; }
@@ -49,10 +50,11 @@ export interface AnimState {
   msgStart: number;
   msgQueue: string[];
   msgSeq: number;
+  bubbleSeen: Record<number, number>;
 }
 
 export function createAnim(): AnimState {
-  return { frame: 0, lastDir: "down", cam: { x: 0, y: 0 }, venueKey: null, actors: {}, particles: [], msgText: null, msgStart: 0, msgQueue: [], msgSeq: 0 };
+  return { frame: 0, lastDir: "down", cam: { x: 0, y: 0 }, venueKey: null, actors: {}, particles: [], msgText: null, msgStart: 0, msgQueue: [], msgSeq: 0, bubbleSeen: {} };
 }
 
 // ─── helpers ────────────────────────────────────────────────
@@ -836,6 +838,49 @@ function drawHud(ctx: CanvasRenderingContext2D, data: RenderData, anim: AnimStat
   }
 }
 
+function crowdDensity(ph: RenderPhase | null, progress: number): number {
+  const live = !!ph && ph.headyMult > 0;
+  return !ph ? 0.45 : live ? 1 : 0.45 + 0.5 * progress;
+}
+
+/** Tiles where a crowd fan is currently drawn, so chatter only comes from someone who's actually there. */
+export function visibleFanTiles(map: number[][], phase: RenderPhase | null, progress: number): { x: number; y: number }[] {
+  const d = crowdDensity(phase, progress);
+  return mapInfo(map).fans.filter(f => f.s1 <= d).map(f => ({ x: f.tx, y: f.ty }));
+}
+
+function drawBubbles(ctx: CanvasRenderingContext2D, data: RenderData, anim: AnimState, camX: number, camY: number) {
+  if (!data.bubbles.length) return;
+  const cw = ctx.canvas.width;
+  const shown = ctx.canvas.clientWidth || cw;
+  const k = Math.max(1, Math.min(2.2, 0.92 * cw / shown));
+  ctx.font = `${Math.round(10 * k)}px 'Press Start 2P', monospace`;
+  ctx.textBaseline = "alphabetic";
+  data.bubbles.forEach(b => {
+    if (anim.bubbleSeen[b.id] === undefined) anim.bubbleSeen[b.id] = anim.frame;
+    const age = anim.frame - anim.bubbleSeen[b.id];
+    const lines = wrap(ctx, b.text, Math.round(150 * k)).slice(0, 3);
+    const lh = Math.round(14 * k), padX = Math.round(8 * k), padY = Math.round(8 * k);
+    const w = Math.max.apply(null, lines.map(l => ctx.measureText(l).width)) + padX * 2;
+    const h = lines.length * lh + padY * 2 - Math.round(3 * k);
+    const ax = (b.x * N + 8 - camX) * SCALE, ay = (b.y * N - 6 - camY) * SCALE - Math.min(4, age) * k;
+    const x = Math.max(4, Math.min(cw - w - 4, ax - w / 2)), y = Math.max(4, ay - h - Math.round(8 * k));
+    ctx.globalAlpha = Math.min(1, age / 6);
+    ctx.fillStyle = "#202028";
+    ctx.fillRect(x - 2, y - 2, w + 4, h + 4);
+    ctx.fillStyle = "#f8f8f0";
+    ctx.fillRect(x, y, w, h);
+    const tx = Math.max(x + 6, Math.min(x + w - 6, ax));
+    ctx.beginPath(); ctx.moveTo(tx - 6 * k, y + h); ctx.lineTo(tx + 6 * k, y + h); ctx.lineTo(tx, y + h + 7 * k); ctx.closePath();
+    ctx.fillStyle = "#202028"; ctx.fill();
+    ctx.beginPath(); ctx.moveTo(tx - 4 * k, y + h - 1); ctx.lineTo(tx + 4 * k, y + h - 1); ctx.lineTo(tx, y + h + 4 * k); ctx.closePath();
+    ctx.fillStyle = "#f8f8f0"; ctx.fill();
+    ctx.fillStyle = "#202028";
+    lines.forEach((ln, i) => ctx.fillText(ln, x + padX, y + padY + lh * (i + 1) - Math.round(4 * k)));
+    ctx.globalAlpha = 1;
+  });
+}
+
 // ─── frame ──────────────────────────────────────────────────
 
 export function drawFrame(ctx: CanvasRenderingContext2D, data: RenderData, anim: AnimState) {
@@ -856,7 +901,7 @@ export function drawFrame(ctx: CanvasRenderingContext2D, data: RenderData, anim:
   const ph = data.phase;
   const active = !!ph && ph.headyMult > 0;
   const headliner = active && !!ph && !!ph.isHeadliner;
-  const density = !ph ? 0.45 : active ? 1 : 0.45 + 0.5 * data.phaseProgress;
+  const density = crowdDensity(ph, data.phaseProgress);
 
   const snap = anim.venueKey !== data.venueKey;
   if (snap) { anim.venueKey = data.venueKey; anim.actors = {}; anim.particles = []; anim.msgQueue = []; anim.msgText = null; }
@@ -969,5 +1014,6 @@ export function drawFrame(ctx: CanvasRenderingContext2D, data: RenderData, anim:
   ctx.restore();
 
   ctx.setTransform(1, 0, 0, 1, 0, 0);
+  drawBubbles(ctx, data, anim, camX, camY);
   drawHud(ctx, data, anim, (player.y + 8 - camY) * SCALE);
 }

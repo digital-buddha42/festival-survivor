@@ -97,7 +97,7 @@ Using a PORTA tile opens `src/ui/PortaPotty.tsx` (modal type `porta`) instead of
 2. ~~**Concert attendance mechanic**~~ ✅ DONE — `SetPhase` schedules, heady points, boredom/surprise events, win screen rating
 3. **XP + leveling system** — earn XP from attending sets, surviving close calls, completing runs; each level unlocks something
 4. **Larger scrolling maps** — expand from 20×15 to 40×30+ with camera viewport staying centered and respecting map edges
-5. **NPC dialogue** — situational one-liners from guards, wooks, dealers reacting to player state
+5. ~~**NPC dialogue**~~ ✅ DONE — speech bubbles: after each move (2.6s cooldown, not during the tutorial) a nearby dealer (35%), wook (30%), guard (20%) or visible crowd fan (9%) may speak. Fan lines react to state in this order: thirsty → needs the bathroom → cosmic → show over → live → set break → pre-show. Lines live in `FAN_CHATTER`, `GUARD_CHATTER`, `WOOK_CHATTER`, `DEALER_CHATTER`; `visibleFanTiles()` makes sure only fans actually drawn can talk; `drawBubbles` renders them in screen space
 6. ~~**Mobile version**~~ ✅ DONE (see Mobile section)
 
 ## Common Gotchas

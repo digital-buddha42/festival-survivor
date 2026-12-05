@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, useRef } from "react";
-import { drawFrame, createAnim, messagesIdle, AnimState, RenderData, CANVAS_W, CANVAS_H, MOBILE_CANVAS_W, MOBILE_CANVAS_H } from "./pixel/renderer";
+import { drawFrame, createAnim, messagesIdle, visibleFanTiles, AnimState, RenderData, CANVAS_W, CANVAS_H, MOBILE_CANVAS_W, MOBILE_CANVAS_H } from "./pixel/renderer";
 import { Music, Sfx } from "./audio/music";
 import PortaPotty, { PortaResult } from "./ui/PortaPotty";
 
@@ -313,6 +313,20 @@ function nightEnd(key: string): number {
 }
 const SHOW_OVER: SetPhase = { name: "Show's over", startStep: 0, endStep: 0, headyMult: 0 };
 
+// Speech bubbles from people near the player. Fans react to the show and to how you look.
+const FAN_CHATTER: Record<string, string[]> = {
+  preshow: ["Heard they might open with a bustout.", "Anyone got a setlist guess?", "I've seen them 47 times. This is 48.", "Saving this spot for my friend. They're 'almost here.'", "Who brings a tarp to this?"],
+  live: ["THIS JAM!!", "Best show of the tour. No question.", "I can't feel my legs and I love it.", "WOOOOO!", "They're totally gonna segue.", "The light guy is a GENIUS."],
+  setbreak: ["Bathroom run! Go go go!", "Setbreak is for snacks and strategy.", "Second set's gonna be NUTS."],
+  over: ["What a night.", "See you at the next one!", "My ears are ringing in a good way."],
+  parched: ["You look parched. Water's free, friend.", "Hydrate or die-drate."],
+  potty: ["You good? You're doing the potty dance.", "Bathroom line is NOT short right now."],
+  cosmic: ["Whoa. You're like... vibrating, man.", "Your aura is SO purple right now."],
+};
+const GUARD_CHATTER = ["Keep it moving.", "I see you.", "No crowd surfing. I mean it.", "Long night. Don't make it longer.", "Pockets clean? Good."];
+const WOOK_CHATTER = ["Heyyy, got any extra kind bud?", "Spare a dollar for a miracle?", "Love your energy, man. Got a smoke?", "Trading this crystal for a grilled cheese."];
+const DEALER_CHATTER = ["Psst... need anything?", "You didn't see me.", "Got what you need. Ask around.", "..."];
+
 const BOREDOM_EVENTS: BoredomEventDef[] = [
   {text:"You've been standing here 45 minutes. Buy a beer?",yesStats:{vibe:5,cash:-8},noStats:{vibe:-5}},
   {text:"Some rando won't stop talking to you. -8 vibe.",autoStats:{vibe:-8}},
@@ -566,7 +580,7 @@ export default function FestivalSurvivor() {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const rafRef = useRef<number>(0);
   const animRef = useRef<AnimState>(createAnim());
-  const renderDataRef = useRef<RenderData>({venueKey:null,map:null,playerPos:{x:10,y:8},guards:[],wooks:[],dealers:[],avatarId:"dreads",coneSet:new Set(),phase:null,phaseProgress:0,messages:[],messageSeq:0,paused:false,targets:[],mentor:null});
+  const renderDataRef = useRef<RenderData>({venueKey:null,map:null,playerPos:{x:10,y:8},guards:[],wooks:[],dealers:[],avatarId:"dreads",coneSet:new Set(),phase:null,phaseProgress:0,messages:[],messageSeq:0,paused:false,targets:[],mentor:null,bubbles:[]});
   const stepRef = useRef(0);
   const posRef = useRef({x:10,y:8});
   const statsRef = useRef(stats);
@@ -586,6 +600,14 @@ export default function FestivalSurvivor() {
   const musicRef = useRef<Music | null>(null);
   const sfx = (n: Sfx) => musicRef.current?.sfx(n);
   const lastBumpRef = useRef(0);
+  const [bubbles, setBubbles] = useState<{id:number;x:number;y:number;text:string}[]>([]);
+  const bubbleIdRef = useRef(0);
+  const lastChatterRef = useRef(0);
+  const addBubble = (x: number, y: number, text: string) => {
+    const id = ++bubbleIdRef.current;
+    setBubbles(b => [...b.slice(-1), {id,x,y,text}]);
+    window.setTimeout(() => setBubbles(b => b.filter(x2 => x2.id !== id)), 3400);
+  };
   const streakRef = useRef(0);
   const [layout, setLayout] = useState<Layout>(()=>getLayout());
   const touchUiRef = useRef(false);
@@ -645,6 +667,34 @@ export default function FestivalSurvivor() {
   useEffect(()=>{ setModalCursor(0); },[modal]);
   useEffect(()=>{ setInventoryCursor(0); },[showInventory]);
 
+  const phaseProgressNow = () => currentPhase?Math.max(0,Math.min(1,(steps-currentPhase.startStep)/Math.max(1,currentPhase.endStep-currentPhase.startStep))):0;
+
+  // Someone nearby says something now and then: dealers whisper, wooks mooch, guards grumble, fans react.
+  useEffect(()=>{
+    if(screen!=="game"||!venue||modal||tutRef.current!==null) return;
+    if(Date.now()-lastChatterRef.current<2600) return;
+    const near=(o:{x:number;y:number},r:number)=>Math.abs(o.x-playerPos.x)+Math.abs(o.y-playerPos.y)<=r;
+    const pick=(a:string[])=>a[Math.floor(Math.random()*a.length)];
+    const d=dealers.find(o=>near(o,1)), w=wooks.find(o=>near(o,2)), g=guards.find(o=>near(o,2));
+    let say: {x:number;y:number;text:string}|null=null;
+    if(d&&Math.random()<0.35) say={x:d.x,y:d.y,text:pick(DEALER_CHATTER)};
+    else if(w&&Math.random()<0.3) say={x:w.x,y:w.y,text:pick(WOOK_CHATTER)};
+    else if(g&&Math.random()<0.2) say={x:g.x,y:g.y,text:pick(GUARD_CHATTER)};
+    else if(Math.random()<0.09){
+      const fans=visibleFanTiles(venue.map,currentPhase,phaseProgressNow()).filter(f=>near(f,2)&&!(f.x===playerPos.x&&f.y===playerPos.y));
+      if(fans.length){
+        const f=fans[Math.floor(Math.random()*fans.length)];
+        const live=!!currentPhase&&currentPhase.headyMult>0;
+        const pool=stats.hydration<30?FAN_CHATTER.parched:bladder>75?FAN_CHATTER.potty:buzz>=70?FAN_CHATTER.cosmic
+          :currentPhase===SHOW_OVER?FAN_CHATTER.over:live?FAN_CHATTER.live
+          :currentPhase&&/break/i.test(currentPhase.name)?FAN_CHATTER.setbreak:FAN_CHATTER.preshow;
+        say={x:f.x,y:f.y,text:pick(pool)};
+      }
+    }
+    if(say){ lastChatterRef.current=Date.now(); addBubble(say.x,say.y,say.text); }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  },[playerPos]);
+
   useEffect(()=>{
     const asleep=tut!==null&&tut<TUT.SECURITY;
     const cs=venue&&!asleep?new Set(guards.flatMap(g=>getConePositions(g,venue.map)).map(c=>`${c.x},${c.y}`)):new Set<string>();
@@ -664,9 +714,9 @@ export default function FestivalSurvivor() {
       venueKey:venue?.key??null, map:venue?.map??null, playerPos, guards, wooks, dealers,
       avatarId:avatar?.id??"dreads", coneSet:cs, phase:currentPhase,
       phaseProgress:currentPhase?Math.max(0,Math.min(1,(steps-currentPhase.startStep)/span)):0,
-      messages:log, messageSeq:logSeqRef.current, paused:modal?.type==="pause", targets, mentor:mentorPos,
+      messages:log, messageSeq:logSeqRef.current, paused:modal?.type==="pause", targets, mentor:mentorPos, bubbles,
     };
-  },[venue,playerPos,guards,wooks,dealers,avatar,currentPhase,steps,log,modal,tut,mentorPos]);
+  },[venue,playerPos,guards,wooks,dealers,avatar,currentPhase,steps,log,modal,tut,mentorPos,bubbles]);
 
   useEffect(()=>{
     if(screen!=="game"){ cancelAnimationFrame(rafRef.current); return; }
@@ -797,6 +847,7 @@ export default function FestivalSurvivor() {
   const initVenue = (key: VenueKey) => {
     getMusic().unlock();
     wonRef.current=false;
+    setBubbles([]);
     showOverRef.current=false;
     const v = VENUES[key];
     setVenue({...v,key});
