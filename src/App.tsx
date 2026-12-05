@@ -382,6 +382,21 @@ function getLayout(): Layout {
   if (w >= 900 && h >= 640) return "desktop";
   return w > h ? "landscape" : "portrait";
 }
+// Progress survives reloads: rep (which unlocks venues), best Heady per venue, and crew names.
+interface SaveData { rep: number; best: Record<string, number>; crew: string[]; }
+const SAVE_KEY = "fs-save-v1";
+function loadSave(): SaveData {
+  try {
+    const raw = localStorage.getItem(SAVE_KEY);
+    if (raw) {
+      const d = JSON.parse(raw);
+      return { rep: Number(d.rep) || 0, best: d.best && typeof d.best === "object" ? d.best : {}, crew: Array.isArray(d.crew) ? d.crew.slice(0, 4).map(String) : [] };
+    }
+  } catch (e) { /* storage unavailable or corrupt */ }
+  return { rep: 0, best: {}, crew: [] };
+}
+const INITIAL_SAVE = loadSave();
+
 // Rewrites keyboard instructions for touch players.
 function toTouch(t: string): string {
   return t.replace(/the arrow keys \(or WASD\)/g, "the D-pad")
@@ -505,10 +520,17 @@ export default function FestivalSurvivor() {
   const [screen, setScreen] = useState("title");
   const [avatar, setAvatar] = useState<AvatarData | null>(null);
   const [crew, setCrew] = useState<string[]>([]);
-  const [crewInput, setCrewInput] = useState(["","","",""]);
+  const [crewInput, setCrewInput] = useState(()=>[0,1,2,3].map(i=>INITIAL_SAVE.crew[i]??""));
   const [homieCooldown, setHomieCooldown] = useState(0);
   const [crewShield, setCrewShield] = useState(false);
-  const [rep, setRep] = useState(0);
+  const [rep, setRep] = useState(INITIAL_SAVE.rep);
+  const [bestHeady, setBestHeady] = useState<Record<string,number>>(INITIAL_SAVE.best);
+  const [newBest, setNewBest] = useState(false);
+  const [finalHeady, setFinalHeady] = useState(0);
+  const wonRef = useRef(false);
+  useEffect(()=>{
+    try { localStorage.setItem(SAVE_KEY, JSON.stringify({rep, best:bestHeady, crew})); } catch(e) { /* storage unavailable */ }
+  },[rep,bestHeady,crew]);
   const [venue, setVenue] = useState<VenueData | null>(null);
   const [playerPos, setPlayerPos] = useState({x:10,y:8});
   const [stats, setStats] = useState<Stats>({hydration:80,energy:80,vibe:60,cash:120});
@@ -764,6 +786,7 @@ export default function FestivalSurvivor() {
 
   const initVenue = (key: VenueKey) => {
     getMusic().unlock();
+    wonRef.current=false;
     const v = VENUES[key];
     setVenue({...v,key});
     setPlayerPos({...v.startPos});
@@ -1253,6 +1276,15 @@ export default function FestivalSurvivor() {
   };
 
   const handleWin = () => {
+    if(wonRef.current) return;
+    wonRef.current=true;
+    if(venue){
+      const h=Math.round(headyPoints);
+      setFinalHeady(h);
+      const prevBest=bestHeady[venue.key];
+      setNewBest(prevBest===undefined||h>prevBest);
+      if(prevBest===undefined||h>prevBest) setBestHeady(b=>({...b,[venue.key]:h}));
+    }
     const earned=(venue?.repReward??0)+(strikes===0?15:0)+(stats.vibe>70?10:0)+(stats.cash>60?5:0);
     setRep(p=>p+earned);
     document.body.style.transition="opacity 0.2s linear";
@@ -1508,6 +1540,7 @@ export default function FestivalSurvivor() {
                     {Array.from({length:4}).map((_,i)=><span key={i} style={{color:i<v.difficulty?"#ff6b35":"#222",fontSize:10}}>⚡</span>)}
                   </div>
                   <div style={{color:"#00ff88",fontSize:6}}>+{v.repReward} rep on win</div>
+                  {bestHeady[key]!==undefined&&<div style={{color:"#aa44ff",fontSize:6,marginTop:6}}>BEST: {bestHeady[key]} HEADY</div>}
                 </div>
                 );
               })}
@@ -1555,12 +1588,12 @@ export default function FestivalSurvivor() {
       <p style={{color:"#00ff88",fontSize:9,marginBottom:8}}>{venue?.name} — COMPLETE</p>
       <p style={{color:"#666",fontSize:8,marginBottom:4}}>Vibe: {Math.round(stats.vibe)}% | Cash: ${stats.cash} | Strikes: {strikes}</p>
       <p style={{color:"#ff6b35",fontSize:9,marginBottom:16}}>REP: {rep} pts</p>
-      {headyPoints>0&&(()=>{
-        const rating=headyPoints>=90?"All-time show 🌟":headyPoints>=70?"Rail life 🤘":headyPoints>=50?"Front 20 🎵":headyPoints>=30?"Mid-crowd vibes 😐":"Were you really there? 🤷";
-        const col=headyPoints>=90?"#aa44ff":headyPoints>=70?"#9933ff":headyPoints>=50?"#7722cc":headyPoints>=30?"#555":"#333";
+      {finalHeady>0&&(()=>{
+        const rating=finalHeady>=90?"All-time show 🌟":finalHeady>=70?"Rail life 🤘":finalHeady>=50?"Front 20 🎵":finalHeady>=30?"Mid-crowd vibes 😐":"Were you really there? 🤷";
+        const col=finalHeady>=90?"#aa44ff":finalHeady>=70?"#9933ff":finalHeady>=50?"#7722cc":finalHeady>=30?"#555":"#333";
         return <div style={{textAlign:"center",marginBottom:28,padding:"12px 24px",border:`2px solid ${col}`,boxShadow:`0 0 20px ${col}44`}}>
-          <div style={{color:"#aa44ff",fontSize:7,marginBottom:8,letterSpacing:2}}>✨ HEADY SCORE</div>
-          <div style={{color:col,fontSize:11,marginBottom:4}}>{headyPoints} pts</div>
+          <div style={{color:"#aa44ff",fontSize:7,marginBottom:8,letterSpacing:2}}>✨ HEADY SCORE{newBest?" — NEW BEST!":""}</div>
+          <div style={{color:col,fontSize:11,marginBottom:4}}>{finalHeady} pts</div>
           <div style={{color:"#aaa",fontSize:8}}>{rating}</div>
         </div>;
       })()}
