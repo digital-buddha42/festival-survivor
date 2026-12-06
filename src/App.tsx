@@ -3,6 +3,7 @@ import { drawFrame, createAnim, messagesIdle, messageShowing, advanceMessage, vi
 import { Music, Sfx } from "./audio/music";
 import PortaPotty, { PortaResult } from "./ui/PortaPotty";
 import TitleScene from "./ui/TitleScene";
+import { startGamepad } from "./input/gamepad";
 
 const T = { GRASS:0,STAGE:1,CROWD:2,VENDOR:3,WALL:4,TENT:5,WATER:6,PATH:7,PORTA:8 };
 
@@ -453,6 +454,8 @@ function nightEnd(key: string): number {
   const sch = VENUE_SCHEDULES[key];
   return sch ? sch[sch.length - 1].endStep : 150;
 }
+// Rows of the Rick's map below the venue wall: the parking lot, where Shakedown Alley is.
+const SHAKEDOWN_ROW = 18;
 const SHOW_OVER: SetPhase = { name: "Show's over", startStep: 0, endStep: 0, headyMult: 0 };
 
 // ─── The afters ───────────────────────────────────────────
@@ -799,7 +802,6 @@ function getTileActions(tile: number): string[] {
   if(tile===T.TENT) return ["rest","never_mind"];
   if(tile===T.PORTA) return ["use","never_mind"];
   if(tile===T.CROWD) return ["push","never_mind"];
-  if(tile===T.PATH) return ["work_lot","never_mind"];
   return ["never_mind"];
 }
 
@@ -970,6 +972,9 @@ export default function FestivalSurvivor() {
     setTutStep(null);
     TUTORIAL_DONE.forEach(addLog);
   },[currentPhase,tut]);
+  // A connected controller sends the same key events as the keyboard, to the game when it's up, otherwise to the page.
+  const [padConnected, setPadConnected] = useState(false);
+  useEffect(()=>startGamepad(()=>gameRef.current&&document.body.contains(gameRef.current)?gameRef.current:document.body,setPadConnected),[]);
   const [muted, setMuted] = useState(()=>{ try { return localStorage.getItem("fs-muted")==="1"; } catch(e) { return false; } });
 
   useEffect(()=>{
@@ -1325,6 +1330,7 @@ export default function FestivalSurvivor() {
       const r=runRef.current;
       const first=r&&r.venue===key&&carry?`${v.emoji} ${RUNS[key].unit} ${r.night} of ${RUN_NIGHTS} at ${v.name}. Running on ${Math.round(initStats.energy)}% energy and $${initStats.cash}.`:`🎪 Welcome to ${v.name}!`;
       const say=[first,ctlText(`Walk with the arrow keys. Space/Enter to interact, I for inventory, P to pause.`)];
+      if(key==="dicks") say.push(ctlText("🛍️ You're in the lot on Shakedown Alley. Out here, press Space to hustle for cash before you head in."));
       if(carry&&carry.headyBonus>0) say.push(`🎟️ That trade paid off: you start with +${carry.headyBonus} Heady.`);
       logSeqRef.current+=say.length;
       setLog(say.slice().reverse());
@@ -1578,6 +1584,7 @@ export default function FestivalSurvivor() {
           if(adj&&adj.tile===T.TENT){ openTent(adj.pos.x,adj.pos.y); return; }
         }
         if(adj){ setModal({type:"tile",tile:adj.tile}); return; }
+        if(venue.key==="dicks"&&posRef.current.y>=SHAKEDOWN_ROW){ openShakedown(); return; }
       }
       return;
     }
@@ -1785,15 +1792,6 @@ export default function FestivalSurvivor() {
       setStats(p=>({...p,vibe:Math.min(100,p.vibe+10)}));
       addLog("🎸 Soaked in the set. +10 vibe.");
     }
-    if(tile===T.PATH&&action==="work_lot"){
-      const earned=10+Math.floor(Math.random()*11);
-      const timeCost=6+Math.floor(Math.random()*5);
-      setStats(p=>({...p,energy:Math.max(0,p.energy-12),cash:p.cash+earned}));
-      stepRef.current+=timeCost;
-      setSteps(s=>s+timeCost);
-      sfx("coin");
-      addLog(`🎸 Worked the lot! Sold a miracle — +$${earned}, -12 energy`);
-    }
     setModal(null);
   };
 
@@ -1899,6 +1897,27 @@ export default function FestivalSurvivor() {
     }},
     {label:"🪑 Sleep in the lobby armchair",act:()=>finishAfters("lobby")},
   ]);
+
+  // ─── Shakedown Alley: the lot at Rick's, where everyone is selling something ───
+  const openShakedown = () => {
+    const hot=stepRef.current<(VENUE_SCHEDULES.dicks[0].endStep);
+    ask("🛍️","SHAKEDOWN ALLEY","Rows of blankets, coolers and hand-painted signs. Everyone out here is selling something, and everyone's buying.","#ff6b35",[
+      {label:"🧀 Sell grilled cheese ($6 supplies)",hint:"Good money, takes a while",cash:6,act:()=>{
+        if(Math.random()<0.2) applyFx({cash:-6,vibe:-5,time:6,sfx:"whistle",log:"👮 Lot security shut your stove down. No vending permit. Supplies confiscated. -$6, -5 vibe"});
+        else applyFx({cash:19,energy:-10,time:10,sfx:"coin",log:"🧀 Sold five grilled cheese at $5 a pop. You smell like butter. +$19"});
+      }},
+      {label:"🎨 Sell stickers",hint:"Hit or miss",act:()=>{
+        if(Math.random()<0.12) applyFx({vibe:8,energy:-6,time:8,log:"💎 A guy pays for a sticker with a single, very nice crystal. No cash, but it's a great crystal. +8 vibe"});
+        else { const n=4+Math.floor(Math.random()*19); applyFx({cash:n,energy:-6,time:8,sfx:"coin",log:`🎨 Sold a stack of stickers with a fish in sunglasses on them. +$${n}`}); }
+      }},
+      {label:"🥤 Sell cold waters ($4 a pack)",hint:hot?"Everyone's thirsty before the show":"Slower once the show starts",cash:4,act:()=>{
+        const n=hot?16:7;
+        applyFx({cash:n-4,energy:-4,time:6,sfx:"coin",log:`🥤 "Cold water, one dollar!" Sold out. +$${n-4}`});
+      }},
+      {label:"👕 Buy a lot shirt ($25)",hint:"+15 vibe",cash:25,act:()=>applyFx({cash:-25,vibe:15,sfx:"coin",log:"👕 You now own a shirt with a fish wearing sunglasses on it. It's perfect. +15 vibe"})},
+      nevermind,
+    ]);
+  };
 
   // ─── The campground afters ───
   const WRONG_TENTS: (()=>void)[] = [
@@ -2937,7 +2956,6 @@ export default function FestivalSurvivor() {
                     action==="rest"?["⛺ REST (+25 energy)","#9933ff"]:
                     action==="use"?["🚽 USE IT (+5 energy)","#888"]:
                     action==="push"?["🤘 PUSH TO RAIL (+20 vibe, -10 energy)","#00ff88"]:
-                    action==="work_lot"?["🎸 WORK THE LOT ($10-20, -energy)","#ff6b35"]:
                     ["NEVER MIND [ESC]","#333"];
                   return (
                     <button key={action} onClick={()=>{setModalCursor(i);if(isNM) setModal(null); else handleTileInteract(action);}}
@@ -3120,12 +3138,13 @@ export default function FestivalSurvivor() {
         )}
 
         {/* HUD HINTS */}
-        {layout==="desktop"&&<div style={{width:"100%",maxWidth:900,marginTop:4,display:"flex",justifyContent:"center",gap:16,color:"#777",fontSize:7,fontFamily:"'Press Start 2P',monospace",letterSpacing:1}}>
+        {layout==="desktop"&&<div style={{width:"100%",maxWidth:900,marginTop:4,display:"flex",flexWrap:"wrap",rowGap:6,justifyContent:"center",gap:16,color:"#777",fontSize:7,fontFamily:"'Press Start 2P',monospace",letterSpacing:1}}>
           <span>[↑↓←→] MOVE</span>
           <span>[SPC] INTERACT / NEXT</span>
           <span>[I] INVENTORY</span>
           <span>[P] PAUSE</span>
           <span>[M] {muted?"SOUND OFF":"SOUND ON"}</span>
+          {padConnected&&<span style={{color:"#8ac",flexBasis:"100%",textAlign:"center"}}>🎮 A USE · B BACK · Y BAG · START PAUSE</span>}
         </div>}
       </div>
     );

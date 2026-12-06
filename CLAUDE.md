@@ -37,6 +37,8 @@ Everything lives in **`src/App.tsx`**:
 - Browsers block audio until a user gesture, so `unlock()` is called from `initVenue` and `handleKey`
 - `VENUE_FLAVOR` gives each venue its own transpose / tempo / swing for the same songs (`Music.setVenue`)
 
+**`src/input/gamepad.ts`** — controller support through the browser Gamepad API. `startGamepad(target, onConnect)` polls pads every frame and dispatches the same `keydown`/`keyup` events the keyboard sends (to the game wrapper while it's mounted, otherwise `document.body`, so window listeners like the menus and the bathroom minigame get them too). D-pad / left stick = arrows (repeat while held: 280ms, then every 150ms; the stronger stick axis wins), A = Space, B = Escape, X = C (cut the bathroom line), Y = I (bag), Start = P, Select = M. A connected pad adds a controller hint line under the desktop key hints (`padConnected`). Test with a fake pad: override `navigator.getGamepads` in `addInitScript` and flip `buttons[i].pressed` / `axes[0]`
+
 **Deploy:** `.github/workflows/deploy.yml` builds and publishes this branch to https://digital-buddha42.github.io/festival-survivor/ on every push (`PUBLIC_URL=/festival-survivor`, `CI=false` so lint warnings don't fail the build). An older, separate version of the game lives on `claude/determined-gauss-ccv4jo`, whose own workflow also deploys to the same URL if that branch is pushed.
 
 Rendering flow in App.tsx: a `useEffect` builds `renderDataRef` (map, positions, cone tiles, current phase, newest log line), and a `requestAnimationFrame` loop calls `drawFrame(ctx, renderDataRef.current, animRef.current)`. `handleKey` sets `animRef.current.lastDir` so the player sprite faces the pressed direction even when blocked.
@@ -60,6 +62,8 @@ Every band, venue and festival in the game is a parody/knockoff name: Fysh @ Ric
 **Stats:** hydration, energy, vibe, bladder (bladder fills based on what you consume), headyPoints (accrued in stage zone during active phases)
 
 **Other systems:** cash earning, rep, set streak multiplier, crew shield mechanic, strikes system
+
+**Shakedown Alley (Rick's):** in the parking lot (rows `>= SHAKEDOWN_ROW`, below the venue wall) pressing Space with nothing adjacent opens `openShakedown()`, a choice window: sell grilled cheese ($6 supplies, +$19, 20% chance lot security shuts you down), sell stickers ($4-22, or a guy pays in a crystal), sell cold waters (better before the show), or buy a lot shirt (+15 vibe). Each costs show-clock time and some energy. (Path tiles used to have an unreachable "work the lot" action; it was removed)
 
 **Dancing:** standing still in the stage zone (≤5 tiles from a stage) for over a second ticks the show clock about once per 1.1s via `advanceClock()` (the same per-step logic walking uses: clock, zone, streak, drain, vibe). The renderer shows the player cheering on the beat (`playerDancing`) and a white pointer marks the player whenever they're on a crowd or stage tile.
 
@@ -132,9 +136,7 @@ Using a PORTA tile opens `src/ui/PortaPotty.tsx` (modal type `porta`) instead of
 - Proper multi-stage festivals: a per-stage schedule so you choose which set to catch (right now every stage plays at once)
 - Real lighting for stage-specific shows: the second/third stage band could differ from the main stage
 - Afters for the other venues (a Tantamount lobby bar, a Fiddlesticks Green parking lot), and a per-festival twist for each campground
-- A "Lot" economy at Rick's: sell grilled cheese or stickers on Shakedown Alley for cash (PATH tiles already have a `work_lot` action)
-- Persist settings (sound) and add a "reset progress" button on the venue screen
-- Gamepad support (the D-pad/A/B layout maps directly)
+- On phones, a connected controller could hide the on-screen D-pad and buttons
 
 ## Testing Tools
 Playwright test bots used during development live outside the repo (they were in the session scratchpad). The useful patterns:
