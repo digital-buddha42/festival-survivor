@@ -65,6 +65,8 @@ Every band, venue and festival in the game is a parody/knockoff name: Fysh @ Ric
 
 **Shakedown Alley (Rick's):** in the parking lot (rows `>= SHAKEDOWN_ROW`, below the venue wall) pressing Space with nothing adjacent opens `openShakedown()`, a choice window: sell grilled cheese ($6 supplies, +$19, 20% chance lot security shuts you down), sell stickers ($4-22, or a guy pays in a crystal), sell cold waters (better before the show), or buy a lot shirt (+15 vibe). Each costs show-clock time and some energy. (Path tiles used to have an unreachable "work the lot" action; it was removed)
 
+**Festival lineups (Bananaroo, Low Sierra, Rockskilde):** `FEST_LINEUPS[key]` gives each stage (`name`, `short`, an `at` tile inside its stage block, `sets` of `{band,start,end,heady,headliner?}`) its own schedule; sets clash on purpose. `pickStage()` decides which stage you're "at" (nearest, with hysteresis so it doesn't flicker halfway) and `currentPhase` becomes that stage's `stagePhase()` (live set, "Pre-show", "Changeover" or "Stage's done", with `stage`, a unique `id` for once-per-set surprises, and a corner `label` like "NEXT IN 12: MO'."), so Heady, music, banners and chatter all follow the stage you're at. The renderer gets `RenderData.stages` (indexed like `stageRegions(map)`) and lights, crowds and bands each stage on its own, with a neon stage-name sign. Desktop sidebar has a LINEUP panel; phones list each stage in the stat strip. The venue's `VENUE_SCHEDULES` entry still sets the night length, so keep its last `endStep` equal to the last set's end
+
 **Dancing:** standing still in the stage zone (≤5 tiles from a stage) for over a second ticks the show clock about once per 1.1s via `advanceClock()` (the same per-step logic walking uses: clock, zone, streak, drain, vibe). The renderer shows the player cheering on the beat (`playerDancing`) and a white pointer marks the player whenever they're on a crowd or stage tile.
 
 **Concert attendance mechanic:** `SetPhase` defines named show phases (Pre-show, Opener, Headliner) with `startStep`, `endStep`, `headyMult`, `surpriseChance`, `isHeadliner`. `VENUE_SCHEDULES` maps venue key → `SetPhase[]`. `distToNearestStage()` and `calcPositionQuality()` are module-level helpers. Key state: `headyPoints`, `currentPhase`, `arrivalStep`, `inStageZone`, `positionQuality`. All have paired refs to avoid stale closures in `useEffect([steps])`. Arrival timing bonus fires once when headliner starts if player was already in zone. Boredom events trigger at 50 pre-show zone steps, then every 20 after. Surprise events fire once per phase keyed by `phase.startStep` using `surpriseFiredRef`. Win screen shows heady score with 5-tier rating.
@@ -133,8 +135,7 @@ Using a PORTA tile opens `src/ui/PortaPotty.tsx` (modal type `porta`) instead of
 
 ### Ideas for next time
 - Every venue except The Rusty Nail (the tutorial) is now a large hand-drawn map. When editing maps, keep dealers away from bathrooms, water, vendors and tents: next to a dealer, the dealer window wins over the tile you meant to use
-- Proper multi-stage festivals: a per-stage schedule so you choose which set to catch (right now every stage plays at once)
-- Real lighting for stage-specific shows: the second/third stage band could differ from the main stage
+- Stage-specific bands: side-stage bands reuse the opener sprites; give each lineup band its own look
 - Afters for the other venues (a Tantamount lobby bar, a Fiddlesticks Green parking lot), and a per-festival twist for each campground
 - On phones, a connected controller could hide the on-screen D-pad and buttons
 

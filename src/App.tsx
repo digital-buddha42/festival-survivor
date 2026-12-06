@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, useRef } from "react";
-import { drawFrame, createAnim, messagesIdle, messageShowing, advanceMessage, visibleFanTiles, tentColor, AnimState, RenderData, RenderSpot, CANVAS_W, CANVAS_H, MOBILE_CANVAS_W, MOBILE_CANVAS_H } from "./pixel/renderer";
+import { drawFrame, createAnim, messagesIdle, messageShowing, advanceMessage, visibleFanTiles, tentColor, stageRegions, AnimState, RenderData, RenderSpot, StageShow, Region, CANVAS_W, CANVAS_H, MOBILE_CANVAS_W, MOBILE_CANVAS_H } from "./pixel/renderer";
 import { Music, Sfx } from "./audio/music";
 import PortaPotty, { PortaResult } from "./ui/PortaPotty";
 import TitleScene from "./ui/TitleScene";
@@ -184,7 +184,7 @@ const VENUES = {
     name:"Low Sierra Music Fest",tier:2,location:"The Foothills, CA",emoji:"🎪",
     difficulty:2,heat:85,repReward:60,
     desc:"First real camping fest. You're not ready.",
-    bands:["mo'.","Leftover Halibut","The Jam Sandwich"],
+    bands:["The Jam Sandwich","mo'.","Leftover Halibut","Cousin Banjo"],
     map:parseMap([
       "##################################",
       "#..SSSSSSSSSS........SSSSSS......#",
@@ -214,7 +214,7 @@ const VENUES = {
     name:"Bananaroo",tier:3,location:"Middle of Nowhere, TN",emoji:"🌻",
     difficulty:3,heat:95,repReward:80,
     desc:"4 days of music in the Tennessee heat.",
-    bands:["Fysh","The Mozzarella Stick Situation","mo'.","Moderate Panic"],
+    bands:["Fysh","The Mozzarella Stick Situation","mo'.","Moderate Panic","DJ Sunburn","Sweet Tea Disco"],
     map:parseMap([
       "####################################",
       "#..TT..TT....SSSSSSSSSS....TT..TT..#",
@@ -286,7 +286,7 @@ const VENUES = {
     name:"Rockskilde Festival",tier:4,location:"Somewhere in Denmark",emoji:"🇩🇰",
     difficulty:4,heat:65,repReward:100,
     desc:"8 days in Denmark — survive the mud!",
-    bands:["Radiohat","The Regional","The Cave Dwellers"],
+    bands:["Radiohat","The Regional","The Cave Dwellers","Viking Disco","Fjord Focus","Herring & the Pickles"],
     map:parseMap([
       "########################################",
       "#..SSSSSSSS.........SSSSS.......SSSS...#",
@@ -377,6 +377,10 @@ interface SetPhase {
   headyMult: number;
   surpriseChance?: number;
   isHeadliner?: boolean;
+  /** Festivals: which stage this set is on, a unique id for once-per-set events, and the corner label. */
+  stage?: string;
+  id?: number;
+  label?: string;
 }
 
 interface BoredomEventDef {
@@ -449,6 +453,82 @@ const VENUE_SCHEDULES: Record<string, SetPhase[]> = {
     {name:"Headliner",startStep:75,endStep:190,headyMult:1.6,surpriseChance:0.25,isHeadliner:true},
   ],
 };
+
+// ─── Festival lineups: every stage runs its own schedule, so you pick which sets to catch ───
+interface StageSet { band: string; start: number; end: number; heady: number; headliner?: boolean; }
+interface FestStage { name: string; short: string; at: { x: number; y: number }; sets: StageSet[]; }
+const FEST_LINEUPS: Record<string, FestStage[]> = {
+  smallFest: [
+    { name: "MAIN STAGE", short: "MAIN", at: { x: 5, y: 1 }, sets: [
+      { band: "Leftover Halibut", start: 20, end: 55, heady: 0.7 },
+      { band: "The Jam Sandwich", start: 85, end: 150, heady: 1.4, headliner: true },
+    ] },
+    { name: "GRANDSTAND", short: "GRAND", at: { x: 22, y: 1 }, sets: [
+      { band: "mo'.", start: 50, end: 85, heady: 0.9 },
+      { band: "Cousin Banjo", start: 115, end: 145, heady: 0.8 },
+    ] },
+  ],
+  bonnaroo: [
+    { name: "MAIN STAGE", short: "MAIN", at: { x: 15, y: 1 }, sets: [
+      { band: "Moderate Panic", start: 30, end: 70, heady: 0.8 },
+      { band: "The Mozzarella Stick Situation", start: 95, end: 130, heady: 1.1 },
+      { band: "Fysh", start: 140, end: 180, heady: 1.6, headliner: true },
+    ] },
+    { name: "SIDE TENT", short: "TENT", at: { x: 4, y: 14 }, sets: [
+      { band: "Sweet Tea Disco", start: 15, end: 45, heady: 0.6 },
+      { band: "mo'.", start: 60, end: 100, heady: 1.0 },
+      { band: "DJ Sunburn", start: 125, end: 160, heady: 0.9 },
+    ] },
+  ],
+  roskilde: [
+    { name: "TANGERINE STAGE", short: "TANGERINE", at: { x: 4, y: 1 }, sets: [
+      { band: "The Regional", start: 40, end: 85, heady: 0.9 },
+      { band: "Radiohat", start: 125, end: 190, heady: 1.7, headliner: true },
+    ] },
+    { name: "THE TENT", short: "TENT", at: { x: 21, y: 1 }, sets: [
+      { band: "Herring & the Pickles", start: 20, end: 55, heady: 0.6 },
+      { band: "The Cave Dwellers", start: 85, end: 125, heady: 1.2 },
+    ] },
+    { name: "THE SHED", short: "SHED", at: { x: 33, y: 1 }, sets: [
+      { band: "Fjord Focus", start: 55, end: 90, heady: 0.8 },
+      { band: "Viking Disco", start: 140, end: 180, heady: 1.0 },
+    ] },
+  ],
+};
+const lineupFor = (key: string | null | undefined) => (key && FEST_LINEUPS[key]) || null;
+// Index of each lineup stage in the renderer's stage regions (the block of stage tiles its anchor sits in).
+function lineupRegions(map: number[][], lineup: FestStage[]): Region[] {
+  const regions = stageRegions(map);
+  return lineup.map(st => regions.filter(r => st.at.x >= r.x0 && st.at.x <= r.x1 && st.at.y >= r.y0 && st.at.y <= r.y1)[0] || regions[0]);
+}
+function distToRegion(r: Region, x: number, y: number): number {
+  return Math.abs(Math.max(r.x0, Math.min(r.x1, x)) - x) + Math.abs(Math.max(r.y0, Math.min(r.y1, y)) - y);
+}
+// The stage you're "at": the closest one, but only switch once you're clearly nearer another (no flicker halfway).
+function pickStage(map: number[][], lineup: FestStage[], cur: number, x: number, y: number): number {
+  const d = lineupRegions(map, lineup).map(r => distToRegion(r, x, y));
+  let best = 0;
+  d.forEach((v, i) => { if (v < d[best]) best = i; });
+  return best !== cur && (d[best] <= 5 || d[best] + 3 < d[cur]) ? best : cur;
+}
+const setUp = (s: string) => s.toUpperCase();
+// What one stage is doing at this step of the show clock.
+function stagePhase(stage: FestStage, idx: number, step: number): SetPhase {
+  let i = 0;
+  while (i < stage.sets.length && stage.sets[i].end <= step) i++;
+  const set = stage.sets[i], prev = stage.sets[i - 1];
+  if (set && step >= set.start) return {
+    name: set.band, sub: `ON THE ${stage.name}`, startStep: set.start, endStep: set.end, headyMult: set.heady,
+    isHeadliner: set.headliner, surpriseChance: set.headliner ? 0.25 : 0.15, stage: stage.name, id: set.start * 10 + idx,
+    label: `♪ ${setUp(set.band)}`,
+  };
+  if (!set) return { name: "Stage's done", sub: `${stage.name} IS DONE FOR THE DAY`, startStep: prev ? prev.end : 0, endStep: 9999, headyMult: 0, stage: stage.name, label: `${stage.short}: DONE` };
+  return {
+    name: prev ? "Changeover" : "Pre-show", sub: `NEXT ON THE ${stage.name}: ${setUp(set.band)}`, startStep: prev ? prev.end : 0, endStep: set.start,
+    headyMult: 0, stage: stage.name, label: `NEXT IN ${set.start - step}: ${setUp(set.band)}`,
+  };
+}
+const samePhase = (a: SetPhase | null, b: SetPhase | null) => a === b || (!!a && !!b && a.name === b.name && a.startStep === b.startStep && a.stage === b.stage && a.label === b.label);
 
 function nightEnd(key: string): number {
   const sch = VENUE_SCHEDULES[key];
@@ -919,6 +999,8 @@ export default function FestivalSurvivor() {
   const stepsInPreShowZoneRef = useRef(0);
   const lastBoredomStepRef = useRef(0);
   const surpriseFiredRef = useRef<Set<number>>(new Set());
+  // Festivals: index (into the venue's lineup) of the stage you're at.
+  const stageIdxRef = useRef(0);
   const headlinerBonusAppliedRef = useRef(false);
   const crewShieldRef = useRef(false);
   const modalRef = useRef<Modal | null>(null);
@@ -1027,6 +1109,18 @@ export default function FestivalSurvivor() {
   useEffect(()=>{ setModalCursor(0); },[modal]);
   useEffect(()=>{ setInventoryCursor(0); },[showInventory]);
 
+  // Festivals: what every stage is doing, indexed like the renderer's stage regions.
+  const stageShows = (key: string, map: number[][], step: number): StageShow[]|undefined => {
+    const lineup=lineupFor(key); if(!lineup) return undefined;
+    const over=step>=nightEnd(key);
+    const regions=stageRegions(map), at=lineupRegions(map,lineup);
+    return regions.map(r=>{
+      const i=at.indexOf(r); if(i<0) return {phase:null,progress:0,name:""};
+      const ph=over?SHOW_OVER:stagePhase(lineup[i],i,step);
+      const prog=ph.endStep>ph.startStep&&ph.endStep<9999?Math.max(0,Math.min(1,(step-ph.startStep)/(ph.endStep-ph.startStep))):1;
+      return {phase:ph,progress:prog,name:lineup[i].name};
+    });
+  };
   const phaseProgressNow = () => currentPhase?Math.max(0,Math.min(1,(steps-currentPhase.startStep)/Math.max(1,currentPhase.endStep-currentPhase.startStep))):0;
 
   // Standing still in the glow means you're dancing: the show clock keeps ticking about once a second.
@@ -1059,13 +1153,13 @@ export default function FestivalSurvivor() {
     else if(w&&Math.random()<0.3) say={x:w.x,y:w.y,text:pick(WOOK_CHATTER)};
     else if(g&&Math.random()<0.2) say={x:g.x,y:g.y,text:pick(GUARD_CHATTER)};
     else if(Math.random()<0.09){
-      const fans=visibleFanTiles(venue.map,currentPhase,phaseProgressNow()).filter(f=>near(f,2)&&!(f.x===playerPos.x&&f.y===playerPos.y));
+      const fans=visibleFanTiles(venue.map,currentPhase,phaseProgressNow(),stageShows(venue.key,venue.map,steps)).filter(f=>near(f,2)&&!(f.x===playerPos.x&&f.y===playerPos.y));
       if(fans.length){
         const f=fans[Math.floor(Math.random()*fans.length)];
         const live=!!currentPhase&&currentPhase.headyMult>0;
         const pool=stats.hydration<30?FAN_CHATTER.parched:bladder>75?FAN_CHATTER.potty:buzz>=70?FAN_CHATTER.cosmic
           :currentPhase===SHOW_OVER?FAN_CHATTER.over:live?FAN_CHATTER.live
-          :currentPhase&&/break/i.test(currentPhase.name)?FAN_CHATTER.setbreak:FAN_CHATTER.preshow;
+          :currentPhase&&/break|changeover/i.test(currentPhase.name)?FAN_CHATTER.setbreak:FAN_CHATTER.preshow;
         say={x:f.x,y:f.y,text:pick(pool)};
       }
     }
@@ -1090,6 +1184,7 @@ export default function FestivalSurvivor() {
     if(tentPin&&isFestAfters(venue?.key)) targets.push(tentPin);
     const span=currentPhase?Math.max(1,currentPhase.endStep-currentPhase.startStep):1;
     renderDataRef.current={
+      stages:venue?stageShows(venue.key,venue.map,steps):undefined,
       venueKey:venue?.key??null, map:venue?.map??null, playerPos, guards, wooks, dealers,
       avatarId:avatar?.id??"dreads", coneSet:cs, phase:currentPhase,
       phaseProgress:currentPhase?Math.max(0,Math.min(1,(steps-currentPhase.startStep)/span)):0,
@@ -1291,6 +1386,7 @@ export default function FestivalSurvivor() {
     stepsInPreShowZoneRef.current=0;
     lastBoredomStepRef.current=0;
     surpriseFiredRef.current=new Set();
+    stageIdxRef.current=0;
     headlinerBonusAppliedRef.current=false;
     setModal(null);
     setShowInventory(false);
@@ -1330,6 +1426,7 @@ export default function FestivalSurvivor() {
       const r=runRef.current;
       const first=r&&r.venue===key&&carry?`${v.emoji} ${RUNS[key].unit} ${r.night} of ${RUN_NIGHTS} at ${v.name}. Running on ${Math.round(initStats.energy)}% energy and $${initStats.cash}.`:`🎪 Welcome to ${v.name}!`;
       const say=[first,ctlText(`Walk with the arrow keys. Space/Enter to interact, I for inventory, P to pause.`)];
+      if(lineupFor(key)) say.push(ctlText(`🗓️ Every stage runs its own lineup${getLayout()==="desktop"?" (see LINEUP on the right)":" (strip under the screen)"}. Sets clash, so pick which ones to catch. ${lineupFor(key)![0].sets.filter(x=>x.headliner).map(x=>x.band)[0]} closes the ${lineupFor(key)![0].name.toLowerCase()}.`));
       if(key==="dicks") say.push(ctlText("🛍️ You're in the lot on Shakedown Alley. Out here, press Space to hustle for cash before you head in."));
       if(carry&&carry.headyBonus>0) say.push(`🎟️ That trade paid off: you start with +${carry.headyBonus} Heady.`);
       logSeqRef.current+=say.length;
@@ -2260,10 +2357,17 @@ export default function FestivalSurvivor() {
     const schedule=VENUE_SCHEDULES[venue.key];
     if(!schedule) return;
     const end=nightEnd(venue.key);
-    const phase=steps>=end?(isAftersKey(venue.key)?schedule[schedule.length-1]:SHOW_OVER):(schedule.find(p=>steps>=p.startStep&&steps<p.endStep)||null);
+    const lineup=lineupFor(venue.key);
+    let phase: SetPhase|null;
+    if(steps>=end) phase=isAftersKey(venue.key)?schedule[schedule.length-1]:SHOW_OVER;
+    else if(lineup){
+      stageIdxRef.current=pickStage(venue.map,lineup,stageIdxRef.current,playerPos.x,playerPos.y);
+      phase=stagePhase(lineup[stageIdxRef.current],stageIdxRef.current,steps);
+    } else phase=schedule.find(p=>steps>=p.startStep&&steps<p.endStep)||null;
+    if(samePhase(currentPhaseRef.current,phase)) return;
     setCurrentPhase(phase);
     currentPhaseRef.current=phase;
-  },[steps,venue]);
+  },[steps,venue,playerPos]);
 
   // Heady accrual, arrival bonus, boredom, surprise events
   useEffect(()=>{
@@ -2330,9 +2434,10 @@ export default function FestivalSurvivor() {
     }
 
     // Surprise events — once per phase, based on surpriseChance
-    if(phase&&phase.surpriseChance&&!surpriseFiredRef.current.has(phase.startStep)&&(!isAftersKey(venue.key)||inZone)){
+    const surpriseKey=phase?(phase.id??phase.startStep):0;
+    if(phase&&phase.surpriseChance&&!surpriseFiredRef.current.has(surpriseKey)&&(!(isAftersKey(venue.key)||phase.stage)||inZone)){
       if(Math.random()<phase.surpriseChance){
-        surpriseFiredRef.current.add(phase.startStep);
+        surpriseFiredRef.current.add(surpriseKey);
         const isOpener=!phase.isHeadliner&&phase.headyMult>0;
         const pool=isOpener?OPENER_SURPRISES:HEADLINER_SURPRISES;
         const ev=pool[Math.floor(Math.random()*pool.length)];
@@ -2721,6 +2826,11 @@ export default function FestivalSurvivor() {
           {crewShield&&<span style={{color:"#9933ff"}}>🛡️ SHIELD</span>}
           <span>{isAfters?`🕐 ${aftersClock(steps)}`:`${steps}/${nightEnd(venue.key)}`}</span>
           {isAfters&&myTentRef.current&&<span style={{color:"#f8e070"}}>⛺ {myTentRef.current.camp} · {myTentRef.current.color.toUpperCase()}</span>}
+          {lineupFor(venue.key)&&steps<nightEnd(venue.key)&&lineupFor(venue.key)!.map((st,i)=>{
+            const ph=stagePhase(st,i,steps), live=ph.headyMult>0;
+            const next=st.sets.filter(x=>x.start>steps)[0];
+            return <span key={st.name} style={{color:live?"#00ff88":"#8090c0"}}>{st.short}: {live?"♪ "+ph.name:next?`${next.band} in ${next.start-steps}`:"done"}</span>;
+          })}
         </div>
       </div>
     );
@@ -2845,7 +2955,10 @@ export default function FestivalSurvivor() {
                     {myTentRef.current&&<div style={{color:"#f8e070",fontSize:7}}>⛺ Your tent: Camp {myTentRef.current.camp}, {myTentRef.current.color}</div>}</>
                   : <div style={{color:"#555",fontSize:7}}>show clock: {steps}/{nightEnd(venue.key)}</div>}
                 {buzz>=15&&<div style={{color:buzz<40?"#f0e080":buzz<70?"#ffa050":"#ff70f0",fontSize:7}}>🍺 {buzzLabel(buzz)}</div>}
-                {currentPhase&&<div style={{color:"#aa44ff",fontSize:7}}>
+                {currentPhase&&lineupFor(venue.key)&&<div style={{color:"#aa44ff",fontSize:7}}>
+                  📍 {currentPhase.stage?currentPhase.stage.toLowerCase().replace(/^\w|\s\w/g,c=>c.toUpperCase()):"Stage"}: {currentPhase.headyMult>0?"🎸 "+currentPhase.name:currentPhase.name}
+                </div>}
+                {currentPhase&&!lineupFor(venue.key)&&<div style={{color:"#aa44ff",fontSize:7}}>
                   {currentPhase.isHeadliner?"🎸 "+currentPhase.name+" in progress":
                    currentPhase.headyMult>0?"🎵 Opener: "+currentPhase.name:
                    "⏳ "+currentPhase.name}
@@ -2855,6 +2968,22 @@ export default function FestivalSurvivor() {
                 </div>}
               </div>
             </div>
+            {lineupFor(venue.key)&&<div style={{background:"#111",border:"1px solid #222",padding:10}}>
+              <div style={{color:"#666",fontSize:7,marginBottom:8,letterSpacing:2}}>LINEUP</div>
+              {lineupFor(venue.key)!.map((st,i)=>(
+                <div key={st.name} style={{marginBottom:8}}>
+                  <div style={{color:i===stageIdxRef.current?"#ffd84a":"#8090c0",fontSize:7,marginBottom:4}}>{i===stageIdxRef.current?"▶ ":""}{st.name}</div>
+                  {st.sets.map(set=>{
+                    const live=steps>=set.start&&steps<set.end, done=steps>=set.end;
+                    return <div key={set.band} style={{display:"flex",justifyContent:"space-between",gap:6,fontSize:6,lineHeight:1.9,color:live?"#00ff88":done?"#444":"#aaa"}}>
+                      <span>{live?"♪ ":""}{set.band}{set.headliner?" 👑":""}</span>
+                      <span style={{whiteSpace:"nowrap"}}>{live?"LIVE":done?"done":`in ${set.start-steps}`}</span>
+                    </div>;
+                  })}
+                </div>
+              ))}
+              <div style={{color:"#555",fontSize:6,lineHeight:1.8}}>Stages clash. Pick your sets: bigger sets pay more Heady. 👑 closes the night.</div>
+            </div>}
             <div style={{background:"#111",border:"1px solid #222",padding:10}}>
               <div style={{color:"#666",fontSize:7,marginBottom:6,letterSpacing:2}}>MAP KEY</div>
               {isAfters&&<div style={{color:"#d0a0ff",fontSize:6,lineHeight:1.8,marginBottom:8}}>{isFestAfters(venue.key)?"🪧 Walk into a tent to check if it's yours. Walk into signs and campfires to visit":"🚪 Walk into a neon door or sign to go in"}</div>}

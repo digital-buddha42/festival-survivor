@@ -16,7 +16,9 @@ export const MOBILE_CANVAS_W = 10 * N * SCALE;
 export const MOBILE_CANVAS_H = 9 * N * SCALE;
 const BEAT = 28;
 
-export interface RenderPhase { name: string; headyMult: number; isHeadliner?: boolean; sub?: string; }
+export interface RenderPhase { name: string; headyMult: number; isHeadliner?: boolean; sub?: string; /** Replaces the corner label, e.g. "♪ MO'. · MAIN STAGE". */ label?: string; }
+/** What one stage is doing right now, at festivals where every stage runs its own schedule. */
+export interface StageShow { phase: RenderPhase | null; progress: number; name: string; }
 /** A door or signpost you bump into on the afters map, with a neon label. */
 export interface RenderSpot { x: number; y: number; kind: "door" | "sign" | "fire"; label: string; color: string; }
 export interface RenderData {
@@ -46,6 +48,8 @@ export interface RenderData {
   dawn?: number;
   /** What to press to continue a message, e.g. "SPACE" or "TAP A". */
   nextHint?: string;
+  /** Per-stage shows, indexed like stageRegions(map). Without it every stage follows `phase`. */
+  stages?: StageShow[];
 }
 
 interface Actor { x: number; y: number; dir: Dir; walk: number; moving: boolean; }
@@ -630,8 +634,8 @@ function drawSpotLabels(ctx: CanvasRenderingContext2D, spots: RenderSpot[], camX
 
 // ─── per-map derived data ───────────────────────────────────
 
-interface Region { x0: number; y0: number; x1: number; y1: number; }
-interface Fan { x: number; y: number; tx: number; ty: number; dir: Dir; look: Look; s1: number; s2: number; s3: number; }
+export interface Region { x0: number; y0: number; x1: number; y1: number; }
+interface Fan { x: number; y: number; tx: number; ty: number; dir: Dir; look: Look; s1: number; s2: number; s3: number; stage: number; }
 interface MapInfo { regions: Region[]; fans: Fan[]; glows: { x: number; y: number; color: string; r: number }[]; }
 const mapInfoCache = new WeakMap<number[][], MapInfo>();
 
@@ -658,15 +662,15 @@ function mapInfo(map: number[][]): MapInfo {
     regions.push(r);
   }
 
-  const nearestStageDir = (x: number, y: number): Dir => {
-    let best = 1e9, bdx = 0, bdy = -1;
-    for (const r of regions) {
+  const nearestStage = (x: number, y: number): { dir: Dir; idx: number } => {
+    let best = 1e9, bdx = 0, bdy = -1, idx = 0;
+    regions.forEach((r, i) => {
       const sx = Math.max(r.x0, Math.min(r.x1, x)), sy = Math.max(r.y0, Math.min(r.y1, y));
       const d = Math.abs(sx - x) + Math.abs(sy - y);
-      if (d < best) { best = d; bdx = sx - x; bdy = sy - y; }
-    }
-    if (Math.abs(bdy) >= Math.abs(bdx)) return bdy > 0 ? "down" : "up";
-    return bdx > 0 ? "right" : "left";
+      if (d < best) { best = d; bdx = sx - x; bdy = sy - y; idx = i; }
+    });
+    const dir: Dir = Math.abs(bdy) >= Math.abs(bdx) ? (bdy > 0 ? "down" : "up") : (bdx > 0 ? "right" : "left");
+    return { dir, idx };
   };
 
   const fans: Fan[] = [];
@@ -675,10 +679,11 @@ function mapInfo(map: number[][]): MapInfo {
     const t = map[y][x];
     const edge = t === T.GRASS && (isCrowd(x + 1, y) || isCrowd(x - 1, y) || isCrowd(x, y + 1) || isCrowd(x, y - 1));
     if (t !== T.CROWD && !(edge && hash(x, y, 11) < 0.35)) continue;
+    const ns = nearestStage(x, y);
     fans.push({
       x: x * N + Math.round(hash(x, y, 1) * 6) - 3, y: y * N + Math.round(hash(x, y, 2) * 4) - 5,
-      tx: x, ty: y, dir: nearestStageDir(x, y), look: fanLooks[Math.floor(hash(x, y, 5) * fanLooks.length)],
-      s1: hash(x, y, 6), s2: hash(x, y, 8), s3: hash(x, y, 10),
+      tx: x, ty: y, dir: ns.dir, look: fanLooks[Math.floor(hash(x, y, 5) * fanLooks.length)],
+      s1: hash(x, y, 6), s2: hash(x, y, 8), s3: hash(x, y, 10), stage: ns.idx,
     });
   }
 
@@ -694,6 +699,16 @@ function mapInfo(map: number[][]): MapInfo {
   mapInfoCache.set(map, info);
   return info;
 }
+
+/** Each connected block of stage tiles, in row-major order of its first tile. */
+export function stageRegions(map: number[][]): Region[] { return mapInfo(map).regions; }
+
+// What a given stage shows: its own schedule at festivals, otherwise the venue's one phase.
+function showAt(data: RenderData, i: number): { phase: RenderPhase | null; progress: number } {
+  const st = data.stages && data.stages[i];
+  return st ? st : { phase: data.phase, progress: data.phaseProgress };
+}
+const isLive = (ph: RenderPhase | null) => !!ph && ph.headyMult > 0;
 
 // ─── stage dressing ─────────────────────────────────────────
 
@@ -911,7 +926,7 @@ function drawHud(ctx: CanvasRenderingContext2D, data: RenderData, anim: AnimStat
 
   const ph = data.phase;
   const live = !!ph && ph.headyMult > 0;
-  const label = data.clock ? data.clock : !ph ? "DOORS OPEN" : live ? (ph.isHeadliner ? "♪ HEADLINER LIVE" : "♪ OPENER LIVE") : ph.name.toUpperCase();
+  const label = data.clock ? data.clock : ph && ph.label ? ph.label : !ph ? "DOORS OPEN" : live ? (ph.isHeadliner ? "♪ HEADLINER LIVE" : "♪ OPENER LIVE") : ph.name.toUpperCase();
   ctx.font = `${Math.round(11 * k)}px 'Press Start 2P', monospace`;
   ctx.textBaseline = "middle";
   const lh = Math.round(36 * k);
@@ -963,9 +978,12 @@ function crowdDensity(ph: RenderPhase | null, progress: number): number {
 }
 
 /** Tiles where a crowd fan is currently drawn, so chatter only comes from someone who's actually there. */
-export function visibleFanTiles(map: number[][], phase: RenderPhase | null, progress: number): { x: number; y: number }[] {
+export function visibleFanTiles(map: number[][], phase: RenderPhase | null, progress: number, stages?: StageShow[]): { x: number; y: number }[] {
   const d = crowdDensity(phase, progress);
-  return mapInfo(map).fans.filter(f => f.s1 <= d).map(f => ({ x: f.tx, y: f.ty }));
+  return mapInfo(map).fans.filter(f => {
+    const st = stages && stages[f.stage];
+    return f.s1 <= (st ? crowdDensity(st.phase, st.progress) : d);
+  }).map(f => ({ x: f.tx, y: f.ty }));
 }
 
 // Big centered announcement when the show changes phase (a set starts, set break, show over).
@@ -1063,10 +1081,11 @@ export function drawFrame(ctx: CanvasRenderingContext2D, data: RenderData, anim:
   const frame = anim.frame;
   const beatPhase = (frame % BEAT) / BEAT;
   const beat = Math.floor(frame / BEAT);
-  const ph = data.phase;
-  const active = !!ph && ph.headyMult > 0;
-  const headliner = active && !!ph && !!ph.isHeadliner;
-  const density = crowdDensity(ph, data.phaseProgress);
+  const shows = info.regions.map((_, i) => showAt(data, i));
+  const liveAt = shows.map(sh => isLive(sh.phase));
+  const headAt = shows.map((sh, i) => liveAt[i] && !!sh.phase && !!sh.phase.isHeadliner);
+  const densAt = shows.map(sh => crowdDensity(sh.phase, sh.progress));
+  const active = liveAt.length ? liveAt.some(Boolean) : isLive(data.phase);
 
   const snap = anim.venueKey !== data.venueKey;
   if (snap) { anim.venueKey = data.venueKey; anim.actors = {}; anim.particles = []; anim.msgQueue = []; anim.msgText = null; }
@@ -1090,7 +1109,7 @@ export function drawFrame(ctx: CanvasRenderingContext2D, data: RenderData, anim:
     ctx.drawImage(tileCanvas(th, t, Math.floor(hash(x, y, 0) * 4), front), x * N, y * N);
   }
 
-  for (const r of info.regions) drawStage(ctx, r, active, headliner, frame, beatPhase);
+  info.regions.forEach((r, i) => drawStage(ctx, r, liveAt[i], headAt[i], frame, beatPhase));
   if (data.spots) data.spots.forEach(sp => drawSpotSprite(ctx, sp, th, frame));
 
   const occupied: Record<string, boolean> = {};
@@ -1102,12 +1121,13 @@ export function drawFrame(ctx: CanvasRenderingContext2D, data: RenderData, anim:
 
   const bounce = Math.max(0, 1 - beatPhase * 2.5);
   for (const f of info.fans) {
-    if (f.s1 > density || occupied[f.tx + "," + f.ty]) continue;
+    if (f.s1 > (densAt[f.stage] ?? 0.45) || occupied[f.tx + "," + f.ty]) continue;
+    const live = !!liveAt[f.stage], headliner = !!headAt[f.stage];
     if (f.x < camX - N || f.x > camX + VW || f.y < camY - N || f.y > camY + VH) continue;
     let pose: Pose = f.dir;
     let fr = 0;
     let oy = 0;
-    if (active) {
+    if (live) {
       if (f.dir === "up" && (beat + Math.floor(f.s2 * 4)) % 4 < (headliner ? 3 : 1)) pose = "cheer";
       if (f.s3 < (headliner ? 0.75 : 0.4)) oy = -Math.round(bounce * 3);
     } else if ((Math.floor(frame / 50) + Math.floor(f.s2 * 13)) % 11 === 0) fr = 1;
@@ -1124,11 +1144,11 @@ export function drawFrame(ctx: CanvasRenderingContext2D, data: RenderData, anim:
 
   ctx.save();
   ctx.globalCompositeOperation = "lighter";
-  for (const r of info.regions) {
+  info.regions.forEach((r, i) => {
     const cx = (r.x0 + r.x1 + 1) * N / 2, fy = (r.y1 + 1) * N + 18;
-    glow(ctx, cx, fy, 70, active ? "#ff8c30" : "#4060c0", active ? 0.14 + 0.08 * bounce : 0.08);
-    if (active) drawBeams(ctx, r, frame, headliner);
-  }
+    glow(ctx, cx, fy, 70, liveAt[i] ? "#ff8c30" : "#4060c0", liveAt[i] ? 0.14 + 0.08 * bounce : 0.08);
+    if (liveAt[i]) drawBeams(ctx, r, frame, headAt[i]);
+  });
   info.glows.forEach(gl => glow(ctx, gl.x, gl.y, gl.r, gl.color, 0.2));
   if (data.spots) data.spots.forEach(sp => sp.kind === "fire"
     ? glow(ctx, sp.x * N + 8, sp.y * N + 8, 42, "#ff8a30", 0.3 + 0.08 * Math.sin(frame * 0.3 + sp.y) + 0.05 * Math.sin(frame * 0.71))
@@ -1181,15 +1201,15 @@ export function drawFrame(ctx: CanvasRenderingContext2D, data: RenderData, anim:
   });
 
   if (active && !data.paused) {
-    for (const r of info.regions) {
-      if (Math.random() < (headliner ? 0.45 : 0.15)) {
+    info.regions.forEach((r, i) => {
+      if (liveAt[i] && Math.random() < (headAt[i] ? 0.45 : 0.15)) {
         anim.particles.push({
           x: r.x0 * N + Math.random() * (r.x1 - r.x0 + 1) * N, y: r.y0 * N - 2,
           vx: (Math.random() - 0.5) * 0.7, vy: -(0.6 + Math.random() * 0.8), life: 1,
           color: LED[Math.floor(Math.random() * LED.length)],
         });
       }
-    }
+    });
   }
   ctx.save();
   ctx.globalCompositeOperation = "lighter";
@@ -1205,6 +1225,9 @@ export function drawFrame(ctx: CanvasRenderingContext2D, data: RenderData, anim:
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   if (data.attract) return;
   if (data.spots) drawSpotLabels(ctx, data.spots, camX, camY, frame);
+  if (data.stages) drawSpotLabels(ctx, info.regions.map((r, i): RenderSpot => ({
+    x: (r.x0 + r.x1) / 2, y: r.y0, kind: "sign", label: data.stages && data.stages[i] ? data.stages[i].name : "", color: liveAt[i] ? "#ffd84a" : "#8090c0",
+  })), camX, camY, frame);
   drawBubbles(ctx, data, anim, camX, camY);
   drawBanner(ctx, data, anim);
   drawHud(ctx, data, anim, (player.y + 8 - camY) * SCALE);
