@@ -1,0 +1,143 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Make Your Own Game</title>
+<meta name="description" content="A no-coding guide to making your own browser game with Claude, with a copy-paste starter prompt.">
+<meta property="og:title" content="Make your own game with Claude">
+<meta property="og:description" content="No coding needed. Describe it, play it, improve it. Starter prompt included.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Press+Start+2P&family=Atkinson+Hyperlegible:wght@400;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE everyday: a friendly how-to read on a phone after a text
+   IDEA a quest card from a handheld game: a short numbered quest, then the item you take with you (the prompt)
+   PICTURE the describe → play → improve loop as three pixel cartridges
+   COLOUR night ground from Festival Survivor in dark, warm paper in light; stage-yellow, pink, green
+   TYPE Press Start 2P for headings + Atkinson Hyperlegible for reading
+   LAYOUT one centred reading column (phone first); the prompt block full width of the column with a copy button */
+:root{color-scheme:light dark;--bg:light-dark(#fbf6ec,#0d0a18);--panel:light-dark(#ffffff,#171228);--edge:light-dark(#e4d8c2,#2c2448);--ink:light-dark(#1d1830,#f4f0e6);--dim:light-dark(#5d5670,#b9b0cc);--yel:light-dark(#b07800,#ffd84a);--pink:light-dark(#d0305a,#ff5a7a);--grn:light-dark(#1d8a55,#3ee08a);--btn:light-dark(#1d1830,#ffd84a);--btnink:light-dark(#fff,#1a0a14)}
+*{box-sizing:border-box;min-width:0}
+body{background:var(--bg);color:var(--ink);font:18px/1.6 "Atkinson Hyperlegible",system-ui,sans-serif;margin:0;overflow-x:clip}
+main{max-width:680px;margin:0 auto;padding:clamp(28px,6vw,56px) max(5vw,18px,env(safe-area-inset-right,0px)) 64px max(5vw,18px,env(safe-area-inset-left,0px))}
+h1{font-family:"Press Start 2P",monospace;font-size:clamp(24px,6vw,36px);line-height:1.35;margin:0 0 16px;color:var(--pink);text-wrap:balance}
+h2{font-family:"Press Start 2P",monospace;font-size:15px;line-height:1.6;margin:40px 0 12px;color:var(--ink)}
+p{margin:0 0 14px}
+.lede{font-size:20px;color:var(--dim)}
+.loop{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin:26px 0 8px;padding:0;list-style:none}
+.loop li{background:var(--panel);border:2px solid var(--edge);border-top:8px solid var(--c);padding:12px 10px;text-align:center}
+.loop b{display:block;font:700 18px "Atkinson Hyperlegible",system-ui,sans-serif;color:var(--c);margin-bottom:4px}
+.loop span{font-size:15px;color:var(--dim);line-height:1.4;display:block}
+.step{display:grid;grid-template-columns:44px minmax(0,1fr);gap:14px;margin-top:28px}
+.num{font-family:"Press Start 2P",monospace;font-size:18px;width:44px;height:44px;display:grid;place-items:center;background:var(--yel);color:var(--btnink)}
+.step h2{margin:8px 0 10px}
+ul.say{margin:0 0 14px;padding:0;list-style:none}
+ul.say li{background:var(--panel);border:2px solid var(--edge);padding:10px 14px;margin-bottom:8px;font-size:17px}
+.tip{border-left:4px solid var(--grn);padding:4px 0 4px 14px;color:var(--dim)}
+.prompt{margin-top:44px;background:var(--panel);border:3px solid var(--ink)}
+.prompt header{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:12px 14px;border-bottom:3px solid var(--ink);flex-wrap:wrap}
+.prompt header b{font-family:"Press Start 2P",monospace;font-size:13px}
+button{font:700 16px "Atkinson Hyperlegible",system-ui,sans-serif;background:var(--btn);color:var(--btnink);border:0;padding:12px 18px;min-height:44px;cursor:pointer}
+button:focus-visible,a:focus-visible{outline:3px solid var(--pink);outline-offset:3px}
+pre{margin:0;padding:16px;white-space:pre-wrap;overflow-wrap:anywhere;font:16px/1.55 "Atkinson Hyperlegible",system-ui,sans-serif}
+pre mark{background:color-mix(in srgb,var(--yel) 25%,transparent);color:inherit;padding:0 2px}
+a{color:var(--pink)}
+.small{font-size:16px;color:var(--dim)}
+footer{margin-top:44px;padding-top:18px;border-top:2px solid var(--edge);font-size:16px;color:var(--dim)}
+@media(max-width:420px){.loop span{font-size:14px}.step{grid-template-columns:36px minmax(0,1fr);gap:10px}.num{width:36px;height:36px;font-size:15px}}
+</style>
+</head>
+<body>
+<main>
+  <h1>Make your own game</h1>
+  <p class="lede">No coding needed. You describe the game in plain English, Claude builds it, and you play it right there in the chat.</p>
+
+  <ul class="loop" aria-label="How it works">
+    <li style="--c:var(--pink)"><b>Describe</b><span>Say what you want</span></li>
+    <li style="--c:var(--yel)"><b>Play</b><span>Try it right away</span></li>
+    <li style="--c:var(--grn)"><b>Improve</b><span>Ask for one change</span></li>
+  </ul>
+  <p class="small">Then repeat. That's the whole thing.</p>
+
+  <div class="step"><div class="num">1</div><div>
+    <h2>Get set up</h2>
+    <p>Make a free account at <a href="https://claude.ai">claude.ai</a>. A laptop works best for this. There's nothing to install.</p>
+  </div></div>
+
+  <div class="step"><div class="num">2</div><div>
+    <h2>Start your game</h2>
+    <p>Copy the <a href="#prompt">starter prompt</a> at the bottom of this page into a new chat. Fill in the highlighted parts first. Claude asks a few questions, then builds a first version that appears next to the chat. Click into it and play.</p>
+  </div></div>
+
+  <div class="step"><div class="num">3</div><div>
+    <h2>Ask for one change at a time</h2>
+    <p>Small and specific works best:</p>
+    <ul class="say">
+      <li>"The player moves too fast. Slow it down by half."</li>
+      <li>"Add a water bottle you can pick up that refills thirst."</li>
+      <li>"When I lose, show what got me and a try-again button."</li>
+    </ul>
+    <p><b>Something broken?</b> Say what you did, what you expected, and what happened. A screenshot pasted into the chat helps a lot.</p>
+    <p><b>Big idea?</b> Ask first: "I want to add a night level. Thoughts before you build it?"</p>
+  </div></div>
+
+  <div class="step"><div class="num">4</div><div>
+    <h2>Save your progress</h2>
+    <p>Long chats eventually run out of room. Every so often, ask:</p>
+    <ul class="say"><li>"Write a game summary I can paste into a new chat, with every feature, then give me the full latest code."</li></ul>
+    <p>Keep both in a Google Doc. To keep going in a new chat, paste them in and say "Here's my game so far. Let's keep building."</p>
+  </div></div>
+
+  <div class="step"><div class="num">5</div><div>
+    <h2>Share it</h2>
+    <p>When you like it, use the <b>Publish</b> button on the game to get a link you can send to friends.</p>
+  </div></div>
+
+  <h2>Tips from making Festival Survivor</h2>
+  <p class="tip">Make it playable on day one: one screen, one goal, one way to lose. Add more once it's fun.</p>
+  <p class="tip">Describe the feel, not just the rules: "old Game Boy style", "cozy", "chaotic", "funny like a group chat".</p>
+  <p class="tip">Use your own life. The best parts came from real stories: bad rideshares, the wrong tent, a guy paying in crystals.</p>
+  <p class="tip">Keep names original. No real brands, bands, places or characters. Parody names are funnier anyway.</p>
+
+  <section class="prompt" id="prompt">
+    <header><b>Starter prompt</b><button type="button" id="copy">Copy prompt</button></header>
+<pre id="ptext">I want to make a small video game that runs in the browser. I don't know how to code, so please do all the coding and explain things in plain English.
+
+My game idea: <mark>[who you play, where it happens, what you're trying to do, and what goes wrong]</mark>
+
+The look and feel: <mark>[for example "cute pixel art like old Game Boy games", "cozy", "spooky", "funny"]</mark>
+
+Who will play it: <mark>[just me / friends on their phones / ...]</mark>
+
+How I'd like to work:
+1. Before building, ask me up to 5 short questions about anything unclear.
+2. Then build a small first version I can play right away in this chat: one screen, one goal, a way to win or lose, and on-screen instructions.
+3. Put everything in a single file, with keyboard controls and touch controls for phones.
+4. Use only original names, art and music. Draw the art with code (simple pixel shapes are great) so there are no image files.
+5. After each version, tell me in 2 or 3 sentences what changed and suggest 3 small things we could add next. I'll pick one.
+6. Make one change at a time, and never remove something that works unless I ask.</pre>
+  </section>
+  <p class="small" id="copied" role="status" style="margin-top:10px"></p>
+
+  <footer>
+    <p>Hooked? There's also a <a href="game-maker-skill.zip">Claude skill version</a> of this (a zip file) so Claude follows these steps in every chat without pasting the prompt. Upload it in claude.ai under Settings → Capabilities → Skills. It may need a paid plan.</p>
+    <p>Made by the person behind <a href="../">Festival Survivor</a>. Go play it for inspiration.</p>
+  </footer>
+</main>
+<script>
+{
+  const btn = document.getElementById("copy"), out = document.getElementById("copied");
+  btn.addEventListener("click", () => {
+    const text = document.getElementById("ptext").innerText;
+    const done = () => { btn.textContent = "Copied"; out.textContent = "Copied. Paste it into a new chat at claude.ai and fill in the brackets."; setTimeout(() => { btn.textContent = "Copy prompt"; }, 2500); };
+    const fallback = () => {
+      const r = document.createRange(); r.selectNodeContents(document.getElementById("ptext"));
+      const s = window.getSelection(); s.removeAllRanges(); s.addRange(r);
+      out.textContent = "Selected. Use your device's Copy, then paste it into a new chat.";
+    };
+    try { navigator.clipboard.writeText(text).then(done, fallback); } catch (e) { fallback(); }
+  });
+}
+</script>
+</body>
+</html>
