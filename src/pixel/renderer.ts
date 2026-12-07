@@ -50,7 +50,10 @@ export interface RenderData {
   nextHint?: string;
   /** Per-stage shows, indexed like stageRegions(map). Without it every stage follows `phase`. */
   stages?: StageShow[];
+  /** What the player has taken, each 0 (sober) to 1 (peak): changes how the screen looks. */
+  fx?: TripFx;
 }
+export interface TripFx { drunk: number; chill: number; trip: number; roll: number; }
 
 interface Actor { x: number; y: number; dir: Dir; walk: number; moving: boolean; }
 interface Particle { x: number; y: number; vx: number; vy: number; life: number; color: string; }
@@ -1064,6 +1067,88 @@ function drawBubbles(ctx: CanvasRenderingContext2D, data: RenderData, anim: Anim
   });
 }
 
+// ─── what you took: screen effects ──────────────────────────
+
+let postCanvas: HTMLCanvasElement | null = null;
+function copyOf(ctx: CanvasRenderingContext2D): HTMLCanvasElement {
+  const c = ctx.canvas;
+  if (!postCanvas) postCanvas = document.createElement("canvas");
+  if (postCanvas.width !== c.width || postCanvas.height !== c.height) { postCanvas.width = c.width; postCanvas.height = c.height; }
+  const g = postCanvas.getContext("2d") as CanvasRenderingContext2D;
+  g.clearRect(0, 0, c.width, c.height);
+  g.drawImage(c, 0, 0);
+  return postCanvas;
+}
+
+function sparkle(ctx: CanvasRenderingContext2D, x: number, y: number, r: number, col: string) {
+  ctx.fillStyle = col;
+  ctx.fillRect(x - r, y - 1, r * 2, 3); ctx.fillRect(x - 1, y - r, 3, r * 2);
+  ctx.fillStyle = "#ffffff"; ctx.fillRect(x - 1, y - 1, 3, 3);
+}
+
+function postFx(ctx: CanvasRenderingContext2D, fx: TripFx, frame: number, bounce: number, px0: number, py0: number) {
+  const w = ctx.canvas.width, h = ctx.canvas.height;
+  // Mushrooms: the world ripples in slow waves and the colours drift around the wheel.
+  if (fx.trip > 0.02) {
+    const src = copyOf(ctx), band = 6, amp = 7 * fx.trip;
+    for (let y = 0; y < h; y += band) {
+      const dx = Math.round(Math.sin(y * 0.018 + frame * 0.045) * amp + Math.sin(y * 0.05 - frame * 0.03) * amp * 0.4);
+      ctx.drawImage(src, 0, y, w, band, dx, y, w, band);
+    }
+    ctx.save();
+    ctx.globalCompositeOperation = "overlay";
+    const hue = (frame * 1.3) % 360;
+    const g = ctx.createLinearGradient(0, 0, w, h);
+    g.addColorStop(0, `hsla(${hue},90%,55%,${0.35 * fx.trip})`);
+    g.addColorStop(0.5, `hsla(${(hue + 120) % 360},90%,55%,${0.3 * fx.trip})`);
+    g.addColorStop(1, `hsla(${(hue + 240) % 360},90%,55%,${0.35 * fx.trip})`);
+    ctx.fillStyle = g; ctx.fillRect(0, 0, w, h);
+    ctx.restore();
+  }
+  // Booze: double vision, a ghost of the screen drifting a few pixels off.
+  if (fx.drunk > 0.25) {
+    const src = copyOf(ctx), off = Math.round((4 + 6 * Math.sin(frame * 0.05)) * fx.drunk * 3);
+    ctx.globalAlpha = 0.28 * fx.drunk;
+    ctx.drawImage(src, off, Math.round(off * 0.3));
+    ctx.globalAlpha = 1;
+  }
+  // Herbs: slow smoke drifting across a hazy green world, closing in from the edges.
+  if (fx.chill > 0.02) {
+    ctx.fillStyle = `rgba(190,220,160,${0.1 * fx.chill})`; ctx.fillRect(0, 0, w, h);
+    for (let i = 0; i < 6; i++) {
+      const t = frame * 0.004 + i * 1.7;
+      const sx = ((i * 0.37 + t * 0.12) % 1.3 - 0.15) * w, sy = h * (0.2 + 0.6 * ((i * 0.53) % 1)) + Math.sin(t * 2) * 30;
+      const r = (90 + 40 * Math.sin(t + i)) * (w / 720);
+      const g = ctx.createRadialGradient(sx, sy, 0, sx, sy, r);
+      g.addColorStop(0, `rgba(230,240,220,${0.22 * fx.chill})`); g.addColorStop(1, "rgba(230,240,220,0)");
+      ctx.fillStyle = g; ctx.fillRect(sx - r, sy - r, r * 2, r * 2);
+    }
+    const g = ctx.createRadialGradient(w / 2, h / 2, Math.min(w, h) * 0.2, w / 2, h / 2, Math.max(w, h) * 0.7);
+    g.addColorStop(0, "rgba(60,130,50,0)");
+    g.addColorStop(1, `rgba(40,100,40,${0.75 * fx.chill})`);
+    ctx.fillStyle = g; ctx.fillRect(0, 0, w, h);
+  }
+  // Powder: everything flashes warm and bright on the beat, and you sparkle.
+  if (fx.roll > 0.02) {
+    ctx.save();
+    ctx.globalCompositeOperation = "lighter";
+    ctx.fillStyle = `rgba(255,110,210,${(0.06 + 0.2 * bounce) * fx.roll})`;
+    ctx.fillRect(0, 0, w, h);
+    const g = ctx.createRadialGradient(px0, py0, 0, px0, py0, 160 * (w / 720));
+    g.addColorStop(0, `rgba(255,220,250,${0.25 * fx.roll})`); g.addColorStop(1, "rgba(255,220,250,0)");
+    ctx.fillStyle = g; ctx.fillRect(0, 0, w, h);
+    ctx.restore();
+    const k = w / 720;
+    for (let i = 0; i < 9; i++) {
+      const ph = (frame * 0.02 + i * 0.37) % 1;
+      if (ph > fx.roll) continue;
+      const ang = i * 2.4 + frame * 0.01, dist = (26 + (i * 13) % 50) * k;
+      const r = Math.round((3 + 5 * Math.sin(ph * Math.PI)) * k);
+      sparkle(ctx, Math.round(px0 + Math.cos(ang) * dist), Math.round(py0 + Math.sin(ang) * dist * 0.7 - ph * 20 * k), r, ["#80e0ff", "#ff9ae0", "#fff2a0"][i % 3]);
+    }
+  }
+}
+
 // ─── frame ──────────────────────────────────────────────────
 
 export function drawFrame(ctx: CanvasRenderingContext2D, data: RenderData, anim: AnimState) {
@@ -1097,7 +1182,9 @@ export function drawFrame(ctx: CanvasRenderingContext2D, data: RenderData, anim:
   if (snap) { anim.cam.x = tcx; anim.cam.y = tcy; }
   anim.cam.x += (tcx - anim.cam.x) * 0.2;
   anim.cam.y += (tcy - anim.cam.y) * 0.2;
-  const camX = Math.round(anim.cam.x), camY = Math.round(anim.cam.y);
+  const fx = data.fx;
+  const dk = fx ? fx.drunk : 0;
+  const camX = Math.round(anim.cam.x + Math.sin(frame * 0.031) * 7 * dk), camY = Math.round(anim.cam.y + Math.sin(frame * 0.023 + 1) * 3 * dk);
   ctx.setTransform(SCALE, 0, 0, SCALE, -camX * SCALE, -camY * SCALE);
 
   const x0 = Math.max(0, Math.floor(camX / N)), x1 = Math.min(cols - 1, Math.floor((camX + VW) / N));
@@ -1161,10 +1248,17 @@ export function drawFrame(ctx: CanvasRenderingContext2D, data: RenderData, anim:
     const parts = k.split(",");
     const cx = +parts[0], cy = +parts[1];
     if (cx < x0 || cx > x1 || cy < y0 || cy > y1) return;
+    if (fx && fx.trip > 0) {
+      // Tripping: the cones melt in and out, so security is harder to read.
+      const vis = 1 - fx.trip * (0.55 + 0.45 * Math.sin(frame * 0.07 + cx * 0.9 + cy * 0.6));
+      if (vis < 0.15) return;
+      ctx.globalAlpha = vis;
+    }
     ctx.fillStyle = "rgba(255,70,60,0.24)";
     ctx.fillRect(cx * N, cy * N, N, N);
     ctx.fillStyle = "rgba(255,220,160,0.08)";
     ctx.fillRect(cx * N + 1, cy * N + 1, N - 2, N - 2);
+    ctx.globalAlpha = 1;
   });
 
   const draws: { a: Actor; look: Look; bob: number; pose?: Pose }[] = [];
@@ -1200,6 +1294,13 @@ export function drawFrame(ctx: CanvasRenderingContext2D, data: RenderData, anim:
     px(ctx, "#fff6c0", ax + 1, ay + 1, 3, 1);
   });
 
+  if (fx && fx.roll > 0.05 && !data.paused && Math.random() < fx.roll * 0.6) {
+    anim.particles.push({
+      x: player.x + 8 + (Math.random() - 0.5) * 22, y: player.y + 2 + (Math.random() - 0.5) * 14,
+      vx: (Math.random() - 0.5) * 0.4, vy: -(0.2 + Math.random() * 0.5), life: 0.8,
+      color: ["#ffffff", "#80e0ff", "#ff9ae0", "#fff2a0"][Math.floor(Math.random() * 4)],
+    });
+  }
   if (active && !data.paused) {
     info.regions.forEach((r, i) => {
       if (liveAt[i] && Math.random() < (headAt[i] ? 0.45 : 0.15)) {
@@ -1223,6 +1324,7 @@ export function drawFrame(ctx: CanvasRenderingContext2D, data: RenderData, anim:
   ctx.restore();
 
   ctx.setTransform(1, 0, 0, 1, 0, 0);
+  if (fx) postFx(ctx, fx, frame, bounce, (player.x + 8 - camX) * SCALE, (player.y + 6 - camY) * SCALE);
   if (data.attract) return;
   if (data.spots) drawSpotLabels(ctx, data.spots, camX, camY, frame);
   if (data.stages) drawSpotLabels(ctx, info.regions.map((r, i): RenderSpot => ({

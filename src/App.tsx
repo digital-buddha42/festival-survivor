@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, useRef } from "react";
-import { drawFrame, createAnim, messagesIdle, messageShowing, advanceMessage, visibleFanTiles, tentColor, stageRegions, AnimState, RenderData, RenderSpot, StageShow, Region, CANVAS_W, CANVAS_H, MOBILE_CANVAS_W, MOBILE_CANVAS_H } from "./pixel/renderer";
+import { TripFx, drawFrame, createAnim, messagesIdle, messageShowing, advanceMessage, visibleFanTiles, tentColor, stageRegions, AnimState, RenderData, RenderSpot, StageShow, Region, CANVAS_W, CANVAS_H, MOBILE_CANVAS_W, MOBILE_CANVAS_H } from "./pixel/renderer";
 import { Music, Sfx } from "./audio/music";
 import PortaPotty, { PortaResult } from "./ui/PortaPotty";
 import TitleScene from "./ui/TitleScene";
@@ -32,6 +32,30 @@ const ITEM_BLADDER: Record<string,number> = {
 // How much each thing raises your buzz (0–100). Buzz wears off as you walk and makes aiming in the bathroom harder.
 const ITEM_BUZZ: Record<string,number> = { flask:20, herbs:15, shrooms:30, molly:25 };
 const BEER_BUZZ = 15;
+
+// ─── What's in your system: each substance has its own effect, stats and look ───
+// Levels run 0-100 and wear off a little every step. Intensity (0-1) drives both the game and the screen.
+type FxKind = keyof TripFx;
+const FX_KINDS: FxKind[] = ["drunk", "chill", "trip", "roll"];
+const FX_INFO: Record<FxKind, { name: string; emoji: string; color: string; decay: number; does: string }> = {
+  drunk: { name: "Drunk", emoji: "🍺", color: "#f0c040", decay: 1.2, does: "+50% crowd vibe. Thirstier, fuller bladder, and you stumble" },
+  chill: { name: "Chill", emoji: "🌿", color: "#7ad070", decay: 1.4, does: "Energy drains half as fast, +15% Heady. Munchies, a little paranoia" },
+  trip: { name: "Tripping", emoji: "🍄", color: "#ff70f0", decay: 0.8, does: "+50% Heady at live sets. Kicks in late, and guard cones melt away" },
+  roll: { name: "Rolling", emoji: "✨", color: "#80e0ff", decay: 1.3, does: "Energy climbs, +30% Heady. Very thirsty, then a comedown" },
+};
+const ITEM_FX: Record<string, [FxKind, number]> = { flask: ["drunk", 40], herbs: ["chill", 60], shrooms: ["trip", 75], molly: ["roll", 70] };
+const BEER_FX = 25;
+const TRIP_ONSET = 8;
+type FxState = Record<FxKind, { level: number; onset: number; peak: number }>;
+const blankFx = (): FxState => ({ drunk: { level: 0, onset: 0, peak: 0 }, chill: { level: 0, onset: 0, peak: 0 }, trip: { level: 0, onset: 0, peak: 0 }, roll: { level: 0, onset: 0, peak: 0 } });
+const fxLevel = (f: FxState, k: FxKind) => f[k].onset > 0 ? 0 : Math.min(1, f[k].level / 70);
+const fxView = (f: FxState): TripFx => ({ drunk: fxLevel(f, "drunk"), chill: fxLevel(f, "chill"), trip: fxLevel(f, "trip"), roll: fxLevel(f, "roll") });
+// What the item does once it's in you, shown in the bag and at the dealer.
+const itemDoes = (id: string) => { const f = ITEM_FX[id]; return f ? `${FX_INFO[f[0]].emoji} ${FX_INFO[f[0]].name}: ${FX_INFO[f[0]].does}` : ""; };
+const TRIP_LINES = ["The stage lights are breathing.", "Wait. Has that guy always been a tree?", "The bass is a color now. It's purple.", "Everyone here is your best friend.", "Your hands are SO interesting.", "The glowsticks are leaving trails.", "You can hear the grass."];
+const ROLL_LINES = ["Everyone here is beautiful.", "You just hugged a stranger. Twice.", "This song is the best song ever written.", "Your jaw is doing its own thing.", "You love this guy. Who is he?"];
+const DRUNK_LINES = ["Whoa. Who moved the ground?", "You stumble sideways. Smooth.", "Is it hot in here or is it the beer?"];
+const CHILL_LINES = ["Is that guard looking at you?", "Munchies. That burrito stand smells incredible.", "Everything is fine. Totally fine.", "Duuuude."];
 
 function buzzLabel(buzz: number): string {
   return buzz<15?"Sober":buzz<40?"Buzzed":buzz<70?"Drunk":"Cosmic";
@@ -976,6 +1000,9 @@ export default function FestivalSurvivor() {
   const [inventoryCursor, setInventoryCursor] = useState(0);
   const [bladder, setBladder] = useState(0);
   const [buzz, setBuzz] = useState(0);
+  const fxRef = useRef<FxState>(blankFx());
+  const [fxNow, setFxNow] = useState<TripFx>(fxView(blankFx()));
+  const lastFxLineRef = useRef(0);
   const [headyPoints, setHeadyPoints] = useState(0);
   const [currentPhase, setCurrentPhase] = useState<SetPhase | null>(null);
   const [arrivalStep, setArrivalStep] = useState<number | null>(null);
@@ -1024,6 +1051,47 @@ export default function FestivalSurvivor() {
     setBubbles(b => [...b.slice(-1), {id,x,y,text}]);
     window.setTimeout(() => setBubbles(b => b.filter(x2 => x2.id !== id)), Math.min(7000, 2600 + text.length * 70));
   };
+  // Take something: raises that effect's level. Mushrooms take a while to kick in.
+  const dose = (k: FxKind, amt: number) => {
+    const f=fxRef.current, e=f[k];
+    if(k==="trip"&&e.level<5&&e.onset===0){ e.onset=TRIP_ONSET; addLog("🍄 You ate the mushrooms. Nothing's happening yet... give it a minute."); }
+    e.level=Math.min(100,e.level+amt); e.peak=Math.max(e.peak,e.level);
+    setFxNow(fxView(f));
+  };
+  // Thoughts float over your head as a bubble so they don't stop you walking.
+  const fxThought = (lines: string[], emoji: string) => {
+    if(Date.now()-lastFxLineRef.current<9000) return;
+    lastFxLineRef.current=Date.now();
+    addBubble(posRef.current.x,posRef.current.y,`${emoji} ${lines[Math.floor(Math.random()*lines.length)]}`);
+  };
+  // One step of the show clock: everything wears off a little; powder has a comedown.
+  const tickFx = () => {
+    const f=fxRef.current;
+    FX_KINDS.forEach(k=>{
+      const e=f[k];
+      if(e.onset>0){ e.onset--; if(e.onset===0) addLog("🍄 ...oh. Oh, there it is. The ground is breathing."); return; }
+      if(e.level<=0) return;
+      e.level=Math.max(0,e.level-FX_INFO[k].decay);
+      if(e.level===0){
+        if(k==="roll"&&e.peak>=30){ setStats(p=>({...p,energy:Math.max(0,p.energy-20),vibe:Math.max(0,p.vibe-15)})); sfx("sad"); addLog("😩 The comedown hits. Everything is grey for a bit. -20 energy, -15 vibe"); }
+        e.peak=0;
+      }
+    });
+    const v=fxView(f);
+    setFxNow(v);
+    const strongest=FX_KINDS.filter(k=>v[k]>0.5).sort((a,b)=>v[b]-v[a])[0];
+    if(strongest&&Math.random()<0.12) fxThought(strongest==="trip"?TRIP_LINES:strongest==="roll"?ROLL_LINES:strongest==="drunk"?DRUNK_LINES:CHILL_LINES,FX_INFO[strongest].emoji);
+  };
+  // Using something from the bag. Buying only puts it in the bag (security can find it there).
+  const takeItem = (item: Item) => {
+    setStats(p=>{const n={...p};if(item.effect.hydration)n.hydration=Math.max(0,Math.min(100,n.hydration+item.effect.hydration));if(item.effect.energy)n.energy=Math.max(0,Math.min(100,n.energy+item.effect.energy));if(item.effect.vibe)n.vibe=Math.max(0,Math.min(100,n.vibe+item.effect.vibe));return n;});
+    const bd=ITEM_BLADDER[item.id]??0;
+    if(bd) setBladder(b=>Math.max(0,Math.min(100,b+bd)));
+    const bz=ITEM_BUZZ[item.id]??0; if(bz) setBuzz(b=>Math.min(100,b+bz));
+    addLog(`${item.emoji} Used ${item.name}`);
+    const f=ITEM_FX[item.id]; if(f) dose(f[0],f[1]);
+  };
+  if(process.env.NODE_ENV!=="production") (window as unknown as Record<string,unknown>).__fsFx = (k: FxKind, level: number) => { const e=fxRef.current[k]; e.level=level; e.onset=0; e.peak=level; setFxNow(fxView(fxRef.current)); };
   const streakRef = useRef(0);
   const [layout, setLayout] = useState<Layout>(()=>getLayout());
   const touchUiRef = useRef(false);
@@ -1193,8 +1261,9 @@ export default function FestivalSurvivor() {
       clock:isAftersKey(venue?.key)?aftersClock(steps):undefined,
       dawn:isAftersKey(venue?.key)?Math.max(0,Math.min(1,(steps-80)/45)):undefined,
       nextHint:touchUiRef.current?"TAP A":"SPACE",
+      fx:fxNow,
     };
-  },[venue,playerPos,guards,wooks,dealers,avatar,currentPhase,steps,log,modal,tut,mentorPos,bubbles,tentPin]);
+  },[venue,playerPos,guards,wooks,dealers,avatar,currentPhase,steps,log,modal,tut,mentorPos,bubbles,tentPin,fxNow]);
 
   useEffect(()=>{
     if(screen!=="game"){ cancelAnimationFrame(rafRef.current); return; }
@@ -1375,6 +1444,7 @@ export default function FestivalSurvivor() {
     setCrewShield(false);
     setBladder(0);
     setBuzz(carry?carry.buzz:0);
+    fxRef.current=blankFx(); setFxNow(fxView(fxRef.current)); lastFxLineRef.current=0;
     vibeMilestonesRef.current=new Set();
     thirstWarnedRef.current=new Set();
     const startHeady=carry&&!isAftersKey(key)?carry.headyBonus:0;
@@ -1587,7 +1657,7 @@ export default function FestivalSurvivor() {
   };
 
   const resolveHomie = (option: HomieOption) => {
-    if(option.buzz){ const bz=option.buzz; setBuzz(b=>Math.min(100,b+bz)); }
+    if(option.buzz){ const bz=option.buzz; setBuzz(b=>Math.min(100,b+bz)); dose("drunk",bz*1.6); }
     if(option.effect&&Object.keys(option.effect).length>0){
       setStats(p=>{
         const n={...p} as Record<string,number>;
@@ -1668,7 +1738,13 @@ export default function FestivalSurvivor() {
         }
         return;
       }
-      if(showInventory){ setShowInventory(false); return; }
+      if(showInventory){
+        // Enter / Space / A uses the highlighted item (the bag hint says "ENTER USE").
+        const item=inventory[inventoryCursor];
+        if(item){ takeItem(item); setInventory(p=>p.filter((_,j)=>j!==inventoryCursor)); setInventoryCursor(c=>Math.max(0,c-1)); }
+        else setShowInventory(false);
+        return;
+      }
       if(venue){
         const adj=getAdjacentTile(venue.map,posRef.current.x,posRef.current.y);
         const adjDealer=isAdjacentToDealer(posRef.current.x,posRef.current.y,dealers);
@@ -1708,11 +1784,8 @@ export default function FestivalSurvivor() {
         e.preventDefault();
         const item=inventory[inventoryCursor];
         if(item){
-          setStats(p=>{const n={...p};if(item.effect.hydration)n.hydration=Math.min(100,n.hydration+item.effect.hydration);if(item.effect.energy)n.energy=Math.min(100,n.energy+item.effect.energy);if(item.effect.vibe)n.vibe=Math.min(100,n.vibe+item.effect.vibe);return n;});
-          const bd=ITEM_BLADDER[item.id]??0;
-          if(bd) setBladder(b=>Math.max(0,Math.min(100,b+bd))); const bz=ITEM_BUZZ[item.id]??0; if(bz) setBuzz(b=>Math.min(100,b+bz));
+          takeItem(item);
           setInventory(p=>p.filter((_,j)=>j!==inventoryCursor));
-          addLog(`${item.emoji} Used ${item.name}`);
           setInventoryCursor(c=>Math.max(0,c-1));
         }
         return;
@@ -1723,9 +1796,16 @@ export default function FestivalSurvivor() {
       ArrowUp:{dx:0,dy:-1},ArrowDown:{dx:0,dy:1},ArrowLeft:{dx:-1,dy:0},ArrowRight:{dx:1,dy:0},
       w:{dx:0,dy:-1},s:{dx:0,dy:1},a:{dx:-1,dy:0},d:{dx:1,dy:0},
     };
-    const dir=dirs[e.key as keyof typeof dirs];
+    let dir=dirs[e.key as keyof typeof dirs];
     if(!dir) return;
     e.preventDefault();
+    // Drunk: sometimes your feet go somewhere else.
+    const drunkNow=fxView(fxRef.current).drunk;
+    if(drunkNow>0.4&&Math.random()<0.2*drunkNow){
+      const side=Math.random()<0.5?1:-1;
+      dir=dir.dx!==0?{dx:0,dy:side}:{dx:side,dy:0};
+      fxThought(DRUNK_LINES,"🍺");
+    }
     const dn:{[k:string]:Dir}={ArrowUp:"up",ArrowDown:"down",ArrowLeft:"left",ArrowRight:"right",w:"up",s:"down",a:"left",d:"right"};
     if(dn[e.key]) animRef.current.lastDir=dn[e.key];
     // Side effects live outside state updaters so StrictMode's double-invoke can't count a step twice.
@@ -1781,9 +1861,11 @@ export default function FestivalSurvivor() {
       const baseDrain=venue.heat>85?0.4:0.25;
       const crowdMult=atStage?1+Math.min(0.8,next/40):1;
       const showOver=showOverRef.current;
-      const hd=showOver?0:baseDrain*crowdMult;
-      const ed=showOver?0:(avatar?.id==="raver"?0.15:0.2)*crowdMult;
-      const vibeGain=atStage?0.1*mult:-0.05;
+      const fv=fxView(fxRef.current);
+      const hd=showOver?0:baseDrain*crowdMult*(1+0.5*fv.drunk+1.0*fv.roll);
+      const ed=showOver?0:(avatar?.id==="raver"?0.15:0.2)*crowdMult*(1-0.5*fv.chill)-0.3*fv.roll;
+      const vibeGain=atStage?0.1*mult*(1+0.5*fv.drunk):-0.05;
+      if(!clockFrozen) tickFx();
       setBuzz(b=>Math.max(0,b-0.25));
       if(runRef.current&&!clockFrozen){
         const filming=isInZone&&!!currentPhaseRef.current&&currentPhaseRef.current.headyMult>0;
@@ -1796,7 +1878,7 @@ export default function FestivalSurvivor() {
       setStats(p=>({
         ...p,
         hydration:Math.max(0,p.hydration-hd),
-        energy:Math.max(0,p.energy-ed),
+        energy:Math.max(0,Math.min(100,p.energy-ed)),
         vibe:Math.max(0,Math.min(100,p.vibe+vibeGain)),
       }));
       if(!clockFrozen&&venue.map[newY][newX]===T.STAGE&&ns%25<2){
@@ -1868,7 +1950,7 @@ export default function FestivalSurvivor() {
       else { sfx("bump"); addLog("😬 Not enough cash."); }
     }
     if(tile===T.VENDOR&&action==="beer"){
-      if(statsRef.current.cash>=14){ setStats(p=>({...p,vibe:Math.min(100,p.vibe+10),hydration:Math.max(0,p.hydration-10),cash:p.cash-14})); setBladder(b=>Math.min(100,b+25)); setBuzz(b=>Math.min(100,b+BEER_BUZZ)); sfx("beer"); addLog("🍺 Beer! +10 vibe, -$14 🚽↑"); }
+      if(statsRef.current.cash>=14){ setStats(p=>({...p,vibe:Math.min(100,p.vibe+10),hydration:Math.max(0,p.hydration-10),cash:p.cash-14})); setBladder(b=>Math.min(100,b+25)); setBuzz(b=>Math.min(100,b+BEER_BUZZ)); dose("drunk",BEER_FX); sfx("beer"); addLog("🍺 Beer! +10 vibe, -$14 🚽↑"); }
       else { sfx("bump"); addLog("😬 Not enough cash."); }
     }
     if(tile===T.VENDOR&&(action==="burrito"||action==="beer")) advanceTut(TUT.BAR);
@@ -1911,17 +1993,9 @@ export default function FestivalSurvivor() {
     if(statsRef.current.cash<price){ sfx("bump"); addLog("💸 Not enough cash."); return; }
     if(inventory.length>=8){ addLog("🎒 Inventory full!"); return; }
     setInventory(p=>[...p,{...item,uid:Date.now()+Math.random()}]);
-    setStats(p=>{
-      const n={...p,cash:p.cash-price};
-      if(item.effect.hydration) n.hydration=Math.min(100,n.hydration+item.effect.hydration);
-      if(item.effect.energy) n.energy=Math.min(100,n.energy+item.effect.energy);
-      if(item.effect.vibe) n.vibe=Math.min(100,n.vibe+item.effect.vibe);
-      return n;
-    });
-    const bd=ITEM_BLADDER[item.id]??0;
-    if(bd) setBladder(b=>Math.max(0,Math.min(100,b+bd))); const bz=ITEM_BUZZ[item.id]??0; if(bz) setBuzz(b=>Math.min(100,b+bz));
+    setStats(p=>({...p,cash:p.cash-price}));
     sfx("coin");
-    addLog(`${item.emoji} Bought ${item.name} for $${price}`);
+    addLog(`${item.emoji} Bought ${item.name} for $${price}. It's in your bag.`);
   };
 
   const handleSellItem = (item: Item) => {
@@ -2217,6 +2291,7 @@ export default function FestivalSurvivor() {
         {label:"✋ Hard pass",act:()=>applyFx({vibe:2,log:"✋ Good instincts. +2 vibe"})}])},
       {id:"wizard",ok:true,run:()=>ask("🧙","A WIZARD, PROBABLY","A stranger in a full wizard robe offers you a 'nightcap.' It's in a Pringles can.","#a070ff",[
         {label:"🥤 Sure, why not",act:()=>{
+          dose("trip",55);
           applyFx({buzz:30,vibe:15,hydration:-10,story:"Drank something a wizard handed me out of a Pringles can."});
           if(Math.random()<0.35) applyFx({energy:-20,log:"🧙 It was VERY strong. The street is breathing now. -20 energy"});
           else addLog("🧙 Tastes like cinnamon and bad decisions. +15 vibe");
@@ -2337,10 +2412,9 @@ export default function FestivalSurvivor() {
 
   useEffect(()=>{
     if(screen!=="game"||!venue) return;
-    const hasShrooms=inventory.some(i=>i.id==="shrooms");
-    const shroomSpike=hasShrooms&&Math.random()<0.08?8:0;
     const heatBonus=venue.heat>85?0.12:0;
-    setBladder(b=>Math.min(100,b+(0.35+heatBonus+shroomSpike)*(levelRef.current>=5?0.85:1)));
+    const boozeFill=0.35*fxView(fxRef.current).drunk;
+    setBladder(b=>Math.min(100,b+(0.35+heatBonus+boozeFill)*(levelRef.current>=5?0.85:1)));
   },[steps]);
 
   // Update position quality when player or guards change
@@ -2380,7 +2454,8 @@ export default function FestivalSurvivor() {
 
     // Heady accrual
     if(inZone&&phase&&phase.headyMult>0){
-      const gain=(pq/100)*phase.headyMult*(crewShieldRef.current?1.3:1.0)*0.5*(levelRef.current>=7?1.2:levelRef.current>=4?1.1:1);
+      const fv=fxView(fxRef.current);
+      const gain=(pq/100)*phase.headyMult*(crewShieldRef.current?1.3:1.0)*0.5*(levelRef.current>=7?1.2:levelRef.current>=4?1.1:1)*(1+0.15*fv.chill+0.5*fv.trip+0.3*fv.roll);
       setHeadyPoints(p=>{
         const nv=Math.min(100,p+gain);
         headyPointsRef.current=nv;
@@ -2822,6 +2897,7 @@ export default function FestivalSurvivor() {
         <div style={{display:"flex",gap:10,flexWrap:"wrap",fontSize:6,color:"#888",lineHeight:1.6}}>
           {inStageZone&&<span>{positionQuality>=90?"📍 SWEET SPOT":positionQuality>=55?"📍 RAIL":positionQuality>=40?"📍 GOOD SPOT":"📍 TOO FAR BACK"}</span>}
           {buzz>=15&&<span style={{color:buzz<40?"#f0e080":buzz<70?"#ffa050":"#ff70f0"}}>🍺 {buzzLabel(buzz).toUpperCase()}</span>}
+          {FX_KINDS.filter(k=>fxRef.current[k].level>0).map(k=><span key={k} style={{color:FX_INFO[k].color}}>{FX_INFO[k].emoji} {fxRef.current[k].onset>0?"COMING UP":FX_INFO[k].name.toUpperCase()}</span>)}
           {setStreak>0&&<span style={{color:"#00ff88"}}>🎸 x{streakMult}</span>}
           {crewShield&&<span style={{color:"#9933ff"}}>🛡️ SHIELD</span>}
           <span>{isAfters?`🕐 ${aftersClock(steps)}`:`${steps}/${nightEnd(venue.key)}`}</span>
@@ -2955,6 +3031,14 @@ export default function FestivalSurvivor() {
                     {myTentRef.current&&<div style={{color:"#f8e070",fontSize:7}}>⛺ Your tent: Camp {myTentRef.current.camp}, {myTentRef.current.color}</div>}</>
                   : <div style={{color:"#555",fontSize:7}}>show clock: {steps}/{nightEnd(venue.key)}</div>}
                 {buzz>=15&&<div style={{color:buzz<40?"#f0e080":buzz<70?"#ffa050":"#ff70f0",fontSize:7}}>🍺 {buzzLabel(buzz)}</div>}
+                {FX_KINDS.filter(k=>fxRef.current[k].level>0).map(k=>{
+                  const inf=FX_INFO[k], e=fxRef.current[k];
+                  return <div key={k} style={{marginTop:4}}>
+                    <div style={{display:"flex",justifyContent:"space-between",color:inf.color,fontSize:7}}><span>{inf.emoji} {e.onset>0?"Coming up...":inf.name}</span><span>{Math.round(fxNow[k]*100)}%</span></div>
+                    <div style={{height:4,background:"#222",marginTop:3}}><div style={{height:4,width:`${Math.round(e.level)}%`,background:inf.color}}/></div>
+                    <div style={{color:"#777",fontSize:6,lineHeight:1.6,marginTop:3}}>{inf.does}</div>
+                  </div>;
+                })}
                 {currentPhase&&lineupFor(venue.key)&&<div style={{color:"#aa44ff",fontSize:7}}>
                   📍 {currentPhase.stage?currentPhase.stage.toLowerCase().replace(/^\w|\s\w/g,c=>c.toUpperCase()):"Stage"}: {currentPhase.headyMult>0?"🎸 "+currentPhase.name:currentPhase.name}
                 </div>}
@@ -3040,20 +3124,12 @@ export default function FestivalSurvivor() {
                   <div style={{flex:1}}>
                     <div style={{color:"#ccc",fontSize:8}}>{item.name}</div>
                     <div style={{color:"#666",fontSize:7,marginTop:2}}>{item.desc}</div>
+                    {itemDoes(item.id)&&<div style={{color:FX_INFO[ITEM_FX[item.id][0]].color,fontSize:6,marginTop:4,lineHeight:1.6}}>{itemDoes(item.id)}</div>}
                   </div>
                   <span style={{fontSize:12}}>{item.riskLabel}</span>
                   <button onClick={()=>{
-                    setStats(p=>{
-                      const n={...p};
-                      if(item.effect.hydration) n.hydration=Math.min(100,n.hydration+item.effect.hydration);
-                      if(item.effect.energy) n.energy=Math.min(100,n.energy+item.effect.energy);
-                      if(item.effect.vibe) n.vibe=Math.min(100,n.vibe+item.effect.vibe);
-                      return n;
-                    });
-                    const bd=ITEM_BLADDER[item.id]??0;
-                    if(bd) setBladder(b=>Math.max(0,Math.min(100,b+bd))); const bz=ITEM_BUZZ[item.id]??0; if(bz) setBuzz(b=>Math.min(100,b+bz));
+                    takeItem(item);
                     setInventory(p=>p.filter((_,j)=>j!==i));
-                    addLog(`${item.emoji} Used ${item.name}`);
                   }} style={{background:"transparent",border:"1px solid #444",color:"#aaa",padding:"4px 8px",fontSize:7,fontFamily:"'Press Start 2P',monospace",cursor:"pointer"}}>USE</button>
                 </div>
               ))}
@@ -3118,6 +3194,7 @@ export default function FestivalSurvivor() {
                     <div style={{flex:1}}>
                       <div style={{color:"#ccc",fontSize:7}}>{item.name}</div>
                       <div style={{color:"#666",fontSize:6,marginTop:2}}>{item.desc}</div>
+                      {itemDoes(item.id)&&<div style={{color:FX_INFO[ITEM_FX[item.id][0]].color,fontSize:6,marginTop:4,lineHeight:1.6}}>{itemDoes(item.id)}</div>}
                     </div>
                     <div style={{textAlign:"right"}}>
                       <div style={{color:"#ff6b35",fontSize:8}}>${price}</div>
