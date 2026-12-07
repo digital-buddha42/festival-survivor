@@ -1,46 +1,34 @@
-# Getting Started with Create React App
+# Festival Survivor
 
-This project was bootstrapped with [Create React App](https://github.com/facebook/create-react-app).
+A top-down pixel-art survival game set at music festivals, in the style of old Game Boy RPGs. Keep your vibe, energy, hydration and bladder in check, dodge security, deal with wooks and dealers, and make it to the headliner.
 
-## Available Scripts
+**▶ Play it:** https://digital-buddha42.github.io/festival-survivor/
 
-In the project directory, you can run:
+Works in a desktop browser (keyboard or a game controller) and on phones (touch controls).
 
-### `npm start`
+## Guides
 
-Runs the app in the development mode.\
-Open [http://localhost:3000](http://localhost:3000) to view it in the browser.
+- **[Player guide](https://digital-buddha42.github.io/festival-survivor/guide.html)**: how to play and how to win, plus every venue, item, substance and festival-day feature on one page.
+- **[Make your own game](https://digital-buddha42.github.io/festival-survivor/make-a-game/)**: a no-coding guide to building your own browser game with Claude, with a copy-paste starter prompt.
 
-The page will reload if you make edits.\
-You will also see any lint errors in the console.
+## What's in it
 
-### `npm test`
+- 7 venues across 4 tiers, from a dive bar to a three-stage international festival, unlocked with rep
+- 3-night and 3-day runs, with "the afters" between nights (city streets or a campground where you have to find your tent)
+- Festival days on a real clock: plan which sets to catch, side quests, tent errands, showers and naps
+- 5 avatars with their own perks, a crew, XP and levels
+- A porta-potty minigame, Shakedown Alley, substances with their own effects and screen looks
+- An original chiptune soundtrack synthesized in the browser
 
-Launches the test runner in the interactive watch mode.\
-See the section about [running tests](https://facebook.github.io/create-react-app/docs/running-tests) for more information.
+Every band, venue and festival name in the game is a parody.
 
-### `npm run build`
+## Running it locally
 
-Builds the app for production to the `build` folder.\
-It correctly bundles React in production mode and optimizes the build for the best performance.
+```
+npm install
+npm start
+```
 
-The build is minified and the filenames include the hashes.\
-Your app is ready to be deployed!
+Then open http://localhost:3000. `npm run build` makes a production build. Pushing to `claude/implement-commands-DbNrH` deploys the live site through GitHub Actions.
 
-See the section about [deployment](https://facebook.github.io/create-react-app/docs/deployment) for more information.
-
-### `npm run eject`
-
-**Note: this is a one-way operation. Once you `eject`, you can’t go back!**
-
-If you aren’t satisfied with the build tool and configuration choices, you can `eject` at any time. This command will remove the single build dependency from your project.
-
-Instead, it will copy all the configuration files and the transitive dependencies (webpack, Babel, ESLint, etc) right into your project so you have full control over them. All of the commands except `eject` will still work, but they will point to the copied scripts so you can tweak them. At this point you’re on your own.
-
-You don’t have to ever use `eject`. The curated feature set is suitable for small and middle deployments, and you shouldn’t feel obligated to use this feature. However we understand that this tool wouldn’t be useful if you couldn’t customize it when you are ready for it.
-
-## Learn More
-
-You can learn more in the [Create React App documentation](https://facebook.github.io/create-react-app/docs/getting-started).
-
-To learn React, check out the [React documentation](https://reactjs.org/).
+Built with React, TypeScript and a Canvas 2D renderer.
