@@ -929,7 +929,7 @@ function drawHud(ctx: CanvasRenderingContext2D, data: RenderData, anim: AnimStat
 
   const ph = data.phase;
   const live = !!ph && ph.headyMult > 0;
-  const label = data.clock ? data.clock : ph && ph.label ? ph.label : !ph ? "DOORS OPEN" : live ? (ph.isHeadliner ? "♪ HEADLINER LIVE" : "♪ OPENER LIVE") : ph.name.toUpperCase();
+  const label = data.clock && ph && ph.label ? `${data.clock}  ${ph.label}` : data.clock ? data.clock : ph && ph.label ? ph.label : !ph ? "DOORS OPEN" : live ? (ph.isHeadliner ? "♪ HEADLINER LIVE" : "♪ OPENER LIVE") : ph.name.toUpperCase();
   ctx.font = `${Math.round(11 * k)}px 'Press Start 2P', monospace`;
   ctx.textBaseline = "middle";
   const lh = Math.round(36 * k);

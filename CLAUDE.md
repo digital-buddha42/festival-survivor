@@ -67,6 +67,17 @@ Every band, venue and festival in the game is a parody/knockoff name: Fysh @ Ric
 
 **Festival lineups (Bananaroo, Low Sierra, Rockskilde):** `FEST_LINEUPS[key]` gives each stage (`name`, `short`, an `at` tile inside its stage block, `sets` of `{band,start,end,heady,headliner?}`) its own schedule; sets clash on purpose. `pickStage()` decides which stage you're "at" (nearest, with hysteresis so it doesn't flicker halfway) and `currentPhase` becomes that stage's `stagePhase()` (live set, "Pre-show", "Changeover" or "Stage's done", with `stage`, a unique `id` for once-per-set surprises, and a corner `label` like "NEXT IN 12: MO'."), so Heady, music, banners and chatter all follow the stage you're at. The renderer gets `RenderData.stages` (indexed like `stageRegions(map)`) and lights, crowds and bands each stage on its own, with a neon stage-name sign. Desktop sidebar has a LINEUP panel; phones list each stage in the stat strip. The venue's `VENUE_SCHEDULES` entry still sets the night length, so keep its last `endStep` equal to the last set's end
 
+**Festival days (Bananaroo, Low Sierra, Rockskilde) play differently** (from a playtester: "Bananaroo gets repetitive"):
+- **Real-time clock:** `isFestDay(key)` venues tick the show clock on a timer (`FEST_DAY_MS` = 25 min per day; dev `?fastday` = 90s), pausing while a window, the bag or a message is up. Walking calls `trackZone()` (zone, arrival, errand) instead of `advanceClock()`, and dancing doesn't tick. The clock reads as a real day: `festClock(step)` = 2 PM + 4 min per step, shown in the HUD corner (`RenderData.clock` plus the stage label), sidebar, lineup and mobile strip
+- **Plan your day:** `initVenue` opens the `plan` modal (headliners pre-picked, at least 2 sets, clashes marked). `watchedRef` counts ticks in the glow of each live set (`setKey(stageIdx,set)` = the stage phase `id`); a set is caught at `CAUGHT` (50%). Planned sets report ✅/❌ when they end; the win screen shows `planResult`, and 50/75/100% of the plan gives +10/+20/+30 rep (and XP)
+- **Side quests** (`dayQuest`, at most every 18 ticks, 16% per tick, each once a day): lost banana crew, secret set, art car push (rides you to the front of a live stage), found phone, drum circle, discount dealer (60% bunk), hammock village
+- **Tent errand:** `dayTentRef` is a random tent; at `errandAtRef` your crew texts you to grab something (`TENT_ERRANDS`: sunscreen, poncho, charger, totem, chair) before the next set starts. A yellow arrow marks the tent; reach it (adjacent) in time for the reward or eat the penalty
+- **Bunk drugs:** dealer items are secretly `bunk` 12% (risk 1) / 20% (risk 2); taking one gives `bunkOutcome()` (nothing, the wrong effect, or a bad batch)
+- **Hard trips / blackouts:** trip ≥ 85 or drunk ≥ 90 can trigger `loseTime()`: 10-17 steps gone, wake up on a random walkable tile, -15 vibe (blackouts also lose cash)
+- **Showers:** `fresh` (0-100, camping runs only, carried through afters and mornings in `Carry.fresh`) drops each tick; `vibeCap(fresh)` = 55-100 caps vibe. Water stations on festival days offer a $8 shower; the campground afters SHOWERS spot also resets it
+- **Sleep:** out of energy on a festival day = a nap (20 steps lost, energy back to 35) instead of game over. Passing out at the afters (or ending it under 15 energy) sets `Carry.lateStart`: tomorrow starts 30 (or 18) steps late
+- Dev hooks: `window.__fsState()` (steps, plan, watched, fresh, errand, tent) and `window.__fsSet({stats, fresh})`
+
 **What's in your system (substance effects):** besides the shared `buzz` meter, each substance has its own effect in `fxRef` (`FxState`: `level` 0-100, `onset`, `peak`), defined in `FX_INFO` and dosed via `ITEM_FX` / `dose(kind, amt)`: beer and flask → `drunk`, herbs → `chill`, shrooms → `trip` (kicks in after `TRIP_ONSET` 8 steps), powder → `roll`. `tickFx()` wears them off each step (powder ends in a comedown: -20 energy, -15 vibe). `fxView()` turns levels into 0-1 intensities used by the game and sent to the renderer as `RenderData.fx`:
 - drunk: +50% crowd vibe, more thirst, fuller bladder, random sideways stumbles in `handleKey`; screen sways and doubles
 - chill: energy drains half as fast, +15% Heady; drifting smoke and a green haze
@@ -143,6 +154,7 @@ Using a PORTA tile opens `src/ui/PortaPotty.tsx` (modal type `porta`) instead of
 ### Ideas for next time
 - Every venue except The Rusty Nail (the tutorial) is now a large hand-drawn map. When editing maps, keep dealers away from bathrooms, water, vendors and tents: next to a dealer, the dealer window wins over the tile you meant to use
 - Stage-specific bands: side-stage bands reuse the opener sprites; give each lineup band its own look
+- Festival days: more side quests and a per-festival twist (Rockskilde rain, Bananaroo heat waves)
 - Afters for the other venues (a Tantamount lobby bar, a Fiddlesticks Green parking lot), and a per-festival twist for each campground
 - On phones, a connected controller could hide the on-screen D-pad and buttons
 
