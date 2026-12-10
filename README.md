@@ -18,6 +18,9 @@ Works in a desktop browser (keyboard or a game controller) and on phones (touch 
 - Festival days on a real clock: plan which sets to catch, side quests, tent errands, showers and naps
 - 5 avatars with their own perks, a crew, XP and levels
 - A porta-potty minigame, Shakedown Alley, substances with their own effects and screen looks
+- Outfits, a merch booth, band tees and a poster stall you can flip for cash, plus odd jobs and a three-slot belt for quick items
+- Side quests with races, deadlines and secret sets
+- An optional online leaderboard and sync code
 - An original chiptune soundtrack synthesized in the browser
 
 Every band, venue and festival name in the game is a parody.
@@ -29,6 +32,6 @@ npm install
 npm start
 ```
 
-Then open http://localhost:3000. `npm run build` makes a production build. Pushing to `claude/implement-commands-DbNrH` deploys the live site through GitHub Actions.
+Then open http://localhost:3000. `npm run build` makes a production build. Pushing to `master` deploys the live site through GitHub Actions.
 
 Built with React, TypeScript and a Canvas 2D renderer.
