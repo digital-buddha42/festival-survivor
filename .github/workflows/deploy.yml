@@ -27,6 +27,8 @@ jobs:
       - run: npm run build
         env:
           PUBLIC_URL: /festival-survivor
+          REACT_APP_SUPABASE_URL: ${{ vars.SUPABASE_URL }}
+          REACT_APP_SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
           CI: false
       - uses: actions/upload-pages-artifact@v3
         with:
