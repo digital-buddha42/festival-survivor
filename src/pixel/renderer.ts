@@ -20,7 +20,7 @@ export interface RenderPhase { name: string; headyMult: number; isHeadliner?: bo
 /** What one stage is doing right now, at festivals where every stage runs its own schedule. */
 export interface StageShow { phase: RenderPhase | null; progress: number; name: string; }
 /** A door or signpost you bump into on the afters map, with a neon label. */
-export interface RenderSpot { x: number; y: number; kind: "door" | "sign" | "fire"; label: string; color: string; }
+export interface RenderSpot { x: number; y: number; kind: "door" | "sign" | "fire" | "smoke"; label: string; color: string; }
 export interface RenderData {
   venueKey: string | null;
   map: number[][] | null;
@@ -593,6 +593,24 @@ function drawSpotSprite(ctx: CanvasRenderingContext2D, sp: RenderSpot, th: Theme
     if (f === 2) px(ctx, "#f8a020", x + 10, y + 2, 1, 2);
     return;
   }
+  if (sp.kind === "smoke") {
+    // A corner of the wall with an ash bin, a few glowing ember tips and smoke curling up.
+    ctx.drawImage(tileCanvas(th, T.WALL, 0, false), x, y);
+    px(ctx, "#2a2a32", x + 2, y + 6, 12, 10); px(ctx, "#3c3c46", x + 2, y + 6, 12, 1);
+    px(ctx, "#101018", x + 3, y + 8, 10, 6);
+    px(ctx, "#8a8a94", x + 3, y + 9, 2, 1); px(ctx, "#8a8a94", x + 8, y + 11, 3, 1); px(ctx, "#6a6a74", x + 6, y + 13, 2, 1);
+    const glowOn = Math.floor(frame / 14) % 3 !== 0;
+    px(ctx, glowOn ? "#ff5028" : "#a03018", x + 4, y + 7, 1, 1);
+    px(ctx, glowOn ? "#ffa040" : "#c05020", x + 11, y + 7, 1, 1);
+    for (let i = 0; i < 3; i++) {
+      const t = ((frame + i * 20) % 60) / 60;
+      const sx = x + 4 + i * 3 + Math.round(Math.sin(t * 6 + i) * 1.5), sy = y + 6 - Math.round(t * 12);
+      ctx.globalAlpha = 0.5 * (1 - t);
+      px(ctx, "#d0d0d8", sx, sy, 2, 2);
+      ctx.globalAlpha = 1;
+    }
+    return;
+  }
   if (sp.kind === "sign") {
     ctx.drawImage(tileCanvas(th, T.GRASS, 0, false), x, y);
     px(ctx, "#202028", x + 7, y + 6, 2, 10);
@@ -619,9 +637,10 @@ function drawSpotLabels(ctx: CanvasRenderingContext2D, spots: RenderSpot[], camX
   ctx.textBaseline = "middle";
   spots.forEach((sp, i) => {
     if (!sp.label) return;
-    const sx = (sp.x * N + 8 - camX) * SCALE, sy = (sp.y * N - (sp.kind === "sign" ? 8 : 4) - camY) * SCALE;
+    let sx = (sp.x * N + 8 - camX) * SCALE; const sy = (sp.y * N - (sp.kind === "sign" || sp.kind === "smoke" ? 8 : 4) - camY) * SCALE;
     if (sx < -60 || sx > cw + 60 || sy < -20 || sy > ch + 20) return;
     const w = ctx.measureText(sp.label).width + 10 * k, h = 13 * k;
+    sx = Math.max(w / 2 + 2, Math.min(cw - w / 2 - 2, sx)); // signs on the map edge stay readable
     const flick = (Math.floor(frame / 9) + i * 5) % 37 === 0 ? 0.5 : 1;
     ctx.fillStyle = "rgba(10,6,20,0.82)";
     ctx.fillRect(sx - w / 2, sy - h / 2, w, h);

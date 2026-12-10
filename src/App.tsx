@@ -622,7 +622,7 @@ const inClub = (x: number, y: number) => x >= CLUB.x0 && x <= CLUB.x1 && y >= CL
 const HOTEL_OUT = { x: 27, y: 16 };
 const PARTY_OUT = { x: 7, y: 16 };
 const SHUTTLE_DROP = { x: 25, y: 16 };
-type SpotId = "rideshare" | "shuttle" | "club" | "diner" | "gas" | "party" | "hotel"
+type SpotId = "rideshare" | "shuttle" | "club" | "diner" | "gas" | "party" | "hotel" | "smoke"
   | "disco" | "showers" | "medic" | "campA" | "campB" | "campC" | "campD" | "fireA" | "fireB" | "fireC" | "fireD";
 const AFTERS_SPOTS: (RenderSpot & { id: SpotId })[] = [
   { id: "rideshare", x: 17, y: 3, kind: "sign", label: "RIDES", color: "#ff5ad0" },
@@ -646,7 +646,13 @@ const FEST_SPOTS: (RenderSpot & { id: SpotId })[] = [
   { id: "fireC", x: 9, y: 18, kind: "fire", label: "", color: "#ff8a30" },
   { id: "fireD", x: 30, y: 18, kind: "fire", label: "", color: "#ff8a30" },
 ];
-const spotsFor = (key: string | null | undefined) => key === AFTERS_KEY ? AFTERS_SPOTS : isFestAfters(key) ? FEST_SPOTS : [];
+// Every show venue has a smoking area on a wall far from the stage: somewhere to recharge between sets (or get distracted).
+const SMOKE_SPOT = (x: number, y: number): (RenderSpot & { id: SpotId })[] => [{ id: "smoke", x, y, kind: "smoke", label: "SMOKING AREA", color: "#ff7a40" }];
+const SMOKE_SPOTS: Record<string, (RenderSpot & { id: SpotId })[]> = {
+  theater: SMOKE_SPOT(23, 15), amphitheater: SMOKE_SPOT(31, 16), smallFest: SMOKE_SPOT(33, 17),
+  bonnaroo: SMOKE_SPOT(35, 21), roskilde: SMOKE_SPOT(39, 18), dicks: SMOKE_SPOT(37, 22),
+};
+const spotsFor = (key: string | null | undefined) => key === AFTERS_KEY ? AFTERS_SPOTS : isFestAfters(key) ? FEST_SPOTS : (key && SMOKE_SPOTS[key]) || [];
 // Which camp a campground tile belongs to.
 function campAt(x: number, y: number): string { return (y < 15 ? (x < 19 ? "A" : "B") : (x < 19 ? "C" : "D")); }
 function aftersClock(step: number): string {
@@ -1436,7 +1442,7 @@ export default function FestivalSurvivor() {
       avatarId:avatar?.id??"dreads", coneSet:cs, phase:currentPhase,
       phaseProgress:currentPhase?Math.max(0,Math.min(1,(steps-currentPhase.startStep)/span)):0,
       messages:log, messageSeq:logSeqRef.current, paused:modal?.type==="pause", targets, mentor:mentorPos, bubbles, playerDancing:Date.now()<dancingUntilRef.current,
-      spots:isAftersKey(venue?.key)?spotsFor(venue?.key):undefined,
+      spots:spotsFor(venue?.key),
       clock:isAftersKey(venue?.key)?aftersClock(steps):isFestDay(venue?.key)?festClock(steps):undefined,
       dawn:isAftersKey(venue?.key)?Math.max(0,Math.min(1,(steps-80)/45)):undefined,
       nextHint:touchUiRef.current?"TAP A":"SPACE",
@@ -1595,6 +1601,7 @@ export default function FestivalSurvivor() {
     checkedTentsRef.current=new Set();
     wrongTentLinesRef.current=[];
     ticketRef.current="none";
+    breakNoticeRef.current=false;
     storyRef.current=[];
     aftersDoneRef.current=false;
     lastEncounterRef.current=0;
@@ -2035,7 +2042,7 @@ export default function FestivalSurvivor() {
     setPlayerPos({x:newX,y:newY});
     lastMoveRef.current=Date.now();
     dancingUntilRef.current=0;
-    if(isFestDay(venue.key)) trackZone(newX,newY); else advanceClock(newX,newY);
+    if(isFestDay(venue.key)) trackZone(newX,newY); else advanceClock(newX,newY,true);
     // Grass cash find — ~2.5% chance per step on grass
     if(venue.map[newY][newX]===T.GRASS&&Math.random()<0.025){
       const found=1+Math.floor(Math.random()*5);
@@ -2051,9 +2058,17 @@ export default function FestivalSurvivor() {
   },[modal,showInventory,venue,dealers,avatar,modalCursor,inventory,inventoryCursor]);
 
   // One tick of the show clock at (x, y): walking calls this, and so does dancing in place in the glow.
-  const advanceClock = (newX: number, newY: number) => {
+  const advanceClock = (newX: number, newY: number, walking=false) => {
     if(!venue) return;
-      const clockFrozen=tutRef.current!==null&&tutRef.current<TUT.ZONE;
+      // Between sets (pre-show, set break) walking moves the show clock only every other step, so there's time to recharge and get back.
+      const ph0=currentPhaseRef.current;
+      const idleBreak=walking&&!isAftersKey(venue.key)&&tutRef.current===null&&!showOverRef.current&&!!ph0&&ph0.headyMult===0;
+      let slowTick=false;
+      if(idleBreak){
+        breakFlipRef.current=!breakFlipRef.current; slowTick=breakFlipRef.current;
+        if(!breakNoticeRef.current){ breakNoticeRef.current=true; addLog("⏳ Between sets the clock crawls while you walk: go recharge, but be back before the next one. The timer's up in the corner."); }
+      }
+      const clockFrozen=(tutRef.current!==null&&tutRef.current<TUT.ZONE)||slowTick;
       const ns=clockFrozen?stepRef.current:stepRef.current+1;
       if(!clockFrozen){ stepRef.current=ns; setSteps(ns); }
       // Stage zone tracking
@@ -2226,6 +2241,8 @@ export default function FestivalSurvivor() {
   };
   const dayQuestRef = useRef(dayQuest);
   dayQuestRef.current = dayQuest;
+  const breakFlipRef = useRef(false);
+  const breakNoticeRef = useRef(false);
   const advanceClockRef = useRef(advanceClock);
   advanceClockRef.current = advanceClock;
 
@@ -2518,7 +2535,42 @@ export default function FestivalSurvivor() {
     }
   };
 
+  // What's next on the schedule, for the veteran at the smoking area.
+  const nextSetLine = (): string => {
+    if(!venue) return "";
+    const step=stepRef.current;
+    const lineup=lineupFor(venue.key);
+    if(lineup){
+      let best:{band:string;start:number;stage:string}|null=null;
+      lineup.forEach(st=>st.sets.forEach(s=>{ if(s.start>step&&(!best||s.start<best.start)) best={band:s.band,start:s.start,stage:st.name}; }));
+      const b=best as {band:string;start:number;stage:string}|null;
+      return b?`${b.band} are up next on the ${b.stage} at ${festClock(b.start)}.`:"That's about it for the day.";
+    }
+    const sch=VENUE_SCHEDULES[venue.key]||[];
+    const n=sch.filter(p=>p.headyMult>0&&p.startStep>step)[0];
+    const cur=currentPhaseRef.current;
+    if(cur&&cur.headyMult>0) return `${cur.name} is on. It ends in ${Math.max(0,cur.endStep-step)} minutes.`;
+    return n?`${n.name} starts in ${n.startStep-step} minutes.`:"That's about it for the night.";
+  };
+  const openSmoke = () => {
+    const live=!!currentPhaseRef.current&&currentPhaseRef.current.headyMult>0;
+    ask("🚬","SMOKING AREA",live?"A handful of people lean on the wall with their backs to the music. You can hear it fine from here. You're also missing it.":"A handful of people lean on the wall, ember tips glowing. Nobody is in a hurry. The set clock, however, is.","#ff7a40",[
+      {label:"🚬 Bum a smoke",hint:"Free. Costs 4 min",act:()=>{
+        const lines=["🚬 A stranger lights you up. Ten feet away somebody is explaining the whole rest of the lineup. +8 vibe","🚬 Quiet minute. Your ears ring in a nice way. +8 vibe","🚬 You trade a lighter for a story you won't remember. +8 vibe"];
+        applyFx({time:4,vibe:8,energy:-3,hydration:-5,buzz:4,sfx:"select",log:lines[Math.floor(Math.random()*lines.length)]});
+      }},
+      {label:"🗣️ Talk to the lifer",hint:"Free. Costs 3 min",act:()=>{
+        applyFx({time:3,vibe:4,sfx:"select",log:`🗣️ A guy in a faded tour shirt, six hundred shows deep: "${nextSetLine()}" He tells you where the good water is, too. +4 vibe`});
+      }},
+      {label:"🔥 Offer a light",hint:"Make a friend. Costs 2 min",act:()=>{
+        if(Math.random()<0.5) applyFx({time:2,vibe:6,cash:5,sfx:"coin",log:"🔥 You spark someone's lighter. They slip you $5 for the favor and a story. +6 vibe, +$5"});
+        else applyFx({time:2,vibe:6,sfx:"select",log:"🔥 You light a whole row of strangers. You're a legend for roughly ninety seconds. +6 vibe"});
+      }},
+      nevermind,
+    ]);
+  };
   const openSpot = (id: SpotId) => {
+    if(id==="smoke"){ openSmoke(); return; }
     if(isFestAfters(venue?.key)){ openFestSpot(id); return; }
     const step=stepRef.current;
     if(id==="rideshare"){
@@ -2826,6 +2878,11 @@ export default function FestivalSurvivor() {
       stageIdxRef.current=pickStage(venue.map,lineup,stageIdxRef.current,playerPos.x,playerPos.y);
       phase=stagePhase(lineup[stageIdxRef.current],stageIdxRef.current,steps);
     } else phase=schedule.find(p=>steps>=p.startStep&&steps<p.endStep)||null;
+    // Pre-show and set breaks get a countdown in the corner.
+    if(phase&&!lineup&&phase!==SHOW_OVER&&!isAftersKey(venue.key)&&venue.key!==TUTORIAL_VENUE&&phase.headyMult===0){
+      const nx=schedule.find(p=>p.startStep>=phase!.endStep&&p.headyMult>0);
+      phase={...phase,label:`${phase.name.toUpperCase()} · ${nx?nx.name.toUpperCase():"END"} IN ${Math.max(0,phase.endStep-steps)} MIN`};
+    }
     if(samePhase(currentPhaseRef.current,phase)) return;
     setCurrentPhase(phase);
     currentPhaseRef.current=phase;
