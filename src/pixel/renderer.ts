@@ -1,5 +1,7 @@
 // Pokémon-style pixel renderer. Everything is drawn at native 16px tiles, then scaled 3x with no smoothing.
 
+import { Outfit, itemById } from "../outfit";
+
 export type Dir = "right" | "left" | "down" | "up";
 type Pose = Dir | "cheer";
 type Cls = "down" | "up" | "side" | "cheer";
@@ -29,6 +31,7 @@ export interface RenderData {
   wooks: { id: number; x: number; y: number }[];
   dealers: { id: number; x: number; y: number }[];
   avatarId: string;
+  outfit?: Outfit;
   coneSet: Set<string>;
   phase: RenderPhase | null;
   phaseProgress: number;
@@ -252,7 +255,7 @@ export function validateTemplates(): string[] {
 
 interface Look {
   hair: string; skin: string; shirt: PalVal; pants: string; shoes: string;
-  eye?: string; hat?: "cowboy" | "cap" | "flower"; dreads?: boolean; beard?: boolean; stripe?: boolean;
+  eye?: string; hat?: "cowboy" | "cap" | "flower" | "bucket" | "beanie" | "headband"; hatColor?: string; dreads?: boolean; beard?: boolean; stripe?: boolean;
 }
 
 const OUT = "#181020";
@@ -264,6 +267,9 @@ function applyLook(rows: string[], look: Look, cls: Cls): string[] {
     if (look.hat === "cowboy") r = patch(r, COWBOY);
     if (look.hat === "cap") r = patch(r, cls === "down" ? CAP_DOWN : cls === "up" ? CAP_UP : CAP_SIDE);
     if (look.hat === "flower") r = patch(r, { 2: "_____R__Y__R____" });
+    if (look.hat === "bucket") r = patch(r, { 1: "....OWWWWWWO....", 2: "...OWWWWWWWWO...", 3: "..OWWWWWWWWWWO..", 4: "..OOOOOOOOOOOO.." });
+    if (look.hat === "beanie") r = patch(r, { 1: "....OOLLLLOO....", 2: "...OLLLLLLLLO...", 3: "...OLLLLLLLLO...", 4: "...OOOOOOOOOO..." });
+    if (look.hat === "headband") r = patch(r, { 3: "...OGMGMGMGMO..." });
     if (look.dreads) {
       const d = cls === "side" ? "_____________D__" : "__D__________D__";
       r = patch(r, { 5: d, 6: d, 7: d, 8: d, 9: d });
@@ -303,7 +309,7 @@ function sprite(look: Look, pose: Pose, frame: number): HTMLCanvasElement {
   const mirror = pose === "right" || (frame === 3 && (pose === "down" || pose === "up"));
   const pal: Record<string, PalVal> = {
     O: OUT, E: look.eye || OUT, H: look.hair, S: look.skin, C: look.shirt, P: look.pants, F: look.shoes,
-    K: "#9a6a34", k: "#4a2a10", N: "#1c2248", Y: "#f0c020", R: "#ff5a7a",
+    K: "#9a6a34", k: "#4a2a10", W: "#e8dcb0", L: look.hatColor || "#3a8a4a", G: "#40f0ff", M: "#ff40d0", N: "#1c2248", Y: "#f0c020", R: "#ff5a7a",
     D: shade(look.hair, 0.7), B: shade(look.hair, 0.85),
   };
   const [c, g] = mk(N, N);
@@ -336,6 +342,26 @@ const BAND_OPEN = {
 };
 
 /** A cached 16x16 character sprite, for scenes outside the main map. */
+/** The avatar's look with an outfit worn over it (cached so sprites stay cached). */
+const outfitLooks: Record<string, Look> = {};
+function wornLook(avatarId: string, outfit?: Outfit): Look {
+  const base = AVATAR_LOOKS[avatarId] || AVATAR_LOOKS.dreads;
+  if (!outfit) return base;
+  const key = avatarId + "|" + outfit.head + "|" + outfit.top + "|" + outfit.feet;
+  const hit = outfitLooks[key];
+  if (hit) return hit;
+  const h = itemById(outfit.head), t = itemById(outfit.top), f = itemById(outfit.feet);
+  const look: Look = { ...base };
+  if (h && h.hat) { look.hat = h.hat; look.hatColor = h.hatColor; }
+  if (t && t.shirt) look.shirt = t.shirt;
+  if (f && f.shoes) look.shoes = f.shoes;
+  outfitLooks[key] = look;
+  return look;
+}
+export function outfitSprite(avatarId: string, outfit: Outfit, pose: Dir | "cheer", frame: number): HTMLCanvasElement {
+  return sprite(wornLook(avatarId, outfit), pose, frame);
+}
+
 export function characterSprite(kind: "avatar" | "fan", id: string | number, pose: Dir | "cheer", frame: number): HTMLCanvasElement {
   const look = kind === "avatar" ? (AVATAR_LOOKS[String(id)] || AVATAR_LOOKS.dreads) : fanLooks[Math.abs(Number(id)) % fanLooks.length];
   return sprite(look, pose, frame);
@@ -1340,7 +1366,7 @@ export function drawFrame(ctx: CanvasRenderingContext2D, data: RenderData, anim:
   if (data.mentor) draws.push({ a: track(anim, "mentor", data.mentor.x, data.mentor.y), look: MENTOR_LOOK, bob: 0 });
   const dancing = !!data.playerDancing && !player.moving;
   draws.push({
-    a: player, look: AVATAR_LOOKS[data.avatarId] || AVATAR_LOOKS.dreads,
+    a: player, look: wornLook(data.avatarId, data.outfit),
     bob: dancing ? -Math.round(Math.max(0, 1 - beatPhase * 2.5) * 3) : 0,
     pose: dancing ? (beat % 2 === 0 ? "cheer" : "up") : undefined,
   });
