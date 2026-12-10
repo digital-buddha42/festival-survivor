@@ -156,6 +156,14 @@ Code lives in `src/cloud/cloud.ts` (config, player code, nickname filter, REST c
 - **Poster stall** (`src/posters.ts`, `openPosters()`, first entry of the merch booth): buy a poster ($12) of any real band on this venue's bill, or a signed print ($48, the last band), up to `MAX_POSTERS` (8). Posters are saved (`fs-save-v1.posters`, ids `band|venueKey|signed`) and synced (union). `sellOffer()` is the flip: your own venue's print sells at 0.5x (everyone has one), a band that's on at this venue but that you bought elsewhere sells at 1.8x, anything else 1x, with a small drifting mood. Selling and buying reopen the stall so you can keep trading. Dev builds expose `window.__fsPosters()`
 - Ideas: hang posters in your tent, poster collections as a rep bonus, more trinket effects, gear from side quests
 
+## The belt (handy gear)
+Three quick slots for the things you reach for (`belt` state, `BELT_SLOTS` = 3, ids of `ITEMS` or ""), saved in `fs-save-v1.belt` and synced (`cleanBelt()`; `mergeSaves` takes the newer side's belt).
+- **Use:** keys 1, 2, 3 (or tapping a belt button) call `beltUse(slot)`, which takes the first matching item out of the bag with `takeItem()` and shows a toast. An empty slot or an empty supply tells you so. While a message is up or a window is open the keys do nothing, like all game keys
+- **Pin:** in the bag, press 1/2/3 on the highlighted item or tap its small 1-2-3 buttons (`beltPin()`); pinning a kind that's already on the belt moves it, pinning the same slot again clears it
+- **Auto-pin:** until you set the belt up yourself (`beltCustomRef`), any new safe (risk 0) item kind fills the next empty slot. Risky items are never pinned automatically
+- **Where it shows:** the sidebar under the stat bars (desktop) and under the stat strip on phones (`beltView`), each slot with its emoji and how many you carry. Dev builds expose `window.__fsGive(itemId)` to add an item to the bag
+- Ideas: gear that adds a slot or bag room (fanny pack), a carabiner for a refillable water bottle, a "use all" for a worst-case emergency
+
 ## Bathroom Minigame
 Using a PORTA tile opens `src/ui/PortaPotty.tsx` (modal type `porta`) instead of instantly emptying the bladder. It has its own canvas, RAF loop and window key listeners; `handleKey` ignores input while it's open.
 - **Line:** 2–4 fans ahead, one goes in every ~1.3s with a quip. C cuts the line (-10 vibe)
