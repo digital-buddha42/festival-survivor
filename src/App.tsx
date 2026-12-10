@@ -6,6 +6,7 @@ import TitleScene from "./ui/TitleScene";
 import OutfitPreview from "./ui/OutfitPreview";
 import { startGamepad } from "./input/gamepad";
 import { Outfit, OutfitItem, SLOTS, NAKED, START_OUTFIT, DRESS_CODE, DRESS_THEME, THEME_VIBE, MERCH_VIBE, STYLE_NAMES, STYLE_EMOJI, MATCH_BONUS, OUTFIT_ITEMS, cleanOutfit, cleanWardrobe, itemById, itemsFor, matchCount, themeCount, wearingMerch, owns, startWardrobe, outfitMult, wornBand, BAND_BONUS } from "./outfit";
+import { MAX_POSTERS, POSTER_PRICE, SIGNED_PRICE, Poster, posterId, parsePoster, cleanPosters, posterBands, posterName, sellOffer } from "./posters";
 import { LeaderboardScreen, ScorePanel, SyncScreen } from "./ui/Online";
 import { cloudEnabled, CloudSave, mergeSaves, pullSave, pushSave, getPlayerCode, setPlayerCode, syncOn, setSyncOn, RUN_KEY } from "./cloud/cloud";
 
@@ -807,14 +808,14 @@ function getLayout(): Layout {
   return w > h ? "landscape" : "portrait";
 }
 // Progress survives reloads: rep (which unlocks venues), best Heady per venue, and crew names.
-interface SaveData { rep: number; best: Record<string, number>; crew: string[]; xp: number; avatar?: string; bathroom?: string; outfit?: Outfit; wardrobe?: string[]; }
+interface SaveData { rep: number; best: Record<string, number>; crew: string[]; xp: number; avatar?: string; bathroom?: string; outfit?: Outfit; wardrobe?: string[]; posters?: string[]; }
 const SAVE_KEY = "fs-save-v1";
 function loadSave(): SaveData {
   try {
     const raw = localStorage.getItem(SAVE_KEY);
     if (raw) {
       const d = JSON.parse(raw);
-      return { rep: Number(d.rep) || 0, best: d.best && typeof d.best === "object" ? d.best : {}, crew: Array.isArray(d.crew) ? d.crew.slice(0, 4).map(String) : [], xp: Number(d.xp) || 0, avatar: typeof d.avatar === "string" ? d.avatar : undefined, bathroom: typeof d.bathroom === "string" ? d.bathroom : undefined, wardrobe: Array.isArray(d.wardrobe) ? cleanWardrobe(d.wardrobe) : undefined, outfit: d.outfit && typeof d.outfit === "object" ? cleanOutfit(d.outfit, Array.isArray(d.wardrobe) ? cleanWardrobe(d.wardrobe) : []) : undefined };
+      return { rep: Number(d.rep) || 0, best: d.best && typeof d.best === "object" ? d.best : {}, crew: Array.isArray(d.crew) ? d.crew.slice(0, 4).map(String) : [], xp: Number(d.xp) || 0, avatar: typeof d.avatar === "string" ? d.avatar : undefined, bathroom: typeof d.bathroom === "string" ? d.bathroom : undefined, wardrobe: Array.isArray(d.wardrobe) ? cleanWardrobe(d.wardrobe) : undefined, posters: Array.isArray(d.posters) ? cleanPosters(d.posters) : undefined, outfit: d.outfit && typeof d.outfit === "object" ? cleanOutfit(d.outfit, Array.isArray(d.wardrobe) ? cleanWardrobe(d.wardrobe) : []) : undefined };
     }
   } catch (e) { /* storage unavailable or corrupt */ }
   return { rep: 0, best: {}, crew: [], xp: 0 };
@@ -1020,6 +1021,9 @@ export default function FestivalSurvivor() {
   const [wardrobe, setWardrobe] = useState<string[]>(()=>INITIAL_SAVE.wardrobe||(INITIAL_SAVE.avatar?startWardrobe(INITIAL_SAVE.avatar):[]));
   const [outfit, setOutfit] = useState<Outfit>(()=>INITIAL_SAVE.outfit||(INITIAL_SAVE.avatar&&START_OUTFIT[INITIAL_SAVE.avatar])||NAKED);
   const wardrobeRef = useRef(wardrobe); wardrobeRef.current=wardrobe;
+  // Poster collection (bought and sold at merch booths).
+  const [posters, setPosters] = useState<string[]>(()=>INITIAL_SAVE.posters||[]);
+  const postersRef = useRef(posters); postersRef.current=posters;
   const [slotCursor, setSlotCursor] = useState(0);
   // Picking a different character puts you in their starter outfit (what you already own stays yours).
   const chooseAvatar = (av: typeof AVATARS[number]) => {
@@ -1053,14 +1057,14 @@ export default function FestivalSurvivor() {
   const wonRef = useRef(false);
   useEffect(()=>{
     try {
-      const str=JSON.stringify({rep, best:bestHeady, crew, xp, avatar:avatar?.id, bathroom, outfit, wardrobe});
+      const str=JSON.stringify({rep, best:bestHeady, crew, xp, avatar:avatar?.id, bathroom, outfit, wardrobe, posters});
       if(localStorage.getItem(SAVE_KEY)!==str){ localStorage.setItem(SAVE_KEY,str); localStorage.setItem(SAVE_TS_KEY,String(Date.now())); }
     } catch(e) { /* storage unavailable */ }
-  },[rep,bestHeady,crew,xp,avatar,bathroom,outfit,wardrobe]);
+  },[rep,bestHeady,crew,xp,avatar,bathroom,outfit,wardrobe,posters]);
   const avatarIdRef = useRef(avatar?.id||"");
   if(avatar) avatarIdRef.current=avatar.id;
-  const saveRef = useRef<CloudSave["save"]>({rep,best:bestHeady,crew,xp,avatar:avatar?.id,bathroom,outfit,wardrobe});
-  saveRef.current={rep,best:bestHeady,crew,xp,avatar:avatar?.id,bathroom,outfit,wardrobe};
+  const saveRef = useRef<CloudSave["save"]>({rep,best:bestHeady,crew,xp,avatar:avatar?.id,bathroom,outfit,wardrobe,posters});
+  saveRef.current={rep,best:bestHeady,crew,xp,avatar:avatar?.id,bathroom,outfit,wardrobe,posters};
 
   // ── Online: run checkpoint, cloud sync and the leaderboard ──
   const [cp, setCp] = useState<RunCheckpoint | null>(readCheckpoint);
@@ -1077,6 +1081,8 @@ export default function FestivalSurvivor() {
     if(JSON.stringify(n.best)!==JSON.stringify(cur.best)) setBestHeady(n.best);
     if(JSON.stringify(n.crew)!==JSON.stringify(cur.crew)){ setCrew(n.crew); setCrewInput([0,1,2,3].map(i=>n.crew[i]??"")); }
     if(n.bathroom&&n.bathroom!==cur.bathroom&&BATHROOM_STYLES.some(b=>b.id===n.bathroom)) setBathroom(n.bathroom as BathroomStyle);
+    const np=cleanPosters(n.posters);
+    if(JSON.stringify(np)!==JSON.stringify(cur.posters||[])) setPosters(np);
     const nw=cleanWardrobe(n.wardrobe);
     if(JSON.stringify(nw)!==JSON.stringify(cur.wardrobe||[])) setWardrobe(nw);
     if(n.outfit&&JSON.stringify(n.outfit)!==JSON.stringify(cur.outfit)) setOutfit(cleanOutfit(n.outfit,nw));
@@ -1100,7 +1106,7 @@ export default function FestivalSurvivor() {
     const t=setTimeout(()=>{ (screen==="game"?pushSave(localCloud()):syncNowRef.current()).catch(()=>{}); },1500);
     return ()=>clearTimeout(t);
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  },[rep,bestHeady,crew,xp,avatar,bathroom,outfit,wardrobe,screen,syncEnabled]);
+  },[rep,bestHeady,crew,xp,avatar,bathroom,outfit,wardrobe,posters,screen,syncEnabled]);
   const turnOnSync = async () => {
     setSyncBusy(true); setSyncMsg("");
     try { await syncNow(false); setSyncOn(true); setSyncEnabled(true); setSyncMsg("✅ Sync is on. Your progress is saved online."); }
@@ -2646,6 +2652,42 @@ export default function FestivalSurvivor() {
     giveGear(it,false);
     setTimeout(()=>toast(`🎁 The vendor tosses in a free ${it.name}! (Your Look screen)`),400);
   };
+  // ── Poster stall: buy a band's print here, sell it where that band is on tonight ──
+  const openPosters = () => {
+    const key=venue?.key;
+    if(!key) return;
+    const bands=VENUES[key as VenueKey].bands as string[];
+    const mine=posterBands(bands);
+    const step=stepRef.current;
+    const choices:Choice[]=[];
+    const full=postersRef.current.length>=MAX_POSTERS;
+    const buy=(p:Poster,price:number)=>{
+      setStats(st=>({...st,cash:st.cash-price}));
+      setPosters(l=>l.length>=MAX_POSTERS?l:l.concat(posterId(p)));
+      sfx("coin");
+      toast(`🖼️ Bought the ${posterName(p)} (-$${price}). Sell it where they're playing.`);
+      setTimeout(()=>openPosters(),50);
+    };
+    if(!full){
+      mine.forEach(b=>choices.push({label:`🖼️ ${b} poster`,hint:`$${POSTER_PRICE} · tube included`,cash:POSTER_PRICE,act:()=>buy({band:b,from:key,signed:false},POSTER_PRICE)}));
+      if(mine.length){ const sb=mine[mine.length-1]; choices.push({label:`✍️ ${sb} signed print`,hint:`$${SIGNED_PRICE} · limited, allegedly`,cash:SIGNED_PRICE,act:()=>buy({band:sb,from:key,signed:true},SIGNED_PRICE)}); }
+    }
+    postersRef.current.forEach((id,ix)=>{
+      const p=parsePoster(id); if(!p) return;
+      const o=sellOffer(p,key,bands,step);
+      choices.push({label:`💵 Sell ${posterName(p)}`,hint:`$${o.price} · ${o.note}`,act:()=>{
+        setPosters(l=>l.filter((_,i)=>i!==ix));
+        setStats(st=>({...st,cash:st.cash+o.price}));
+        sfx("coin");
+        toast(`💵 Sold the ${posterName(p)} for $${o.price}.`);
+        setTimeout(()=>openPosters(),50);
+      }});
+    });
+    choices.push({label:"← Back to the booth",act:()=>openMerch()});
+    choices.push(nevermind);
+    ask("🖼️","POSTER STALL",full?"Your tube is full. Sell one to make room.":mine.length?"Rolled prints of tonight's bands. A band's poster sells best at a venue where they're playing and you didn't buy it. The one from your own venue is worth less.":"Nothing printed for tonight, but you can still sell what you carry.","#ff9a40",choices);
+  };
+  if(process.env.NODE_ENV!=="production") (window as unknown as Record<string,unknown>).__fsPosters = () => openPosters();
   const openMerch = () => {
     const key=venue?.key;
     if(!key) return;
@@ -2657,11 +2699,11 @@ export default function FestivalSurvivor() {
     for(let k=0;k<pool.length&&picks.length<4;k++){ const it=pool[(h+k*7)%pool.length]; if(picks.indexOf(it)<0) picks.push(it); }
     const bandTees=OUTFIT_ITEMS.filter(it=>it.band&&(VENUES[key as VenueKey].bands as string[]).indexOf(it.band)>=0);
     const stock=(tee?[tee]:[]).concat(bandTees).concat(picks).filter(it=>!owns(wardrobeRef.current,it.id));
-    const choices:Choice[]=stock.map(it=>({label:`${it.emoji} ${it.name}`,hint:`$${it.price}${it.merch?" · venue merch (custy here)":it.band?" · band merch (heady)":it.style?` · ${STYLE_NAMES[it.style].toLowerCase()}`:""}`,cash:it.price,act:()=>{
+    const choices:Choice[]=[{label:"🖼️ Posters",hint:`Buy & sell. You have ${postersRef.current.length}/${MAX_POSTERS}`,act:()=>openPosters()}].concat(stock.map(it=>({label:`${it.emoji} ${it.name}`,hint:`$${it.price}${it.merch?" · venue merch (custy here)":it.band?" · band merch (heady)":it.style?` · ${STYLE_NAMES[it.style].toLowerCase()}`:""}`,cash:it.price,act:()=>{
       setStats(p=>({...p,cash:p.cash-it.price}));
       giveGear(it,true); sfx("coin");
       toast(`🛍️ Bought the ${it.name} (-$${it.price}). You're wearing it.`);
-    }}));
+    }})));
     // Trade a snack or a trinket from your bag for a piece
     const bagTrade=inventory.filter(i=>i.risk===0)[0];
     const tradePool=unownedGear(18);
@@ -3281,6 +3323,7 @@ export default function FestivalSurvivor() {
           {Object.keys(DRESS_CODE).map(k=>{ const m=matchCount(outfit,k); return <div key={k} data-fancy={k} style={{color:m>0?"#ff40d0":"#888",marginBottom:6}}>{STYLE_EMOJI[DRESS_CODE[k]]} {VENUES[k as VenueKey].name} IS FANCY: {STYLE_NAMES[DRESS_CODE[k]]} PIECES ADD +{Math.round(MATCH_BONUS*100)}% HEADY EACH.{m>0?` YOU HAVE ${m}.`:""}</div>; })}
           {Object.keys(DRESS_THEME).map(k=>{ const t=DRESS_THEME[k]; const m=themeCount(outfit,k); return <div key={k} data-theme={k} style={{color:m>0?"#ff40d0":"#777"}}>{STYLE_EMOJI[t.style]} {VENUES[k as VenueKey].name}: "{t.name}" ({STYLE_NAMES[t.style]}){m>0?` · ${m} FIT +${m*THEME_VIBE} VIBE`:""}</div>; })}
           <div style={{color:"#666",marginTop:8}}>NO RULES AT FESTIVALS, JUST A MOOD. A THEME IS VIBE, NEVER HEADY.</div>
+          <div data-posters style={{color:"#ff9a40",marginTop:6}}>🖼️ POSTERS: {posters.length}/{MAX_POSTERS}{posters.length?" · "+posters.map(id=>{const q=parsePoster(id); return q?posterName(q):"";}).join(", "):""}</div>
           <div style={{color:"#ff40d0",marginTop:6}}>🎸 BAND MERCH IS HEADY: +{Math.round(BAND_BONUS*100)}% HEADY ANYWHERE, DOUBLE WHEN THAT BAND IS PLAYING.</div>
           <div style={{color:"#666",marginTop:6}}>🛍️ A VENUE'S OWN TEE WORN AT THAT VENUE IS CUSTY (THE LOCALS SPOT A CUSTOMER) ({MERCH_VIBE} VIBE).</div>
         </div>
