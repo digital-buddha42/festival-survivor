@@ -989,7 +989,7 @@ function isAdjacentToDealer(px: number, py: number, dealers: Dealer[]) {
 function getTileActions(tile: number, key?: string | null): string[] {
   if(tile===T.WATER&&isFestDay(key)) return ["drink","shower","never_mind"];
   if(tile===T.STAGE) return ["watch","never_mind"];
-  if(tile===T.VENDOR) return key===TUTORIAL_VENUE||isAftersKey(key)?["burrito","beer","never_mind"]:["burrito","beer","merch","never_mind"];
+  if(tile===T.VENDOR) return key===TUTORIAL_VENUE||isAftersKey(key)?["burrito","beer","never_mind"]:["burrito","beer","jobs","merch","never_mind"];
   if(tile===T.WATER) return ["drink","never_mind"];
   if(tile===T.TENT) return ["rest","never_mind"];
   if(tile===T.PORTA) return ["use","never_mind"];
@@ -1223,6 +1223,10 @@ export default function FestivalSurvivor() {
   const dayTentRef = useRef<{ x: number; y: number } | null>(null);
   const errandRef = useRef<{ idx: number; deadline: number; band: string; done: boolean } | null>(null);
   const errandAtRef = useRef(9999);
+  // A side quest with a place to be and a clock: reach the yellow arrow before the deadline.
+  interface QuestGoal { label: string; x: number; y: number; deadline: number; win: Fx; lose: Fx; done: boolean; }
+  const questGoalRef = useRef<QuestGoal | null>(null);
+  const [goalOn, setGoalOn] = useState(false);
   const [errandOn, setErrandOn] = useState(false);
   const [fresh, setFresh] = useState(100);
   const freshRef = useRef(100);
@@ -1532,6 +1536,7 @@ export default function FestivalSurvivor() {
     }
     if(tentPin&&isFestAfters(venue?.key)) targets.push(tentPin);
     if(errandOn&&dayTentRef.current) targets.push(dayTentRef.current);
+    if(goalOn&&questGoalRef.current) targets.push({x:questGoalRef.current.x,y:questGoalRef.current.y});
     const span=currentPhase?Math.max(1,currentPhase.endStep-currentPhase.startStep):1;
     renderDataRef.current={
       stages:venue?stageShows(venue.key,venue.map,steps):undefined,
@@ -1547,7 +1552,7 @@ export default function FestivalSurvivor() {
       nextHint:touchUiRef.current?"TAP A":"SPACE",
       fx:fxNow,
     };
-  },[venue,playerPos,guards,wooks,dealers,avatar,currentPhase,steps,log,modal,tut,mentorPos,bubbles,tentPin,fxNow,errandOn,toasts,zoneGrid,inStageZone,outfit]);
+  },[venue,playerPos,guards,wooks,dealers,avatar,currentPhase,steps,log,modal,tut,mentorPos,bubbles,tentPin,fxNow,errandOn,goalOn,toasts,zoneGrid,inStageZone,outfit]);
 
   useEffect(()=>{
     if(screen!=="game"){ cancelAnimationFrame(rafRef.current); return; }
@@ -1759,6 +1764,7 @@ export default function FestivalSurvivor() {
     planRef.current=[]; setPlan([]); watchedRef.current={}; reportedRef.current=new Set(); setPlanResult(null);
     lastQuestRef.current=0; questsSeenRef.current=new Set();
     errandRef.current=null; setErrandOn(false);
+    questGoalRef.current=null; setGoalOn(false);
     const campRun=isFestDay(key)||isFestAfters(key);
     freshRef.current=campRun?(carry&&carry.fresh!==undefined?carry.fresh:100):100; setFresh(freshRef.current); capWarnedRef.current=0;
     if(isFestDay(key)){
@@ -2226,6 +2232,7 @@ export default function FestivalSurvivor() {
         if(isInZone&&ph&&ph.headyMult>0&&ph.id!==undefined) watchedRef.current[ph.id]=(watchedRef.current[ph.id]||0)+1;
         if(!errandRef.current&&ns>=errandAtRef.current) startErrand(ns);
         errandDeadline(ns);
+        goalDeadline(ns);
         if(ns-lastQuestRef.current>=18&&ns>=8&&!modalRef.current&&Math.random()<0.16){ lastQuestRef.current=ns; window.setTimeout(()=>{ if(!modalRef.current&&!showOverRef.current) dayQuestRef.current(); },300); }
       }
       if((isFestDay(venue.key)||isFestAfters(venue.key))&&!clockFrozen&&!showOver){
@@ -2260,6 +2267,7 @@ export default function FestivalSurvivor() {
     setInStageZone(isInZone); inStageZoneRef.current=isInZone;
     if(isInZone&&arrivalStepRef.current===null){ setArrivalStep(stepRef.current); arrivalStepRef.current=stepRef.current; }
     checkErrand(newX,newY);
+    checkGoal(newX,newY);
   };
   const randomWalkable = (): {x:number;y:number}|null => {
     if(!venue) return null;
@@ -2293,6 +2301,38 @@ export default function FestivalSurvivor() {
     sfx("sad");
     applyFx({...er.failFx,log:`⏰ ${e.band} is starting and you never grabbed the ${er.item}. ${er.fail}`});
   };
+  // Far-away walkable spot (grass or path) for a quest goal or a "someone drags you off" quest.
+  const farSpot = (minDist: number): {x:number;y:number}|null => {
+    if(!venue) return null;
+    const px=posRef.current.x, py=posRef.current.y;
+    const open:{x:number;y:number}[]=[];
+    venue.map.forEach((row,y)=>row.forEach((t,x)=>{ if(WALKABLE.indexOf(t)>=0&&Math.abs(x-px)+Math.abs(y-py)>=minDist) open.push({x,y}); }));
+    if(!open.length) return randomWalkable();
+    return open[Math.floor(Math.random()*open.length)];
+  };
+  const startGoal = (g: {label:string; minDist:number; slack:number; win:Fx; lose:Fx}) => {
+    const spot=farSpot(g.minDist);
+    if(!spot||!venue) return;
+    const dist=Math.abs(spot.x-posRef.current.x)+Math.abs(spot.y-posRef.current.y);
+    const deadline=stepRef.current+dist+g.slack;
+    questGoalRef.current={label:g.label,x:spot.x,y:spot.y,deadline,win:g.win,lose:g.lose,done:false}; setGoalOn(true);
+    sfx("phone");
+    toast(`🎯 Get to ${g.label} by ${festClock(deadline)}. Follow the yellow arrow.`);
+  };
+  const checkGoal = (x: number, y: number) => {
+    const g=questGoalRef.current;
+    if(!g||g.done||Math.abs(x-g.x)+Math.abs(y-g.y)>1) return;
+    g.done=true; setGoalOn(false);
+    sfx("fanfare");
+    applyFx(g.win);
+  };
+  const goalDeadline = (ns: number) => {
+    const g=questGoalRef.current;
+    if(!g||g.done||ns<g.deadline) return;
+    g.done=true; setGoalOn(false);
+    sfx("sad");
+    applyFx(g.lose);
+  };
   // Hard trips and blackouts: you lose time and wake up somewhere else.
   const loseTime = (kind: "trip"|"drunk") => {
     const t=10+Math.floor(Math.random()*8), spot=randomWalkable();
@@ -2319,14 +2359,23 @@ export default function FestivalSurvivor() {
     applyFx({energy:-20,vibe:-15,hydration:-10,sfx:"sad",log:"🤮 Bad batch. Your stomach strongly disagrees. -20 energy, -15 vibe"});
   };
   // Festival day side quests: someone pulls you away, for a big reward or a lot of lost time.
-  const dayQuest = () => {
+  const dayQuest = (force?: string) => {
     if(!venue||modalRef.current) return;
     const quests: {id:string; run:()=>void}[] = [
       {id:"banana",run:()=>ask("🍌","LOST CREW","A girl in a banana suit grabs your arm. She lost her whole crew and her phone is dead. \"They're by a flag shaped like a lobster. Help?\"","#ffd84a",[
-        {label:"🔎 Help her look",hint:"Takes a while",act:()=>{ if(Math.random()<0.65) applyFx({time:7,heady:10,vibe:15,energy:-8,sfx:"fanfare",log:"🦞 Found the lobster flag! Her crew adopts you and pulls you up to the rail. +10 Heady, +15 vibe",story:"Reunited a banana with her crew."}); else applyFx({time:9,energy:-12,vibe:5,log:"🍌 You searched forever. She hugs you and wanders off to look alone. -12 energy"}); }},
+        {label:"🏃 Race to the lobster flag",hint:"Beat the clock for a big reward",act:()=>startGoal({label:"the lobster flag",minDist:12,slack:12,
+          win:{heady:10,vibe:15,energy:-8,cash:15,sfx:"fanfare",log:"🦞 You found the lobster flag with time to spare! Her crew adopts you, tips you $15 and pulls you up to the rail. +10 Heady, +15 vibe, +$15",story:"Reunited a banana with her crew."},
+          lose:{vibe:-6,energy:-6,log:"🍌 You ran out of time. She spots her crew across the field and waves goodbye. -6 vibe, -6 energy"}})},
+        {label:"🔎 Walk her around",hint:"Takes a while",act:()=>{ if(Math.random()<0.65) applyFx({time:7,heady:6,vibe:12,energy:-8,sfx:"fanfare",log:"🦞 Found the lobster flag eventually. Her crew is delighted. +6 Heady, +12 vibe"}); else applyFx({time:9,energy:-12,vibe:5,log:"🍌 You searched forever. She hugs you and wanders off to look alone. -12 energy"}); }},
         nevermind]) },
-      {id:"secret",run:()=>ask("🤫","SECRET SET","A guy with a lanyard leans in: \"Surprise set in the woods behind the campground. Ten minutes. Don't tell anyone.\"","#b070ff",[
-        {label:"🌲 Go find it",hint:"Could be legendary",act:()=>{ if(Math.random()<0.45) applyFx({time:9,heady:20,vibe:20,energy:-8,sfx:"fanfare",log:"🌲 It's REAL. Forty people, string lights, a band at the peak of their powers. +20 Heady",story:"Saw a secret set in the woods. Nobody will believe me."}); else applyFx({time:9,vibe:-10,energy:-8,sfx:"sad",log:"🪕 It's one guy with a ukulele who only knows one song. He plays it four times. -10 vibe"}); }},
+      {id:"secret",run:()=>ask("🤫","SECRET SET","A guy with a lanyard leans in: \"Surprise set in the woods behind the campground. Ten minutes. Don't tell anyone. Come with me.\"","#b070ff",[
+        {label:"🌲 Follow him (blindfold optional)",hint:"He takes you there. Getting back is on you",act:()=>{
+          const to=farSpot(14)||undefined;
+          applyFx({to,time:3,sfx:"select",log:"🌲 You follow a lanyard through the dark trees, then through more trees. Somewhere a bass line is warming up."});
+          setTimeout(()=>ask("🌲","THE WOODS","Forty people, string lights, a band that isn't on any lineup. Everybody is whispering. A staffer holds a finger to his lips.","#b070ff",[
+            {label:"🤫 Stay silent and soak it in",hint:"Risky: any noise gets you shushed",act:()=>{ if(Math.random()<0.65) applyFx({time:9,heady:20,vibe:20,energy:-8,sfx:"fanfare",log:"🌲 It's REAL. A band at the peak of their powers, played to forty people. You walk out changed. +20 Heady, +20 vibe",story:"Found the secret set in the woods."}); else applyFx({time:7,heady:8,vibe:-6,sfx:"bump",log:"📳 Your phone goes off at the quietest moment. Forty heads turn. You get through two songs before they walk you out. +8 Heady, -6 vibe"}); }},
+            {label:"📹 Film it for the crew",hint:"-8% battery, safer, smaller",battery:8,act:()=>applyFx({time:6,heady:10,vibe:10,battery:-8,sfx:"confirm",log:"📹 You get ninety seconds of shaky video your crew will ask about all weekend. +10 Heady, +10 vibe"})},
+            {label:"🏃 Slip back to the campground",act:()=>applyFx({log:"🚶 You slip off through the trees. It is a long walk back."})}]),600); }},
         nevermind]) },
       {id:"artcar",run:()=>ask("🚐","ART CAR","A giant disco-ball art car is stuck in the mud. The crew begs for people to push.","#60f0ff",[
         {label:"💪 Push",hint:"-energy, but they owe you a ride",act:()=>{
@@ -2337,7 +2386,19 @@ export default function FestivalSurvivor() {
           applyFx({energy:-18,vibe:20,time:3,to,sfx:"fanfare",log:"🪩 It's free! They give you a ride and drop you right at the front of a stage. +20 vibe, -18 energy",story:"Pushed a disco-ball art car out of the mud and rode it to the front."}); }},
         nevermind]) },
       {id:"phone",run:()=>ask("📱","FOUND A PHONE","There's a phone ringing in the grass. The screen says \"MOM (47 missed calls)\".","#80e0a0",[
-        {label:"☎️ Answer and return it",hint:"Takes a bit",act:()=>applyFx({time:6,cash:30,vibe:12,sfx:"coin",log:"☎️ Its owner is so grateful he gives you $30 and a hug. +$30, +12 vibe",story:"Returned a stranger's phone. His mom says hi."})},
+        {label:"☎️ Answer it and bring it back",hint:"Beat the clock",act:()=>startGoal({label:"the phone's owner",minDist:10,slack:12,
+          win:{cash:40,vibe:12,sfx:"coin",log:"☎️ Its owner is so grateful he gives you $40 and a hug. +$40, +12 vibe",story:"Returned a stranger's phone. His mom says hi."},
+          lose:{vibe:-3,log:"📵 The phone dies in your hand. You hand it to lost and found. +0 karma, -3 vibe"}})},
+        {label:"💰 Pawn it at the nearest booth",hint:"$45 now, bad karma",act:()=>applyFx({cash:45,vibe:-10,sfx:"coin",log:"💰 A guy at a booth gives you $45 without looking up. The phone buzzes in his hand: MOM. +$45, -10 vibe"})},
+        nevermind]) },
+      {id:"busker",run:()=>ask("🎸","BUSKER'S CORNER","A guy with a guitar and an empty case puts it in your hands: \"Play something. I need a bathroom break.\"","#ffb050",[
+        {label:"🎸 Play a song",hint:"Tips if you land it. Costs 6 min",act:()=>{ if(Math.random()<0.6) applyFx({time:6,cash:28,vibe:10,energy:-4,sfx:"coin",log:"🎸 Two chords in, a crowd forms. People throw bills in the case and sing the part you got wrong. +$28, +10 vibe",story:"Busked for a stranger's guitar case."}); else applyFx({time:6,cash:5,vibe:-4,energy:-4,sfx:"bump",log:"🎸 You forget the second verse and the third and the first. A kid gives you $5 out of pity. +$5, -4 vibe"}); }},
+        {label:"🧢 Pass the hat for him",hint:"Safer. Costs 4 min",act:()=>applyFx({time:4,cash:12,vibe:4,sfx:"coin",log:"🧢 You work the crowd with the guitar case. He comes back to $12 and a friend. +$12, +4 vibe"})},
+        nevermind]) },
+      {id:"cups",run:()=>ask("♻️","CUP DEPOSIT","A volunteer waves a stack of plastic cups: \"Bring a full bag to the recycling bin and I'll give you the deposit!\"","#80d080",[
+        {label:"♻️ Take the bag and run",hint:"Race to the bin for $22",act:()=>startGoal({label:"the recycling bin",minDist:10,slack:10,
+          win:{cash:22,vibe:6,energy:-5,sfx:"coin",log:"♻️ You make it to the bin and get the deposit. +$22, +6 vibe, -5 energy",story:"Hauled a bag of cups to the recycling."},
+          lose:{energy:-6,vibe:-3,log:"♻️ The bag splits halfway. Cups everywhere. The volunteer sighs. -6 energy, -3 vibe"}})},
         nevermind]) },
       {id:"drum",run:()=>ask("🥁","DRUM CIRCLE","A drum circle swallows you whole. Someone hands you a shaker. Leaving now would be rude.","#ff8a30",[
         {label:"🥁 Commit to the bit",act:()=>applyFx({time:8,vibe:14,energy:-6,log:"🥁 You found the groove. Time is a flat circle. +14 vibe"})},
@@ -2349,7 +2410,7 @@ export default function FestivalSurvivor() {
         {label:"😴 Just five minutes",hint:"+energy, it's never five minutes",act:()=>{ const t=Math.random()<0.5?6:16; applyFx({time:t,energy:t>10?35:20,sfx:t>10?"sad":"confirm",log:t>10?`😴 You woke up ${t*FEST_STEP_MIN} minutes later with a leaf on your face. +35 energy`:"😌 A perfect power nap. +20 energy"}); }},
         nevermind]) },
     ];
-    const open=quests.filter(q=>!questsSeenRef.current.has(q.id));
+    const open=force?quests.filter(q=>q.id===force):quests.filter(q=>!questsSeenRef.current.has(q.id));
     if(!open.length) return;
     const q=open[Math.floor(Math.random()*open.length)];
     questsSeenRef.current.add(q.id);
@@ -2367,6 +2428,8 @@ export default function FestivalSurvivor() {
     setTimeout(()=>gameRef.current?.focus(),0);
     addLog(`🗓️ Plan locked: ${planRef.current.length} sets. Catch at least half of each one. 75% of your plan earns a rep bonus.`);
   };
+  if(process.env.NODE_ENV!=="production") (window as unknown as Record<string,unknown>).__fsQuest = (id: string) => dayQuest(id);
+  if(process.env.NODE_ENV!=="production") (window as unknown as Record<string,unknown>).__fsGoal = () => questGoalRef.current;
   const dayQuestRef = useRef(dayQuest);
   dayQuestRef.current = dayQuest;
   const breakFlipRef = useRef(false);
@@ -2442,6 +2505,7 @@ export default function FestivalSurvivor() {
       else { sfx("bump"); toast("😬 Not enough cash."); }
     }
     if(tile===T.VENDOR&&action==="merch"){ openMerch(); return; }
+    if(tile===T.VENDOR&&action==="jobs"){ openOddJobs(); return; }
     if(tile===T.VENDOR&&(action==="burrito"||action==="beer")){ advanceTut(TUT.BAR); freebie(); }
     if(tile===T.TENT&&action==="rest"){
       setStats(p=>({...p,energy:Math.min(100,p.energy+25)}));
@@ -2696,6 +2760,20 @@ export default function FestivalSurvivor() {
     giveGear(it,false);
     setTimeout(()=>toast(`🎁 The vendor tosses in a free ${it.name}! (Your Look screen)`),400);
   };
+  // ── Odd jobs: vendors always need a hand. Pays cash, costs show time and energy. ──
+  const openOddJobs = () => {
+    const live=!!currentPhaseRef.current&&currentPhaseRef.current.headyMult>0;
+    ask("💼","ODD JOBS",live?"The vendor eyes the stage. \"Everyone's watching the band, so nobody's doing the work. I'll pay for it. You'll miss some of the show though.\"":"\"Between sets I'm slammed. Got a few jobs, cash on the spot. Nobody has to know how little it pays.\"","#80e080",[
+      {label:"🧊 Haul ice",hint:"5 min · -10 energy · $14",act:()=>applyFx({time:5,cash:14,energy:-10,sfx:"coin",log:"🧊 Forty pounds of ice, two trips. Your forearms are numb and your pocket is warmer. +$14, -10 energy"})},
+      {label:"🍺 Sling beers",hint:"8 min · -8 energy · $24, tips",act:()=>{ const tip=Math.random()<0.4; applyFx({time:8,cash:tip?34:24,energy:-8,vibe:tip?4:0,sfx:"coin",log:tip?"🍺 A guy in a flag cape tips $10 for a perfect pour. +$34, -8 energy, +4 vibe":"🍺 You pour, you count change, you smile. +$24, -8 energy"}); }},
+      {label:"🥤 Cup patrol",hint:"6 min · -6 energy · $12, maybe a bonus",act:()=>{
+        applyFx({time:6,cash:12,energy:-6,sfx:"coin",log:"🥤 You collect a bag of cups, a shoe and a retainer. +$12, -6 energy"});
+        const pool=unownedGear(8).filter(it=>it.slot==="trinket");
+        if(Math.random()<0.25&&pool.length){ const it=pool[Math.floor(Math.random()*pool.length)]; giveGear(it,false); setTimeout(()=>toast(`🎁 You find a ${it.name} in the grass.`),500); }
+      }},
+      nevermind]);
+  };
+  if(process.env.NODE_ENV!=="production") (window as unknown as Record<string,unknown>).__fsJobs = () => openOddJobs();
   // ── Poster stall: buy a band's print here, sell it where that band is on tonight ──
   const openPosters = () => {
     const key=venue?.key;
@@ -3660,6 +3738,7 @@ export default function FestivalSurvivor() {
           {isFestDay(venue.key)&&<span style={{color:"#ffd84a"}}>🗓️ {planRows(venue.key).filter(r=>plan.indexOf(r.key)>=0&&(watchedRef.current[r.key]||0)/(r.set.end-r.set.start)>=CAUGHT).length}/{plan.length}</span>}
           {(isFestDay(venue.key)||isFestAfters(venue.key))&&fresh<60&&<span style={{color:"#a08050"}}>🦨 MAX {vibeCap(fresh)}</span>}
           {errandOn&&errandRef.current&&<span style={{color:"#ffd84a"}}>⛺ {TENT_ERRANDS[errandRef.current.idx].item.toUpperCase()} BY {festClock(errandRef.current.deadline)}</span>}
+          {goalOn&&questGoalRef.current&&<span style={{color:"#ffd84a"}}>🎯 {questGoalRef.current.label.toUpperCase()} BY {festClock(questGoalRef.current.deadline)}</span>}
           {isAfters&&myTentRef.current&&<span style={{color:"#f8e070"}}>⛺ {myTentRef.current.camp} · {myTentRef.current.color.toUpperCase()}</span>}
           {lineupFor(venue.key)&&steps<nightEnd(venue.key)&&lineupFor(venue.key)!.map((st,i)=>{
             const ph=stagePhase(st,i,steps), live=ph.headyMult>0;
@@ -3796,6 +3875,7 @@ export default function FestivalSurvivor() {
                   : isFestDay(venue.key)?<div style={{color:"#d0c080",fontSize:7}}>🕐 {festClock(steps)} · ends {festClock(nightEnd(venue.key))}</div>
                   : <div style={{color:"#555",fontSize:7}}>show clock: {steps}/{nightEnd(venue.key)}</div>}
                 {(isFestDay(venue.key)||isFestAfters(venue.key))&&vibeCap(fresh)<=90&&<div style={{color:"#c0a070",fontSize:6,lineHeight:1.7}}>🦨 Max vibe {vibeCap(fresh)} until you shower</div>}
+                {goalOn&&questGoalRef.current&&<div style={{color:"#ffd84a",fontSize:6,lineHeight:1.7}}>🎯 Get to {questGoalRef.current.label} by {festClock(questGoalRef.current.deadline)}</div>}
                 {errandOn&&errandRef.current&&<div style={{color:"#ffd84a",fontSize:6,lineHeight:1.7}}>⛺ Get the {TENT_ERRANDS[errandRef.current.idx].item} by {festClock(errandRef.current.deadline)}</div>}
                 {buzz>=15&&<div style={{color:buzz<40?"#f0e080":buzz<70?"#ffa050":"#ff70f0",fontSize:7}}>🍺 {buzzLabel(buzz)}</div>}
                 {FX_KINDS.filter(k=>fxRef.current[k].level>0).map(k=>{
@@ -3929,6 +4009,7 @@ export default function FestivalSurvivor() {
                     action==="watch"?["🎸 WATCH THE SET (+10 vibe)","#00ff88"]:
                     action==="burrito"?["🌮 BURRITO ($8, +20 energy)","#ff6b35"]:
                     action==="beer"?["🍺 BEER ($14, +10 vibe)","#ffcc00"]:
+                    action==="jobs"?["💼 ODD JOBS (earn cash)","#80e080"]:
                     action==="merch"?["🛍️ MERCH & TRINKETS","#ff40d0"]:
                     action==="drink"?["💧 DRINK UP (+40 hydration)","#00aaff"]:
                     action==="shower"?[`🚿 SHOWER ($${SHOWER_COST}, ${freshRef.current<60?"you need it":"stay fresh"})`,"#80b0ff"]:
