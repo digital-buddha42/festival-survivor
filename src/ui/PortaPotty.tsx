@@ -10,7 +10,11 @@ export interface PortaResult {
   summary: string;
 }
 
+/** How you handle a porta-john: standing (the aiming game), sitting (an easier aim, but it takes longer and the seat is a gamble), or a mix of both per visit. */
+export type BathroomStyle = "stand" | "sit" | "mix";
+
 interface Props {
+  style?: BathroomStyle;
   bladder: number;
   wobble: number;
   buzz: string;
@@ -60,6 +64,7 @@ interface St {
   shake: number; flash: number; bangs: number[]; bangText: number;
   splashes: Splash[]; wobble: number; result: PortaResult | null;
   events: ("gasp" | "bang")[];
+  mode: "stand" | "sit"; hover: boolean;
   finger: { x: number; y: number } | null;
 }
 
@@ -70,8 +75,12 @@ function pickCondition(): Cond {
   return CONDITIONS[0];
 }
 
-function createState(bladder: number, wobble: number): St {
+function createState(bladder: number, wobble: number, style: BathroomStyle): St {
   const cond = pickCondition();
+  const mode: "stand" | "sit" = style === "mix" ? (Math.random() < 0.5 ? "stand" : "sit") : style;
+  // Sitting steadies your aim, but it takes longer, and a damp seat means hovering (which is not steady at all).
+  const hover = mode === "sit" && cond.id !== "pristine" && Math.random() < 0.4;
+  wobble = mode === "sit" ? wobble * (hover ? 0.95 : 0.5) : wobble;
   const n = 2 + Math.floor(Math.random() * 3);
   const queue: number[] = [];
   for (let i = 0; i < n; i++) queue.push(Math.floor(Math.random() * 40));
@@ -82,18 +91,20 @@ function createState(bladder: number, wobble: number): St {
     queue, waited: 0, quip: "You join the line. It is not moving.", cut: false, doorOpen: 0,
     cond, flies,
     ax: BOWL.x, ay: BOWL.y, vx: 0, vy: 0, holding: false,
-    relief: 0, need: 70 + bladder * 1.6, breath: 100, gasps: 0, mess: 0,
+    relief: 0, need: (70 + bladder * 1.6) * (mode === "sit" ? 1.3 : 1), breath: 100, gasps: 0, mess: 0,
     shake: 0, flash: 0, bangs: Math.random() < 0.7 ? [120 + Math.floor(Math.random() * 120)] : [], bangText: 0,
-    splashes: [], wobble, result: null, events: [], finger: null,
+    splashes: [], wobble, result: null, events: [], mode, hover, finger: null,
   };
 }
 
 function finish(st: St, bailed: boolean) {
   const relieved = bailed ? Math.min(1, st.relief) : 1;
-  const minutes = st.waited + 3;
+  const minutes = st.waited + (st.mode === "sit" ? 5 : 3);
   const vibeDelta = st.cond.vibe + (bailed ? -5 : 8) - st.gasps * 8 - Math.round(st.mess * 0.3) - (st.cut ? 10 : 0);
   let rating: string;
   if (bailed) rating = "You bailed. The bladder remembers.";
+  else if (st.mode === "sit" && st.hover) rating = st.mess < 8 ? "You hovered the whole time and hit nothing but bowl. Thighs of steel." : "Hovering is a skill. This was a learning experience.";
+  else if (st.mode === "sit") rating = st.mess < 8 ? "Sat down, sorted, gone. Calm as a monk." : "Sitting doesn't fix everything, but you made it.";
   else if (st.mess < 8 && st.gasps === 0) rating = "Flawless. In and out like a ghost.";
   else if (st.mess < 8) rating = "Perfect aim, but you breathed in. You'll never be the same.";
   else if (st.mess < 40) rating = "A little splash. Nobody needs to know.";
@@ -341,7 +352,7 @@ function drawHud(ctx: CanvasRenderingContext2D, st: St, indoor: boolean, buzz: s
     return;
   }
   if (st.phase === "enter") {
-    textBox(ctx, `The door creaks open... ${st.cond.intro}`, 10);
+    textBox(ctx, `The door creaks open... ${st.cond.intro}${st.mode === "sit" ? (st.hover ? " The seat is damp. You hover." : " You sit. Dignity intact.") : ""}`, 10);
     hint(ctx, touch ? "TAP TO STEP INSIDE" : "[SPACE] STEP INSIDE");
     return;
   }
@@ -401,7 +412,7 @@ function touchBtn(color: string): React.CSSProperties {
   return { background: "transparent", border: `2px solid ${color}`, color, padding: "12px 18px", fontSize: 10, fontFamily: "'Press Start 2P', monospace", touchAction: "none", userSelect: "none", borderRadius: 6 };
 }
 
-export default function PortaPotty({ bladder, wobble, buzz, indoor, avatarId, touch, onSfx, onDone }: Props) {
+export default function PortaPotty({ style = "stand", bladder, wobble, buzz, indoor, avatarId, touch, onSfx, onDone }: Props) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [uiPhase, setUiPhase] = useState<St["phase"]>("line");
   const actRef = useRef<{ cut: () => void; bail: () => void }>({ cut: () => {}, bail: () => {} });
@@ -417,7 +428,7 @@ export default function PortaPotty({ bladder, wobble, buzz, indoor, avatarId, to
     const buf = document.createElement("canvas");
     buf.width = W; buf.height = H;
     const g = buf.getContext("2d") as CanvasRenderingContext2D;
-    const st = createState(bladder, wobble);
+    const st = createState(bladder, wobble, style);
     const keys: Record<string, boolean> = {};
     let finished = false;
 

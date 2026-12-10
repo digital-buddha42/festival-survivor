@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback, useRef } from "react";
 import { TripFx, drawFrame, createAnim, messagesIdle, messageShowing, advanceMessage, visibleFanTiles, tentColor, stageRegions, AnimState, RenderData, RenderSpot, StageShow, Region, CANVAS_W, CANVAS_H, MOBILE_CANVAS_W, MOBILE_CANVAS_H } from "./pixel/renderer";
 import { Music, Sfx } from "./audio/music";
-import PortaPotty, { PortaResult } from "./ui/PortaPotty";
+import PortaPotty, { PortaResult, BathroomStyle } from "./ui/PortaPotty";
 import TitleScene from "./ui/TitleScene";
 import { startGamepad } from "./input/gamepad";
 import { LeaderboardScreen, ScorePanel, SyncScreen } from "./ui/Online";
@@ -805,14 +805,14 @@ function getLayout(): Layout {
   return w > h ? "landscape" : "portrait";
 }
 // Progress survives reloads: rep (which unlocks venues), best Heady per venue, and crew names.
-interface SaveData { rep: number; best: Record<string, number>; crew: string[]; xp: number; avatar?: string; }
+interface SaveData { rep: number; best: Record<string, number>; crew: string[]; xp: number; avatar?: string; bathroom?: string; }
 const SAVE_KEY = "fs-save-v1";
 function loadSave(): SaveData {
   try {
     const raw = localStorage.getItem(SAVE_KEY);
     if (raw) {
       const d = JSON.parse(raw);
-      return { rep: Number(d.rep) || 0, best: d.best && typeof d.best === "object" ? d.best : {}, crew: Array.isArray(d.crew) ? d.crew.slice(0, 4).map(String) : [], xp: Number(d.xp) || 0, avatar: typeof d.avatar === "string" ? d.avatar : undefined };
+      return { rep: Number(d.rep) || 0, best: d.best && typeof d.best === "object" ? d.best : {}, crew: Array.isArray(d.crew) ? d.crew.slice(0, 4).map(String) : [], xp: Number(d.xp) || 0, avatar: typeof d.avatar === "string" ? d.avatar : undefined, bathroom: typeof d.bathroom === "string" ? d.bathroom : undefined };
     }
   } catch (e) { /* storage unavailable or corrupt */ }
   return { rep: 0, best: {}, crew: [], xp: 0 };
@@ -896,6 +896,11 @@ interface Fx { hydration?: number; energy?: number; vibe?: number; cash?: number
 type VenueKey = keyof typeof VENUES;
 type VenueData = typeof VENUES[VenueKey] & { key: VenueKey };
 type AvatarData = typeof AVATARS[number];
+const BATHROOM_STYLES: { id: BathroomStyle; emoji: string; name: string; desc: string }[] = [
+  { id: "mix", emoji: "🔀", name: "MIX IT UP", desc: "It depends on the day. Either way each visit is different" },
+  { id: "stand", emoji: "🧍", name: "STAND UP", desc: "The aiming game: quicker, but harder to keep steady" },
+  { id: "sit", emoji: "🪑", name: "SIT DOWN", desc: "Steadier aim, but it takes longer and the seat is a gamble" },
+];
 
 function btnStyle(color: string, textColor?: string) {
   return {
@@ -1006,6 +1011,8 @@ export default function FestivalSurvivor() {
   const [screen, setScreen] = useState("title");
   const [avatar, setAvatar] = useState<AvatarData | null>(()=>AVATARS.find(a=>a.id===INITIAL_SAVE.avatar)||null);
   const [crew, setCrew] = useState<string[]>(INITIAL_SAVE.crew);
+  // Optional: how your character handles a porta-john (picked on the avatar screen).
+  const [bathroom, setBathroom] = useState<BathroomStyle>(()=>BATHROOM_STYLES.some(b=>b.id===INITIAL_SAVE.bathroom)?INITIAL_SAVE.bathroom as BathroomStyle:"mix");
   const [crewInput, setCrewInput] = useState(()=>[0,1,2,3].map(i=>INITIAL_SAVE.crew[i]??""));
   const [homieCooldown, setHomieCooldown] = useState(0);
   const [crewShield, setCrewShield] = useState(false);
@@ -1029,14 +1036,14 @@ export default function FestivalSurvivor() {
   const wonRef = useRef(false);
   useEffect(()=>{
     try {
-      const str=JSON.stringify({rep, best:bestHeady, crew, xp, avatar:avatar?.id});
+      const str=JSON.stringify({rep, best:bestHeady, crew, xp, avatar:avatar?.id, bathroom});
       if(localStorage.getItem(SAVE_KEY)!==str){ localStorage.setItem(SAVE_KEY,str); localStorage.setItem(SAVE_TS_KEY,String(Date.now())); }
     } catch(e) { /* storage unavailable */ }
-  },[rep,bestHeady,crew,xp,avatar]);
+  },[rep,bestHeady,crew,xp,avatar,bathroom]);
   const avatarIdRef = useRef(avatar?.id||"");
   if(avatar) avatarIdRef.current=avatar.id;
-  const saveRef = useRef<CloudSave["save"]>({rep,best:bestHeady,crew,xp,avatar:avatar?.id});
-  saveRef.current={rep,best:bestHeady,crew,xp,avatar:avatar?.id};
+  const saveRef = useRef<CloudSave["save"]>({rep,best:bestHeady,crew,xp,avatar:avatar?.id,bathroom});
+  saveRef.current={rep,best:bestHeady,crew,xp,avatar:avatar?.id,bathroom};
 
   // ── Online: run checkpoint, cloud sync and the leaderboard ──
   const [cp, setCp] = useState<RunCheckpoint | null>(readCheckpoint);
@@ -1052,6 +1059,7 @@ export default function FestivalSurvivor() {
     if(n.xp!==cur.xp) setXp(n.xp);
     if(JSON.stringify(n.best)!==JSON.stringify(cur.best)) setBestHeady(n.best);
     if(JSON.stringify(n.crew)!==JSON.stringify(cur.crew)){ setCrew(n.crew); setCrewInput([0,1,2,3].map(i=>n.crew[i]??"")); }
+    if(n.bathroom&&n.bathroom!==cur.bathroom&&BATHROOM_STYLES.some(b=>b.id===n.bathroom)) setBathroom(n.bathroom as BathroomStyle);
     if(n.avatar&&n.avatar!==cur.avatar){ const a=AVATARS.find(x=>x.id===n.avatar); if(a){ avatarIdRef.current=a.id; setAvatar(a); } }
     const rawNow=readRawRun();
     if(m.run&&JSON.stringify(m.run)!==JSON.stringify(rawNow)){ writeRawRun(m.run); setCp(readCheckpoint()); }
@@ -1072,7 +1080,7 @@ export default function FestivalSurvivor() {
     const t=setTimeout(()=>{ (screen==="game"?pushSave(localCloud()):syncNowRef.current()).catch(()=>{}); },1500);
     return ()=>clearTimeout(t);
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  },[rep,bestHeady,crew,xp,avatar,screen,syncEnabled]);
+  },[rep,bestHeady,crew,xp,avatar,bathroom,screen,syncEnabled]);
   const turnOnSync = async () => {
     setSyncBusy(true); setSyncMsg("");
     try { await syncNow(false); setSyncOn(true); setSyncEnabled(true); setSyncMsg("✅ Sync is on. Your progress is saved online."); }
@@ -1478,6 +1486,8 @@ export default function FestivalSurvivor() {
         if(e.key==="ArrowRight"||e.key==="d"){ e.preventDefault(); setCursor(c=>Math.min(AVATARS.length-1,c+1)); }
         else if(e.key==="ArrowLeft"||e.key==="a"){ e.preventDefault(); setCursor(c=>Math.max(0,c-1)); }
         else if(e.key==="Enter"||e.key===" "){ e.preventDefault(); setAvatar(AVATARS[cursor]); go("crew"); }
+        else if(e.key==="ArrowDown"||e.key==="s"){ e.preventDefault(); setBathroom(b=>BATHROOM_STYLES[(BATHROOM_STYLES.findIndex(x=>x.id===b)+1)%BATHROOM_STYLES.length].id); }
+        else if(e.key==="ArrowUp"||e.key==="w"){ e.preventDefault(); setBathroom(b=>BATHROOM_STYLES[(BATHROOM_STYLES.findIndex(x=>x.id===b)+BATHROOM_STYLES.length-1)%BATHROOM_STYLES.length].id); }
         else if(e.key==="Escape"){ go("title"); }
       } else if(screen==="crew"){
         if(e.key==="Escape") go("avatar");
@@ -3076,6 +3086,18 @@ export default function FestivalSurvivor() {
           </div>
         ))}
       </div>
+      <div data-section="bathroom" style={{marginTop:28,textAlign:"center",maxWidth:560}}>
+        <div style={{color:"#60a0ff",fontSize:8,letterSpacing:2,marginBottom:6}}>🚽 BATHROOM STYLE <span style={{color:"#555"}}>(OPTIONAL)</span></div>
+        <div style={{color:"#555",fontSize:6,lineHeight:1.8,marginBottom:10}}>HOW YOU HANDLE A PORTA-JOHN. NO RIGHT ANSWER, AND IT ONLY CHANGES THE MINIGAME. {IS_TOUCH?"TAP":"UP/DOWN OR TAP"} TO CHANGE.</div>
+        <div style={{display:"flex",gap:8,flexWrap:"wrap",justifyContent:"center"}}>
+          {BATHROOM_STYLES.map(b=>(
+            <button key={b.id} data-bathroom={b.id} onClick={()=>setBathroom(b.id)} style={{background:bathroom===b.id?"#0d1a2a":"#111",border:`2px solid ${bathroom===b.id?"#60a0ff":"#333"}`,color:bathroom===b.id?"#60a0ff":"#888",padding:"10px 12px",width:170,fontFamily:"'Press Start 2P',monospace",cursor:"pointer",textAlign:"center"}}>
+              <div style={{fontSize:9,marginBottom:6}}>{bathroom===b.id?"▶ ":""}{b.emoji} {b.name}</div>
+              <div style={{fontSize:6,lineHeight:1.7,color:"#777"}}>{b.desc}</div>
+            </button>
+          ))}
+        </div>
+      </div>
     </div>
   );
 
@@ -3773,6 +3795,7 @@ export default function FestivalSurvivor() {
         {modal?.type==="porta"&&(
           <PortaPotty
             bladder={bladder}
+            style={bathroom}
             wobble={0.5+buzz/100*1.3+(bladder>85?0.3:0)}
             buzz={buzzLabel(buzz)}
             indoor={venue.key==="diveBar"||venue.key==="theater"}
