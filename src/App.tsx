@@ -1136,6 +1136,9 @@ export default function FestivalSurvivor() {
   const [showInventory, setShowInventory] = useState(false);
   const showInventoryRef = useRef(false);
   showInventoryRef.current = showInventory;
+  const bagOpenedAtRef = useRef(0);
+  if(showInventory&&!bagOpenedAtRef.current) bagOpenedAtRef.current=Date.now();
+  if(!showInventory) bagOpenedAtRef.current=0;
   const [log, setLog] = useState<string[]>([]);
   const [cursor, setCursor] = useState(0);
   const [modalCursor, setModalCursor] = useState(0);
@@ -3590,7 +3593,7 @@ export default function FestivalSurvivor() {
 
         {/* INVENTORY OVERLAY */}
         {showInventory&&(
-          <div style={{position:"fixed",inset:0,background:"rgba(0,0,0,0.9)",display:"flex",alignItems:"center",justifyContent:"center",zIndex:200}} onClick={()=>setShowInventory(false)}>
+          <div style={{position:"fixed",inset:0,background:"rgba(0,0,0,0.9)",display:"flex",alignItems:"center",justifyContent:"center",zIndex:200}} onClick={()=>{ if(Date.now()-bagOpenedAtRef.current>500) setShowInventory(false); }}>
             <div style={{background:"#111",border:"2px solid #ff6b35",padding:28,maxWidth:400,width:"90%"}} onClick={e=>e.stopPropagation()}>
               <div style={{color:"#ff6b35",fontSize:10,marginBottom:16,letterSpacing:2}}>🎒 INVENTORY ({inventory.length}/8)</div>
               {inventory.length===0&&<div style={{color:"#444",fontSize:8,marginBottom:16}}>Empty. Go find some stuff.</div>}
