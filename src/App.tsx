@@ -4,6 +4,8 @@ import { Music, Sfx } from "./audio/music";
 import PortaPotty, { PortaResult } from "./ui/PortaPotty";
 import TitleScene from "./ui/TitleScene";
 import { startGamepad } from "./input/gamepad";
+import { LeaderboardScreen, ScorePanel, SyncScreen } from "./ui/Online";
+import { cloudEnabled, CloudSave, mergeSaves, pullSave, pushSave, getPlayerCode, setPlayerCode, syncOn, setSyncOn, RUN_KEY } from "./cloud/cloud";
 
 const T = { GRASS:0,STAGE:1,CROWD:2,VENDOR:3,WALL:4,TENT:5,WATER:6,PATH:7,PORTA:8 };
 
@@ -797,19 +799,42 @@ function getLayout(): Layout {
   return w > h ? "landscape" : "portrait";
 }
 // Progress survives reloads: rep (which unlocks venues), best Heady per venue, and crew names.
-interface SaveData { rep: number; best: Record<string, number>; crew: string[]; xp: number; }
+interface SaveData { rep: number; best: Record<string, number>; crew: string[]; xp: number; avatar?: string; }
 const SAVE_KEY = "fs-save-v1";
 function loadSave(): SaveData {
   try {
     const raw = localStorage.getItem(SAVE_KEY);
     if (raw) {
       const d = JSON.parse(raw);
-      return { rep: Number(d.rep) || 0, best: d.best && typeof d.best === "object" ? d.best : {}, crew: Array.isArray(d.crew) ? d.crew.slice(0, 4).map(String) : [], xp: Number(d.xp) || 0 };
+      return { rep: Number(d.rep) || 0, best: d.best && typeof d.best === "object" ? d.best : {}, crew: Array.isArray(d.crew) ? d.crew.slice(0, 4).map(String) : [], xp: Number(d.xp) || 0, avatar: typeof d.avatar === "string" ? d.avatar : undefined };
     }
   } catch (e) { /* storage unavailable or corrupt */ }
   return { rep: 0, best: {}, crew: [], xp: 0 };
 }
 const INITIAL_SAVE = loadSave();
+
+// A run in progress (3 nights / 3 days) is checkpointed at the start of each night, day and afters, so closing the tab loses nothing.
+// Cleared runs leave a tombstone (cleared: true) so a synced device can't bring a finished run back.
+const SAVE_TS_KEY = "fs-save-ts";
+interface RunCheckpoint { v: 1; savedAt: number; run: RunState; key: string; carry: Carry | null; avatar: string; }
+function readRawRun(): any { try { const r = localStorage.getItem(RUN_KEY); return r ? JSON.parse(r) : null; } catch (e) { return null; } }
+function writeRawRun(d: unknown) { try { localStorage.setItem(RUN_KEY, JSON.stringify(d)); } catch (e) { /* storage unavailable */ } }
+function readCheckpoint(): RunCheckpoint | null {
+  const d = readRawRun();
+  if (!d || d.cleared || d.v !== 1 || !d.run || !d.key) return null;
+  const okKey = (VENUES as Record<string, unknown>)[d.key] && (RUNS[d.key] || isAftersKey(d.key));
+  const r = d.run;
+  if (!okKey || !RUNS[r.venue] || !(r.night >= 1 && r.night <= RUN_NIGHTS) || !Array.isArray(r.nightHeady) || !Array.isArray(r.aftersHeady)) return null;
+  const c = d.carry;
+  if (c !== null && !(c && c.stats && typeof c.stats.energy === "number" && Array.isArray(c.inventory))) return null;
+  return d as RunCheckpoint;
+}
+const saveCheckpoint = (cp: Omit<RunCheckpoint, "v" | "savedAt">) => writeRawRun({ v: 1, savedAt: Date.now(), ...cp });
+const clearCheckpoint = () => writeRawRun({ cleared: true, savedAt: Date.now() });
+const checkpointLabel = (cp: RunCheckpoint) => {
+  const home = (VENUES as Record<string, { name: string }>)[cp.run.venue].name;
+  return `${home} · ${RUNS[cp.run.venue].unit} ${cp.run.night}${isAftersKey(cp.key) ? " afters" : ""}`;
+};
 
 // XP comes from each night's Heady score; every level unlocks a permanent perk.
 const LEVELS: { xp: number; perk: string }[] = [
@@ -973,8 +998,8 @@ function calcPositionQuality(map: number[][], px: number, py: number, guards: Gu
 
 export default function FestivalSurvivor() {
   const [screen, setScreen] = useState("title");
-  const [avatar, setAvatar] = useState<AvatarData | null>(null);
-  const [crew, setCrew] = useState<string[]>([]);
+  const [avatar, setAvatar] = useState<AvatarData | null>(()=>AVATARS.find(a=>a.id===INITIAL_SAVE.avatar)||null);
+  const [crew, setCrew] = useState<string[]>(INITIAL_SAVE.crew);
   const [crewInput, setCrewInput] = useState(()=>[0,1,2,3].map(i=>INITIAL_SAVE.crew[i]??""));
   const [homieCooldown, setHomieCooldown] = useState(0);
   const [crewShield, setCrewShield] = useState(false);
@@ -997,8 +1022,80 @@ export default function FestivalSurvivor() {
   const [finalHeady, setFinalHeady] = useState(0);
   const wonRef = useRef(false);
   useEffect(()=>{
-    try { localStorage.setItem(SAVE_KEY, JSON.stringify({rep, best:bestHeady, crew, xp})); } catch(e) { /* storage unavailable */ }
-  },[rep,bestHeady,crew,xp]);
+    try {
+      const str=JSON.stringify({rep, best:bestHeady, crew, xp, avatar:avatar?.id});
+      if(localStorage.getItem(SAVE_KEY)!==str){ localStorage.setItem(SAVE_KEY,str); localStorage.setItem(SAVE_TS_KEY,String(Date.now())); }
+    } catch(e) { /* storage unavailable */ }
+  },[rep,bestHeady,crew,xp,avatar]);
+  const avatarIdRef = useRef(avatar?.id||"");
+  if(avatar) avatarIdRef.current=avatar.id;
+  const saveRef = useRef<CloudSave["save"]>({rep,best:bestHeady,crew,xp,avatar:avatar?.id});
+  saveRef.current={rep,best:bestHeady,crew,xp,avatar:avatar?.id};
+
+  // ── Online: run checkpoint, cloud sync and the leaderboard ──
+  const [cp, setCp] = useState<RunCheckpoint | null>(readCheckpoint);
+  const [syncEnabled, setSyncEnabled] = useState(syncOn);
+  const [syncBusy, setSyncBusy] = useState(false);
+  const [syncMsg, setSyncMsg] = useState("");
+  const [finalSteps, setFinalSteps] = useState(0);
+  const [boardKey, setBoardKey] = useState<string | undefined>(undefined);
+  const localCloud = (): CloudSave => ({ updatedAt: Number(localStorage.getItem(SAVE_TS_KEY))||0, save: saveRef.current, run: readRawRun() });
+  const applyMerged = (m: CloudSave) => {
+    const cur=saveRef.current, n=m.save;
+    if(n.rep!==cur.rep) setRep(n.rep);
+    if(n.xp!==cur.xp) setXp(n.xp);
+    if(JSON.stringify(n.best)!==JSON.stringify(cur.best)) setBestHeady(n.best);
+    if(JSON.stringify(n.crew)!==JSON.stringify(cur.crew)){ setCrew(n.crew); setCrewInput([0,1,2,3].map(i=>n.crew[i]??"")); }
+    if(n.avatar&&n.avatar!==cur.avatar){ const a=AVATARS.find(x=>x.id===n.avatar); if(a){ avatarIdRef.current=a.id; setAvatar(a); } }
+    const rawNow=readRawRun();
+    if(m.run&&JSON.stringify(m.run)!==JSON.stringify(rawNow)){ writeRawRun(m.run); setCp(readCheckpoint()); }
+  };
+  // Pull the cloud save, merge it with this device, and push the result back.
+  const syncNow = async (adopt=false) => {
+    const cloud=await pullSave(getPlayerCode());
+    const merged=mergeSaves(localCloud(),cloud,adopt);
+    applyMerged(merged);
+    await pushSave(merged);
+    return !!cloud;
+  };
+  const syncNowRef = useRef(syncNow);
+  syncNowRef.current=syncNow;
+  useEffect(()=>{ if(cloudEnabled&&syncOn()) syncNowRef.current().catch(()=>{}); },[]);
+  useEffect(()=>{
+    if(!cloudEnabled||!syncEnabled) return;
+    const t=setTimeout(()=>{ (screen==="game"?pushSave(localCloud()):syncNowRef.current()).catch(()=>{}); },1500);
+    return ()=>clearTimeout(t);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  },[rep,bestHeady,crew,xp,avatar,screen,syncEnabled]);
+  const turnOnSync = async () => {
+    setSyncBusy(true); setSyncMsg("");
+    try { await syncNow(false); setSyncOn(true); setSyncEnabled(true); setSyncMsg("✅ Sync is on. Your progress is saved online."); }
+    catch(e:any) { setSyncMsg(e?.message||"Couldn't reach the server."); }
+    setSyncBusy(false);
+  };
+  const adoptCode = async (code: string) => {
+    setSyncBusy(true); setSyncMsg("");
+    try {
+      const cloud=await pullSave(code);
+      if(!cloud||!(cloud as CloudSave).save){ setSyncMsg("No save found for that code. Check it and try again."); setSyncBusy(false); return; }
+      setPlayerCode(code); setSyncOn(true); setSyncEnabled(true);
+      const merged=mergeSaves(localCloud(),cloud,true);
+      applyMerged(merged);
+      await pushSave(merged);
+      setSyncMsg("✅ Loaded! Your character, crew and progress match that save now.");
+    } catch(e:any) { setSyncMsg(e?.message||"Couldn't reach the server."); }
+    setSyncBusy(false);
+  };
+  const resumeRun = () => {
+    const c=readCheckpoint(); if(!c) return;
+    const av=AVATARS.find(a=>a.id===c.avatar)||avatar||AVATARS[0];
+    avatarIdRef.current=av.id; setAvatar(av);
+    setCrew(crewInput.filter(Boolean));
+    runRef.current=c.run; setRun(c.run);
+    goToVenue(c.key as VenueKey,c.carry||undefined);
+  };
+  const resumeRef = useRef(resumeRun);
+  resumeRef.current=resumeRun;
   const [venue, setVenue] = useState<VenueData | null>(null);
   const isAfters = isAftersKey(venue?.key);
   // Rick's three-night run and the afters between nights.
@@ -1152,7 +1249,7 @@ export default function FestivalSurvivor() {
     if(item.bunk){ bunkOutcome(item); return; }
     const f=ITEM_FX[item.id]; if(f) dose(f[0],f[1]);
   };
-  if(process.env.NODE_ENV!=="production") (window as unknown as Record<string,unknown>).__fsSet = (o: {stats?: Partial<Stats>; fresh?: number}) => { if(o.stats){ const v=o.stats; setStats(p=>({...p,...v})); } if(o.fresh!==undefined){ freshRef.current=o.fresh; setFresh(o.fresh); } };
+  if(process.env.NODE_ENV!=="production") (window as unknown as Record<string,unknown>).__fsSet = (o: {stats?: Partial<Stats>; fresh?: number; steps?: number; heady?: number}) => { if(o.steps!==undefined){ stepRef.current=o.steps; setSteps(o.steps); } if(o.heady!==undefined){ headyPointsRef.current=o.heady; setHeadyPoints(o.heady); } if(o.stats){ const v=o.stats; setStats(p=>({...p,...v})); } if(o.fresh!==undefined){ freshRef.current=o.fresh; setFresh(o.fresh); } };
   if(process.env.NODE_ENV!=="production") (window as unknown as Record<string,unknown>).__fsState = () => ({ steps: stepRef.current, plan: planRef.current, watched: watchedRef.current, fresh: freshRef.current, errand: errandRef.current, tent: dayTentRef.current });
   if(process.env.NODE_ENV!=="production") (window as unknown as Record<string,unknown>).__fsFx = (k: FxKind, level: number) => { const e=fxRef.current[k]; e.level=level; e.onset=0; e.peak=level; setFxNow(fxView(fxRef.current)); };
   const streakRef = useRef(0);
@@ -1236,7 +1333,7 @@ export default function FestivalSurvivor() {
   useEffect(()=>{ posRef.current=playerPos; },[playerPos]);
   useEffect(()=>{ crewShieldRef.current=crewShield; },[crewShield]);
   useEffect(()=>{ modalRef.current=modal; },[modal]);
-  useEffect(()=>{ setCursor(0); },[screen]);
+  useEffect(()=>{ setCursor(screen==="avatar"?Math.max(0,AVATARS.findIndex(a=>a.id===avatarIdRef.current)):0); },[screen]);
   useEffect(()=>{ setModalCursor(0); },[modal]);
   useEffect(()=>{ setInventoryCursor(0); },[showInventory]);
 
@@ -1368,6 +1465,9 @@ export default function FestivalSurvivor() {
       if(e.target instanceof HTMLInputElement) return;
       if(screen==="title"){
         if(e.key==="Enter"||e.key===" "){ e.preventDefault(); go("avatar"); }
+        else if((e.key==="c"||e.key==="C")&&cp){ e.preventDefault(); resumeRef.current(); }
+        else if((e.key==="l"||e.key==="L")&&cloudEnabled){ e.preventDefault(); go("leaderboard"); }
+        else if((e.key==="s"||e.key==="S")&&cloudEnabled){ e.preventDefault(); go("sync"); }
       } else if(screen==="avatar"){
         if(e.key==="ArrowRight"||e.key==="d"){ e.preventDefault(); setCursor(c=>Math.min(AVATARS.length-1,c+1)); }
         else if(e.key==="ArrowLeft"||e.key==="a"){ e.preventDefault(); setCursor(c=>Math.max(0,c-1)); }
@@ -1401,7 +1501,7 @@ export default function FestivalSurvivor() {
     window.addEventListener("keydown",handleMenuKey);
     return ()=>window.removeEventListener("keydown",handleMenuKey);
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  },[screen,cursor,rep,venue,morning]);
+  },[screen,cursor,rep,venue,morning,cp]);
 
   const addLog = (msg: string) => { logSeqRef.current++; setLog(p=>[msg,...p].slice(0,5)); };
 
@@ -1619,6 +1719,7 @@ export default function FestivalSurvivor() {
     });
     setWooks(ws);
     setDealers(v.dealerPos.map((p,i)=>({...p,id:i})));
+    if(runRef.current&&(RUNS[key]||isAftersKey(key))){ saveCheckpoint({run:runRef.current,key,carry:carry||null,avatar:avatarIdRef.current}); setCp(readCheckpoint()); }
     setScreen("game");
   };
 
@@ -2643,6 +2744,8 @@ export default function FestivalSurvivor() {
     if(venue){
       const h=Math.round(headyPoints);
       setFinalHeady(h);
+      setFinalSteps(stepRef.current);
+      if(runRef.current&&runRef.current.venue===venue.key&&runRef.current.night>=RUN_NIGHTS){ clearCheckpoint(); setCp(null); }
       if(runRef.current&&runRef.current.venue===venue.key) setRun(r=>r?{...r,nightHeady:[...r.nightHeady,h]}:r);
       awardXp(h+20+(strikes===0?10:0)+Math.round(planBonus*0.7));
       const prevBest=bestHeady[venue.key];
@@ -2888,10 +2991,18 @@ export default function FestivalSurvivor() {
         <h1 style={{color:"#ff6b35",fontSize:14,letterSpacing:4,marginBottom:40,textShadow:"0 0 20px #ff6b35"}}>SURVIVOR</h1>
         <p style={{color:"#666",fontSize:8,marginBottom:40,lineHeight:2}}>NAVIGATE THE GROUNDS<br/>AVOID WOOKS & SECURITY<br/>SURVIVE THE WEEKEND</p>
         <button onClick={()=>goTo("avatar")} style={{background:"transparent",border:"2px solid #00ff88",color:"#00ff88",padding:"12px 32px",fontSize:10,fontFamily:"'Press Start 2P',monospace",cursor:"pointer",letterSpacing:2,textShadow:"0 0 10px #00ff88",boxShadow:"0 0 20px #00ff8844"}}>▶ PRESS START</button>
+        {cp&&<div style={{marginTop:16}}><button data-btn="continue" onClick={resumeRun} style={{background:"transparent",border:"2px solid #ffb040",color:"#ffb040",padding:"10px 20px",fontSize:8,fontFamily:"'Press Start 2P',monospace",cursor:"pointer",letterSpacing:1,lineHeight:1.6}}>⏵ CONTINUE RUN<br/><span style={{fontSize:6,color:"#c89050"}}>{checkpointLabel(cp).toUpperCase()}</span></button></div>}
+        {cloudEnabled&&<div style={{marginTop:16,display:"flex",gap:10,justifyContent:"center"}}>
+          <button data-btn="leaderboard" onClick={()=>goTo("leaderboard")} style={{background:"transparent",border:"2px solid #ffd84a",color:"#ffd84a",padding:"8px 14px",fontSize:7,fontFamily:"'Press Start 2P',monospace",cursor:"pointer"}}>🏆 LEADERBOARD</button>
+          <button data-btn="sync" onClick={()=>goTo("sync")} style={{background:"transparent",border:"2px solid #60f0ff",color:"#60f0ff",padding:"8px 14px",fontSize:7,fontFamily:"'Press Start 2P',monospace",cursor:"pointer"}}>☁ SYNC</button>
+        </div>}
         <p style={{color:"#555",fontSize:7,marginTop:40,lineHeight:2}}>{IS_TOUCH?"D-pad to move • A to interact • B for your bag":"WASD/arrows • Space/Enter to interact • I = inventory"}</p>
       </div>
     </div>
   );
+
+  if(screen==="leaderboard") return <LeaderboardScreen venues={(Object.entries(VENUES) as [VenueKey,typeof VENUES[VenueKey]][]).filter(([,v])=>v.tier<=4).map(([key,v])=>({key,name:v.name,emoji:v.emoji}))} startKey={boardKey} onBack={()=>{setBoardKey(undefined);goTo("title");}}/>;
+  if(screen==="sync") return <SyncScreen on={syncEnabled} busy={syncBusy} message={syncMsg} onTurnOn={turnOnSync} onAdopt={adoptCode} onBack={()=>{setSyncMsg("");goTo("title");}}/>;
 
   if(screen==="avatar") return (
     <div style={{width:"100%",minHeight:"100vh",background:"#0a0a0a",display:"flex",flexDirection:"column",alignItems:"center",justifyContent:"center",fontFamily:"'Press Start 2P',monospace",padding:20,animation:"fadeIn 0.3s ease"}}>
@@ -3097,6 +3208,7 @@ export default function FestivalSurvivor() {
           <div style={{color:"#aaa",fontSize:8}}>{rating}</div>
         </div>;
       })()}
+{cloudEnabled&&venue&&finalHeady>0&&!isAfters&&<ScorePanel key={venue.key+(run?.night??0)} venueKey={venue.key} heady={finalHeady} steps={finalSteps} onView={()=>{setBoardKey(venue.key);goTo("leaderboard");}}/>}
 {planResult&&planResult.total>0&&<div style={{textAlign:"left",marginBottom:20,padding:"10px 18px",border:"2px solid #ffd84a",minWidth:260,maxWidth:380}}>
         <div style={{color:"#ffd84a",fontSize:7,letterSpacing:2,marginBottom:8,textAlign:"center"}}>🗓️ YOUR PLAN: {planResult.caught}/{planResult.total} ({Math.round(100*planResult.caught/planResult.total)}%)</div>
         {planResult.rows.map(r=><div key={r.band} style={{display:"flex",justifyContent:"space-between",gap:10,fontSize:6,lineHeight:2,color:r.caught?"#ccc":"#776"}}><span>{r.caught?"✅":"❌"} {r.band}</span><span>{r.pct}%</span></div>)}

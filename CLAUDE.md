@@ -9,7 +9,7 @@ Top-down 2D pixel art in the spirit of Game Boy-era Pokémon (Red/Blue/Yellow). 
 ## Tech Stack & Hard Constraints
 - React 19, TypeScript 4.9.5, react-scripts 5.0.1
 - **tsconfig target is ES5** — no `for...of` on Maps, use `.forEach()` instead
-- Branch: `claude/implement-commands-DbNrH`
+- Branch: `master` (deploys to GitHub Pages on every push)
 
 ## Architecture
 Everything lives in **`src/App.tsx`**:
@@ -39,7 +39,7 @@ Everything lives in **`src/App.tsx`**:
 
 **`src/input/gamepad.ts`** — controller support through the browser Gamepad API. `startGamepad(target, onConnect)` polls pads every frame and dispatches the same `keydown`/`keyup` events the keyboard sends (to the game wrapper while it's mounted, otherwise `document.body`, so window listeners like the menus and the bathroom minigame get them too). D-pad / left stick = arrows (repeat while held: 280ms, then every 150ms; the stronger stick axis wins), A = Space, B = Escape, X = C (cut the bathroom line), Y = I (bag), Start = P, Select = M. A connected pad adds a controller hint line under the desktop key hints (`padConnected`). Test with a fake pad: override `navigator.getGamepads` in `addInitScript` and flip `buttons[i].pressed` / `axes[0]`
 
-**Deploy:** `.github/workflows/deploy.yml` builds and publishes this branch to https://digital-buddha42.github.io/festival-survivor/ on every push (`PUBLIC_URL=/festival-survivor`, `CI=false` so lint warnings don't fail the build). An older, separate version of the game lives on `claude/determined-gauss-ccv4jo`, whose own workflow also deploys to the same URL if that branch is pushed.
+**Deploy:** `.github/workflows/deploy.yml` builds and publishes `master` to https://digital-buddha42.github.io/festival-survivor/ on every push (`PUBLIC_URL=/festival-survivor`, `CI=false` so lint warnings don't fail the build). An older, separate version of the game lives on `claude/determined-gauss-ccv4jo`, whose own workflow also deploys to the same URL if that branch is pushed.
 
 Rendering flow in App.tsx: a `useEffect` builds `renderDataRef` (map, positions, cone tiles, current phase, newest log line), and a `requestAnimationFrame` loop calls `drawFrame(ctx, renderDataRef.current, animRef.current)`. `handleKey` sets `animRef.current.lastDir` so the player sprite faces the pressed direction even when blocked.
 
@@ -124,6 +124,16 @@ Thoughts appear as non-blocking bubbles over the player (`fxThought`, at most ev
 - Festival endings reuse the kinds with campground text (`FEST_ENDINGS`): made it to your tent, woke up in the wrong tent, sunrise on a cooler, passed out in a hammock, straight to your tent, plus `sunriseset` and `medic` (sleep on the first-aid cot)
 - Encounters are tagged: the van and the scooter are city-only; festivals add a banana looking for another banana, a camp-stove grilled cheese, a kandi trade, a generator party, sunrise pancakes (after 3:45) and a tent stake
 
+## Online: run checkpoint, sync code, leaderboard
+Code lives in `src/cloud/cloud.ts` (config, player code, nickname filter, REST calls, `mergeSaves`), `src/ui/Online.tsx` (`LeaderboardScreen`, `ScorePanel`, `SyncScreen`) and wiring in `App.tsx`. Backend is Supabase (free tier) reached with plain `fetch` to Postgres functions; `supabase/setup.sql` creates everything (paste into the SQL Editor, safe to re-run). No accounts.
+- **Config:** build-time `REACT_APP_SUPABASE_URL` + `REACT_APP_SUPABASE_ANON_KEY` (deploy.yml reads GitHub repo variable `SUPABASE_URL` and secret `SUPABASE_ANON_KEY`). Without them `cloudEnabled` is false and the Leaderboard/Sync buttons simply don't show; the run checkpoint still works offline.
+- **Run checkpoint** (`fs-run-v1`): `initVenue` writes `{run, key, carry, avatar, savedAt}` at the start of every night/day and every afters (only when a run is active). Title shows **CONTINUE RUN** (`resumeRun()`, key C) which restores run + carry and calls `initVenue(key, carry)`, so it restarts that night/afters from its start. Finishing night 3 writes a tombstone `{cleared:true, savedAt}` (so a synced device can't resurrect it). Dying doesn't clear it: you can retry that night from the title
+- **Save now also stores the avatar** (`fs-save-v1.avatar`), and `crew` is initialised from the save. `fs-save-ts` is bumped only when the save string changes
+- **Player code** (`fs-player`, 12 chars, no 0/O/1/I) is created on first use and doubles as the sync code and the leaderboard identity. **Sync is opt-in** (`fs-sync-on`): the SYNC screen shows the code, "TURN ON SYNC", or "LOAD THAT SAVE" to adopt another device's code. `syncNow()` = pull + `mergeSaves` + push: rep/xp/best take the max; avatar/crew take the newer side (the cloud when adopting); the run checkpoint takes the newest `savedAt`. Syncs on app load and (debounced 1.5s) when save data or screen changes; on the game screen it only pushes. Anyone with the code can load the save, so it is shown as private
+- **Leaderboard:** the win screen's `ScorePanel` posts the night's Heady (per venue, tier <= 4, every night of a run counts) under a nickname (2-10 chars `A-Z 0-9 space _ . -`, `nickProblem()` filter with leetspeak/repeat handling, mirrored in SQL `fs_nick_ok`). One row per player per venue keeps the best score; the nickname can change. Title/win "LEADERBOARD" shows the top 20 per venue (left/right switches venue)
+- **Server checks (`submit_score`):** valid player code, known venue, Heady 1-100, `steps >= nightEnd(venue)` (the hardcoded table in the SQL must match `VENUE_SCHEDULES` last `endStep`s, so update both when a night length changes), nickname filter, 20s between posts for a venue, 12 posts/hour per player. Tables have RLS on with no policies and no grants: only the four RPCs (`submit_score`, `top_scores`, `put_save`, `get_save`) are callable
+- Test with the real SQL: run Postgres locally, create `anon`/`authenticated` roles, load `setup.sql`, and put a small HTTP shim in front that maps `/rest/v1/rpc/<fn>` to `select fn(...)` as `anon`. Dev builds have `window.__fsSet({steps, heady})` to jump the clock and score for win-screen tests (press Space to dismiss queued messages before the win screen shows)
+
 ## Bathroom Minigame
 Using a PORTA tile opens `src/ui/PortaPotty.tsx` (modal type `porta`) instead of instantly emptying the bladder. It has its own canvas, RAF loop and window key listeners; `handleKey` ignores input while it's open.
 - **Line:** 2–4 fans ahead, one goes in every ~1.3s with a quip. C cuts the line (-10 vibe)
@@ -179,7 +189,7 @@ Playwright test bots used during development live outside the repo (they were in
 - `securityPaths` are waypoints; `expandPath()` turns them into tile-by-tile routes and guards step every 600ms, bouncing at the ends (they used to teleport between waypoints)
 
 ## Session Startup Checklist
-1. `git checkout claude/implement-commands-DbNrH && git pull`
+1. `git checkout master && git pull`
 2. `npm install` (run after every pull that changes package.json)
 3. `npm start` — say Y if asked about port conflict
 4. Read `src/App.tsx` before making changes
