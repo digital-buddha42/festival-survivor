@@ -52,6 +52,10 @@ export interface RenderData {
   stages?: StageShow[];
   /** What the player has taken, each 0 (sober) to 1 (peak): changes how the screen looks. */
   fx?: TripFx;
+  /** Small passive notes (found cash, bought a water) that never stop the player. */
+  toasts?: string[];
+  /** The heady zone: strength 0-1 per tile (0 = outside), and whether the player is standing in it. */
+  zone?: { grid: number[][]; inZone: boolean };
 }
 export interface TripFx { drunk: number; chill: number; trip: number; roll: number; }
 
@@ -958,6 +962,37 @@ function drawHud(ctx: CanvasRenderingContext2D, data: RenderData, anim: AnimStat
   ctx.fillStyle = live ? "#c02848" : "#202028";
   ctx.fillText(label, pad + Math.round(17 * k), ly + lh / 2 + 1);
 
+  // Heady zone status, right next to the label while a set is on.
+  if (data.zone && live) {
+    const inZ = data.zone.inZone;
+    const zt = inZ ? "HEADY +" : "GET IN THE GOLD";
+    ctx.font = `${Math.round(9 * k)}px 'Press Start 2P', monospace`;
+    const zw = Math.ceil(ctx.measureText(zt).width) + Math.round(24 * k), zh = Math.round(28 * k);
+    const zx = pad + w + Math.round(6 * k);
+    if (zx + zw < cw - pad) {
+      ctx.fillStyle = "#283040"; ctx.fillRect(zx, ly + (lh - zh) / 2, zw, zh);
+      ctx.fillStyle = inZ ? "#fff0b0" : "#303848"; ctx.fillRect(zx + 3, ly + (lh - zh) / 2 + 3, zw - 6, zh - 6);
+      ctx.fillStyle = inZ ? "#9a6a00" : "#a0a8b8";
+      ctx.fillText(zt, zx + Math.round(12 * k), ly + lh / 2 + 1);
+    }
+  }
+
+  // Passive toasts: never block the player, and clear on their own.
+  if (data.toasts && data.toasts.length) {
+    let ty = showBox && boxOnTop ? pad + bh + pad : pad + lh + Math.round(8 * k);
+    data.toasts.slice(-3).forEach(t => {
+      let fs = Math.round(9 * k);
+      ctx.font = `${fs}px 'Press Start 2P', monospace`;
+      while (ctx.measureText(t).width > cw * 0.55 && fs > 6) { fs--; ctx.font = `${fs}px 'Press Start 2P', monospace`; }
+      const tw = Math.ceil(ctx.measureText(t).width) + Math.round(20 * k), th2 = Math.round(26 * k);
+      const tx = cw - tw - pad;
+      ctx.fillStyle = "rgba(16,16,28,0.9)"; ctx.fillRect(tx, ty, tw, th2);
+      ctx.strokeStyle = "#6878a0"; ctx.lineWidth = 2; ctx.strokeRect(tx + 1, ty + 1, tw - 2, th2 - 2);
+      ctx.fillStyle = "#f8f8f0"; ctx.fillText(t, tx + Math.round(10 * k), ty + th2 / 2 + 1);
+      ty += th2 + Math.round(6 * k);
+    });
+  }
+
   if (showBox && anim.msgText) {
     const by = boxOnTop ? pad : ch - bh - pad;
     pokeBox(ctx, bx, by, bw, bh);
@@ -1247,6 +1282,24 @@ export function drawFrame(ctx: CanvasRenderingContext2D, data: RenderData, anim:
     ctx.fillStyle = `rgba(${mix(14, 120)},${mix(10, 60)},${mix(48, 70)},${(0.5 - 0.32 * d).toFixed(3)})`;
   } else ctx.fillStyle = indoor(th) ? `rgba(14,8,40,${active ? 0.52 : 0.4})` : `rgba(18,12,56,${active ? 0.42 : 0.3})`;
   ctx.fillRect(camX - 1, camY - 1, VW + 2, VH + 2);
+
+  // The heady zone: a gold floor with a bright edge, so it's obvious where standing still earns Heady.
+  if (data.zone && !data.attract) {
+    const grid = data.zone.grid;
+    const pulse = 0.5 + 0.5 * Math.sin(frame * 0.1 + beatPhase * 3);
+    const inside = (xx: number, yy: number) => xx >= 0 && yy >= 0 && yy < rows && xx < cols && (grid[yy][xx] > 0 || map[yy][xx] === T.STAGE || map[yy][xx] === T.WALL);
+    for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
+      const s = grid[y] && grid[y][x];
+      if (!s || map[y][x] === T.STAGE || map[y][x] === T.WALL) continue;
+      ctx.fillStyle = `rgba(255,208,64,${active ? 0.1 + 0.15 * s + 0.05 * pulse : 0.03 + 0.05 * s})`;
+      ctx.fillRect(x * N, y * N, N, N);
+      ctx.fillStyle = `rgba(255,226,120,${active ? 0.7 + 0.2 * pulse : 0.3})`;
+      if (!inside(x, y - 1)) ctx.fillRect(x * N, y * N, N, 1);
+      if (!inside(x, y + 1)) ctx.fillRect(x * N, y * N + N - 1, N, 1);
+      if (!inside(x - 1, y)) ctx.fillRect(x * N, y * N, 1, N);
+      if (!inside(x + 1, y)) ctx.fillRect(x * N + N - 1, y * N, 1, N);
+    }
+  }
 
   ctx.save();
   ctx.globalCompositeOperation = "lighter";

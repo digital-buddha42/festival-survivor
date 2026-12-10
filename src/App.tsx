@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useRef } from "react";
+import { useState, useEffect, useCallback, useRef, useMemo } from "react";
 import { TripFx, drawFrame, createAnim, messagesIdle, messageShowing, advanceMessage, visibleFanTiles, tentColor, stageRegions, AnimState, RenderData, RenderSpot, StageShow, Region, CANVAS_W, CANVAS_H, MOBILE_CANVAS_W, MOBILE_CANVAS_H } from "./pixel/renderer";
 import { Music, Sfx } from "./audio/music";
 import PortaPotty, { PortaResult, BathroomStyle } from "./ui/PortaPotty";
@@ -1112,6 +1112,23 @@ export default function FestivalSurvivor() {
   resumeRef.current=resumeRun;
   const [venue, setVenue] = useState<VenueData | null>(null);
   const isAfters = isAftersKey(venue?.key);
+  // Strength (0-1, nearer the stage = stronger) of the heady zone on every tile, for the renderer to paint gold.
+  const zoneGrid = useMemo(()=>{
+    if(!venue) return null;
+    return venue.map.map((row,y)=>row.map((t,x)=>{
+      if(t===T.WALL||t===T.STAGE||!zoneAt(venue.map,venue.key,x,y)) return 0;
+      return Math.max(0.15,1-distToNearestStage(venue.map,x,y)/6);
+    }));
+  },[venue]);
+  // Small passive notes (found cash, bought a water) show in the corner and never stop the player or wait for a keypress.
+  const [toasts, setToasts] = useState<{id:number;text:string}[]>([]);
+  const toastIdRef = useRef(0);
+  const toast = (text: string) => {
+    const id=++toastIdRef.current;
+    setToasts(t=>[...t,{id,text}].slice(-3));
+    window.setTimeout(()=>setToasts(t=>t.filter(x=>x.id!==id)),3200);
+  };
+
   // Rick's three-night run and the afters between nights.
   const [run, setRun] = useState<RunState | null>(null);
   const runRef = useRef<RunState | null>(null);
@@ -1259,10 +1276,11 @@ export default function FestivalSurvivor() {
     const bd=ITEM_BLADDER[item.id]??0;
     if(bd) setBladder(b=>Math.max(0,Math.min(100,b+bd)));
     const bz=ITEM_BUZZ[item.id]??0; if(bz) setBuzz(b=>Math.min(100,b+bz));
-    addLog(`${item.emoji} Used ${item.name}`);
+    toast(`${item.emoji} Used ${item.name}`);
     if(item.bunk){ bunkOutcome(item); return; }
     const f=ITEM_FX[item.id]; if(f) dose(f[0],f[1]);
   };
+  if(process.env.NODE_ENV!=="production") (window as unknown as Record<string,unknown>).__fsToast = toast;
   if(process.env.NODE_ENV!=="production") (window as unknown as Record<string,unknown>).__fsSet = (o: {stats?: Partial<Stats>; fresh?: number; steps?: number; heady?: number}) => { if(o.steps!==undefined){ stepRef.current=o.steps; setSteps(o.steps); } if(o.heady!==undefined){ headyPointsRef.current=o.heady; setHeadyPoints(o.heady); } if(o.stats){ const v=o.stats; setStats(p=>({...p,...v})); } if(o.fresh!==undefined){ freshRef.current=o.fresh; setFresh(o.fresh); } };
   if(process.env.NODE_ENV!=="production") (window as unknown as Record<string,unknown>).__fsState = () => ({ steps: stepRef.current, plan: planRef.current, watched: watchedRef.current, fresh: freshRef.current, errand: errandRef.current, tent: dayTentRef.current });
   if(process.env.NODE_ENV!=="production") (window as unknown as Record<string,unknown>).__fsFx = (k: FxKind, level: number) => { const e=fxRef.current[k]; e.level=level; e.onset=0; e.peak=level; setFxNow(fxView(fxRef.current)); };
@@ -1451,12 +1469,14 @@ export default function FestivalSurvivor() {
       phaseProgress:currentPhase?Math.max(0,Math.min(1,(steps-currentPhase.startStep)/span)):0,
       messages:log, messageSeq:logSeqRef.current, paused:modal?.type==="pause", targets, mentor:mentorPos, bubbles, playerDancing:Date.now()<dancingUntilRef.current,
       spots:spotsFor(venue?.key),
+      toasts:toasts.map(t=>t.text),
+      zone:zoneGrid?{grid:zoneGrid,inZone:inStageZone}:undefined,
       clock:isAftersKey(venue?.key)?aftersClock(steps):isFestDay(venue?.key)?festClock(steps):undefined,
       dawn:isAftersKey(venue?.key)?Math.max(0,Math.min(1,(steps-80)/45)):undefined,
       nextHint:touchUiRef.current?"TAP A":"SPACE",
       fx:fxNow,
     };
-  },[venue,playerPos,guards,wooks,dealers,avatar,currentPhase,steps,log,modal,tut,mentorPos,bubbles,tentPin,fxNow,errandOn]);
+  },[venue,playerPos,guards,wooks,dealers,avatar,currentPhase,steps,log,modal,tut,mentorPos,bubbles,tentPin,fxNow,errandOn,toasts,zoneGrid,inStageZone]);
 
   useEffect(()=>{
     if(screen!=="game"){ cancelAnimationFrame(rafRef.current); return; }
@@ -1520,7 +1540,6 @@ export default function FestivalSurvivor() {
   },[screen,cursor,rep,venue,morning,cp]);
 
   const addLog = (msg: string) => { logSeqRef.current++; setLog(p=>[msg,...p].slice(0,5)); };
-
   const setTutStep = (n: number | null) => {
     tutRef.current=n; tutMovesRef.current=0; setTut(n);
     if(n===null) setMentorPos(m=>m?{...MENTOR_BAR_SPOT}:m);
@@ -1893,7 +1912,7 @@ export default function FestivalSurvivor() {
       if(inventory.length<8){
         setInventory(p=>[...p,{...riskAdd,uid:Date.now()+Math.random()}]);
       } else {
-        addLog("🎒 Inventory full — couldn't take it!");
+        toast("🎒 Inventory full — couldn't take it!");
       }
     }
     if(option.shield) setCrewShield(true);
@@ -2058,7 +2077,7 @@ export default function FestivalSurvivor() {
       const found=1+Math.floor(Math.random()*5);
       setStats(p=>({...p,cash:p.cash+found}));
       sfx("coin");
-      addLog(`💵 Found $${found} crumpled in the grass!`);
+      toast(`💵 Found $${found} crumpled in the grass!`);
     }
     if(tutRef.current!==null){
       setMentorPos({x:prev.x,y:prev.y});
@@ -2076,7 +2095,7 @@ export default function FestivalSurvivor() {
       let slowTick=false;
       if(idleBreak){
         breakFlipRef.current=!breakFlipRef.current; slowTick=breakFlipRef.current;
-        if(!breakNoticeRef.current){ breakNoticeRef.current=true; addLog("⏳ Between sets the clock crawls while you walk: go recharge, but be back before the next one. The timer's up in the corner."); }
+        if(!breakNoticeRef.current){ breakNoticeRef.current=true; toast("⏳ Between sets the clock crawls while you walk: go recharge, but be back before the next one. The timer's up in the corner."); }
       }
       const clockFrozen=(tutRef.current!==null&&tutRef.current<TUT.ZONE)||slowTick;
       const ns=clockFrozen?stepRef.current:stepRef.current+1;
@@ -2131,7 +2150,7 @@ export default function FestivalSurvivor() {
       }));
       if(!clockFrozen&&venue.map[newY][newX]===T.STAGE&&ns%25<2){
         const sm=STAGE_MOMENTS[Math.floor(Math.random()*STAGE_MOMENTS.length)];
-        addLog(`${sm} +15 vibe`);
+        toast(`${sm} +15 vibe`);
         setStats(p=>({...p,vibe:Math.min(100,p.vibe+15)}));
       }
   };
@@ -2243,7 +2262,7 @@ export default function FestivalSurvivor() {
     planRef.current=n; setPlan(n); sfx("select");
   };
   const confirmPlan = () => {
-    if(planRef.current.length<2){ sfx("bump"); addLog("🗓️ Pick at least 2 sets for your plan."); return; }
+    if(planRef.current.length<2){ sfx("bump"); toast("🗓️ Pick at least 2 sets for your plan."); return; }
     sfx("confirm");
     setModal(null);
     setTimeout(()=>gameRef.current?.focus(),0);
@@ -2307,27 +2326,27 @@ export default function FestivalSurvivor() {
       setStats(p=>({...p,hydration:Math.min(100,p.hydration+40)}));
       setBladder(b=>Math.min(100,b+20));
       sfx("gulp");
-      addLog("💧 Refilled at the water station! +40 hydration");
+      toast("💧 Refilled at the water station! +40 hydration");
       advanceTut(TUT.WATER);
     }
     if(tile===T.WATER&&action==="shower"){
-      if(statsRef.current.cash<SHOWER_COST){ sfx("bump"); addLog("😬 Showers cost $"+SHOWER_COST+"."); }
+      if(statsRef.current.cash<SHOWER_COST){ sfx("bump"); toast("😬 Showers cost $"+SHOWER_COST+"."); }
       else { freshRef.current=100; setFresh(100); applyFx({cash:-SHOWER_COST,vibe:5,time:3,sfx:"gulp",log:`🚿 Paid $${SHOWER_COST} for a lukewarm four-minute shower. You feel brand new. Vibe cap lifted.`}); }
     }
     if(tile===T.VENDOR&&action==="burrito"){
       const cost=avatar?.id==="cowboy"?6:8;
-      if(statsRef.current.cash>=cost){ setStats(p=>({...p,energy:Math.min(100,p.energy+20),cash:p.cash-cost})); sfx("coin"); addLog(`🌮 Burrito! +20 energy, -$${cost}`); }
-      else { sfx("bump"); addLog("😬 Not enough cash."); }
+      if(statsRef.current.cash>=cost){ setStats(p=>({...p,energy:Math.min(100,p.energy+20),cash:p.cash-cost})); sfx("coin"); toast(`🌮 Burrito! +20 energy, -$${cost}`); }
+      else { sfx("bump"); toast("😬 Not enough cash."); }
     }
     if(tile===T.VENDOR&&action==="beer"){
-      if(statsRef.current.cash>=14){ setStats(p=>({...p,vibe:Math.min(100,p.vibe+10),hydration:Math.max(0,p.hydration-10),cash:p.cash-14})); setBladder(b=>Math.min(100,b+25)); setBuzz(b=>Math.min(100,b+BEER_BUZZ)); dose("drunk",BEER_FX); sfx("beer"); addLog("🍺 Beer! +10 vibe, -$14 🚽↑"); }
-      else { sfx("bump"); addLog("😬 Not enough cash."); }
+      if(statsRef.current.cash>=14){ setStats(p=>({...p,vibe:Math.min(100,p.vibe+10),hydration:Math.max(0,p.hydration-10),cash:p.cash-14})); setBladder(b=>Math.min(100,b+25)); setBuzz(b=>Math.min(100,b+BEER_BUZZ)); dose("drunk",BEER_FX); sfx("beer"); toast("🍺 Beer! +10 vibe, -$14 🚽↑"); }
+      else { sfx("bump"); toast("😬 Not enough cash."); }
     }
     if(tile===T.VENDOR&&(action==="burrito"||action==="beer")) advanceTut(TUT.BAR);
     if(tile===T.TENT&&action==="rest"){
       setStats(p=>({...p,energy:Math.min(100,p.energy+25)}));
       setBladder(b=>Math.max(0,b-30));
-      addLog("⛺ Rested at camp. +25 energy.");
+      toast("⛺ Rested at camp. +25 energy.");
     }
     if(tile===T.PORTA&&action==="use"){
       setModal({type:"porta"});
@@ -2335,11 +2354,11 @@ export default function FestivalSurvivor() {
     }
     if(tile===T.CROWD&&action==="push"){
       setStats(p=>({...p,vibe:Math.min(100,p.vibe+20),energy:Math.max(0,p.energy-10)}));
-      addLog("🤘 Pushed to the rail! +20 vibe, -10 energy.");
+      toast("🤘 Pushed to the rail! +20 vibe, -10 energy.");
     }
     if(tile===T.STAGE&&action==="watch"){
       setStats(p=>({...p,vibe:Math.min(100,p.vibe+10)}));
-      addLog("🎸 Soaked in the set. +10 vibe.");
+      toast("🎸 Soaked in the set. +10 vibe.");
     }
     setModal(null);
   };
@@ -2360,14 +2379,14 @@ export default function FestivalSurvivor() {
     if(!item) return;
     const disc=(avatar?.id==="dreads"&&item.risk>0)||(avatar?.id==="cowboy"&&item.risk===0)?0.9:1;
     const price=Math.round(item.price*disc);
-    if(statsRef.current.cash<price){ sfx("bump"); addLog("💸 Not enough cash."); return; }
-    if(inventory.length>=8){ addLog("🎒 Inventory full!"); return; }
+    if(statsRef.current.cash<price){ sfx("bump"); toast("💸 Not enough cash."); return; }
+    if(inventory.length>=8){ toast("🎒 Inventory full!"); return; }
     // Some of what dealers sell isn't what they say it is. You find out when you take it.
     const bunk=item.risk>0&&Math.random()<(item.risk>=2?0.2:0.12);
     setInventory(p=>[...p,{...item,uid:Date.now()+Math.random(),bunk}]);
     setStats(p=>({...p,cash:p.cash-price}));
     sfx("coin");
-    addLog(`${item.emoji} Bought ${item.name} for $${price}. It's in your bag.`);
+    toast(`${item.emoji} Bought ${item.name} for $${price}. It's in your bag.`);
   };
 
   const handleSellItem = (item: Item) => {
@@ -2376,7 +2395,7 @@ export default function FestivalSurvivor() {
     setInventory(p=>p.filter(i=>i.uid!==item.uid));
     setStats(p=>({...p,cash:p.cash+earned}));
     sfx("coin");
-    addLog(`${item.emoji} Sold ${item.name} to dealer — +$${earned}`);
+    toast(`${item.emoji} Sold ${item.name} to dealer — +$${earned}`);
   };
 
 
@@ -2387,7 +2406,7 @@ export default function FestivalSurvivor() {
     batteryRef.current=nv;
     setBattery(nv);
     if(prev>0&&nv<=0) addLog("📵 Your phone died. No rides, no maps, no crew.");
-    else if(prev>=20&&nv<20) addLog("🔋 Phone at 20%. Choose wisely.");
+    else if(prev>=20&&nv<20) toast("🔋 Phone at 20%. Choose wisely.");
   };
   const story = (line: string) => { if(storyRef.current.indexOf(line)<0) storyRef.current.push(line); };
   const applyFx = (fx: Fx) => {
@@ -2410,8 +2429,8 @@ export default function FestivalSurvivor() {
   };
   const ask = (emoji: string, title: string, text: string, color: string, choices: Choice[]) => setModal({type:"choice",emoji,title,text,color,choices});
   const pickChoice = (c: Choice) => {
-    if(c.cash&&statsRef.current.cash<c.cash){ sfx("bump"); addLog(`💸 You need $${c.cash} for that.`); return; }
-    if(c.battery&&batteryRef.current<c.battery){ sfx("bump"); addLog(batteryRef.current<=0?"📵 Your phone is dead.":`🔋 Not enough battery for that.`); return; }
+    if(c.cash&&statsRef.current.cash<c.cash){ sfx("bump"); toast(`💸 You need $${c.cash} for that.`); return; }
+    if(c.battery&&batteryRef.current<c.battery){ sfx("bump"); toast(batteryRef.current<=0?"📵 Your phone is dead.":`🔋 Not enough battery for that.`); return; }
     sfx("confirm");
     setModal(null);
     c.act();
@@ -2490,7 +2509,7 @@ export default function FestivalSurvivor() {
       return;
     }
     const k=x+","+y;
-    if(checkedTentsRef.current.has(k)){ sfx("bump"); addLog("⛺ You already checked that one. Definitely not yours."); return; }
+    if(checkedTentsRef.current.has(k)){ sfx("bump"); toast("⛺ You already checked that one. Definitely not yours."); return; }
     checkedTentsRef.current.add(k);
     const color=tentColor(x,y), camp=campAt(x,y);
     if(color!==mine.color||camp!==mine.camp){
@@ -3002,7 +3021,7 @@ export default function FestivalSurvivor() {
       // Thirst warnings, once each per night, so new players learn water matters before it's too late.
       if(stats.hydration<30&&!thirstWarnedRef.current.has(30)){
         thirstWarnedRef.current.add(30);
-        addLog("💧 You're getting thirsty. Find a water station soon!");
+        toast("💧 You're getting thirsty. Find a water station soon!");
       } else if(stats.hydration<15&&!thirstWarnedRef.current.has(15)){
         thirstWarnedRef.current.add(15);
         sfx("bump");
@@ -3016,7 +3035,7 @@ export default function FestivalSurvivor() {
             vibeMilestonesRef.current.add(t);
             setStats(p=>({...p,cash:p.cash+b}));
             sfx("coin");
-            addLog(`🎵 ${t}% vibe! Vibes pay the bills: +$${b}`);
+            toast(`🎵 ${t}% vibe! Vibes pay the bills: +$${b}`);
             break;
           }
         }
@@ -3570,7 +3589,7 @@ export default function FestivalSurvivor() {
             <div style={{background:"#111",border:"1px solid #222",padding:10}}>
               <div style={{color:"#666",fontSize:7,marginBottom:6,letterSpacing:2}}>MAP KEY</div>
               {isAfters&&<div style={{color:"#d0a0ff",fontSize:6,lineHeight:1.8,marginBottom:8}}>{isFestAfters(venue.key)?"🪧 Walk into a tent to check if it's yours. Walk into signs and campfires to visit":"🚪 Walk into a neon door or sign to go in"}</div>}
-              {[["🎸","Stage"],["🌮","Vendor"],["⛺","Camp"],["💧","Water"],["🚽","Porta"],["👮","Security"],["🧟","Wook"],["🤫","Dealer"]].map(([e,l])=>(
+              {[["🎸","Stage"],["🟨","Heady zone"],["🌮","Vendor"],["⛺","Camp"],["💧","Water"],["🚽","Porta"],["👮","Security"],["🧟","Wook"],["🤫","Dealer"]].map(([e,l])=>(
                 <div key={l} style={{display:"flex",gap:6,marginBottom:3,alignItems:"center"}}>
                   <span style={{fontSize:11}}>{e}</span><span style={{color:"#555",fontSize:6}}>{l}</span>
                 </div>
