@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import AirportSecurity from "./AirportSecurity";
 import { TRAVEL, MODES, buildTrip, addFx, TripEvent, JourneyFx, TripOpt } from "../travel";
 
 const FONT = "'Press Start 2P',monospace";
@@ -64,8 +65,10 @@ export default function Travel({ venueKey, venueName, venueEmoji, cash, onDone, 
   const ev = mode && i < events.length ? events[i] : null;
   const arrived = !!mode && i >= events.length;
 
+  const gameOn = !!ev && !result && ev.id === "airport";
   useEffect(() => {
     const h = (e: KeyboardEvent) => {
+      if (gameOn) return;
       const n = !mode ? modes.length + 1 : ev && !result ? ev.opts.length : 1;
       if (e.key === "ArrowDown" || e.key === "s") { e.preventDefault(); setCur(c => Math.min(n - 1, c + 1)); }
       else if (e.key === "ArrowUp" || e.key === "w") { e.preventDefault(); setCur(c => Math.max(0, c - 1)); }
@@ -106,7 +109,11 @@ export default function Travel({ venueKey, venueName, venueEmoji, cash, onDone, 
           </div>
         </>)}
 
-        {ev && !result && (<>
+        {ev && !result && ev.id === "airport" && (
+          <AirportSecurity key={i} onDone={(text, fx) => { setResult({ text, fx }); setTotal(t => addFx(t, fx)); }} />
+        )}
+
+        {ev && !result && ev.id !== "airport" && (<>
           <div style={{ fontSize: 30, textAlign: "center" }}>{ev.emoji}</div>
           <div style={{ color: "#ffd84a", fontSize: 9, textAlign: "center", margin: "8px 0 4px", letterSpacing: 2 }}>{ev.title}</div>
           <div style={{ color: "#555", fontSize: 6, textAlign: "center", marginBottom: 10 }}>STOP {i + 1} OF {events.length}</div>
