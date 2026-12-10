@@ -1,3 +1,4 @@
+import { mergeCareer } from "../badges";
 // Online features: a per-venue leaderboard and a "sync code" that carries your progress between devices.
 // Backed by Supabase through plain REST calls to Postgres functions (see supabase/setup.sql). No accounts:
 // every device gets a random player code, and entering the same code on another device shares the save.
@@ -92,7 +93,7 @@ export const postScore = (venue: string, nickname: string, heady: number, steps:
 // ─── Cloud save ────────────────────────────────────────────
 export interface CloudSave {
   updatedAt: number;
-  save: { rep: number; best: Record<string, number>; crew: string[]; xp: number; avatar?: string; bathroom?: string; outfit?: unknown; wardrobe?: string[]; posters?: string[]; belt?: string[] };
+  save: { rep: number; best: Record<string, number>; crew: string[]; xp: number; avatar?: string; bathroom?: string; outfit?: unknown; wardrobe?: string[]; posters?: string[]; belt?: string[]; career?: unknown };
   run: unknown | null; // the run checkpoint (see App.tsx RunCheckpoint), or null
 }
 export const pushSave = (data: CloudSave) => rpc<null>("put_save", { p_code: getPlayerCode(), p_data: data });
@@ -121,6 +122,7 @@ export function mergeSaves(local: CloudSave, cloud: CloudSave | null, preferClou
       bathroom: who.bathroom || local.save.bathroom || cloud.save.bathroom,
       outfit: who.outfit || local.save.outfit || cloud.save.outfit,
       belt: who.belt || local.save.belt || cloud.save.belt,
+      career: mergeCareer(local.save.career, cloud.save.career),
       posters: (local.save.posters || []).concat((cloud.save.posters || []).filter(id => (local.save.posters || []).indexOf(id) < 0)).slice(0, 8),
       wardrobe: (local.save.wardrobe || []).concat((cloud.save.wardrobe || []).filter(id => (local.save.wardrobe || []).indexOf(id) < 0)),
     },

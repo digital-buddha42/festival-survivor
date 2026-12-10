@@ -23,7 +23,7 @@ interface Props {
   venueEmoji: string;
   /** Cash you'd start the night with, so the planner can show what you can afford. */
   cash: number;
-  onDone: (fx: JourneyFx) => void;
+  onDone: (fx: JourneyFx, mode: string) => void;
   onBack: () => void;
 }
 
@@ -61,7 +61,7 @@ export default function Travel({ venueKey, venueName, venueEmoji, cash, onDone, 
     setResult(null); setCur(0);
     setI(n => n + 1);
   };
-  const arrive = () => { if (doneRef.current) return; doneRef.current = true; onDone(total); };
+  const arrive = () => { if (doneRef.current) return; doneRef.current = true; onDone(total, mode || ""); };
 
   const ev = mode && i < events.length ? events[i] : null;
   const arrived = !!mode && i >= events.length;

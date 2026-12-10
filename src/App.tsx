@@ -8,6 +8,8 @@ import { startGamepad } from "./input/gamepad";
 import { Outfit, OutfitItem, SLOTS, NAKED, START_OUTFIT, DRESS_CODE, DRESS_THEME, THEME_VIBE, MERCH_VIBE, STYLE_NAMES, STYLE_EMOJI, MATCH_BONUS, OUTFIT_ITEMS, cleanOutfit, cleanWardrobe, itemById, itemsFor, matchCount, themeCount, wearingMerch, owns, startWardrobe, outfitMult, wornBand, BAND_BONUS } from "./outfit";
 import { MAX_POSTERS, POSTER_PRICE, SIGNED_PRICE, Poster, posterId, parsePoster, cleanPosters, posterBands, posterName, sellOffer } from "./posters";
 import Travel from "./ui/Travel";
+import BadgesScreen from "./ui/Badges";
+import { Career, emptyCareer, cleanCareer, mergeCareer, badgeViews, newTiers, topBadge, TIER_NAMES as BADGE_TIERS, TIER_COLORS as BADGE_COLORS } from "./badges";
 import { TRAVEL, JourneyFx } from "./travel";
 import { LeaderboardScreen, ScorePanel, SyncScreen } from "./ui/Online";
 import { cloudEnabled, CloudSave, mergeSaves, pullSave, pushSave, getPlayerCode, setPlayerCode, syncOn, setSyncOn, RUN_KEY } from "./cloud/cloud";
@@ -810,14 +812,14 @@ function getLayout(): Layout {
   return w > h ? "landscape" : "portrait";
 }
 // Progress survives reloads: rep (which unlocks venues), best Heady per venue, and crew names.
-interface SaveData { rep: number; best: Record<string, number>; crew: string[]; xp: number; avatar?: string; bathroom?: string; outfit?: Outfit; wardrobe?: string[]; posters?: string[]; belt?: string[]; }
+interface SaveData { rep: number; best: Record<string, number>; crew: string[]; xp: number; avatar?: string; bathroom?: string; outfit?: Outfit; wardrobe?: string[]; posters?: string[]; belt?: string[]; career?: Career; }
 const SAVE_KEY = "fs-save-v1";
 function loadSave(): SaveData {
   try {
     const raw = localStorage.getItem(SAVE_KEY);
     if (raw) {
       const d = JSON.parse(raw);
-      return { rep: Number(d.rep) || 0, best: d.best && typeof d.best === "object" ? d.best : {}, crew: Array.isArray(d.crew) ? d.crew.slice(0, 4).map(String) : [], xp: Number(d.xp) || 0, avatar: typeof d.avatar === "string" ? d.avatar : undefined, bathroom: typeof d.bathroom === "string" ? d.bathroom : undefined, wardrobe: Array.isArray(d.wardrobe) ? cleanWardrobe(d.wardrobe) : undefined, posters: Array.isArray(d.posters) ? cleanPosters(d.posters) : undefined, belt: Array.isArray(d.belt) ? cleanBelt(d.belt) : undefined, outfit: d.outfit && typeof d.outfit === "object" ? cleanOutfit(d.outfit, Array.isArray(d.wardrobe) ? cleanWardrobe(d.wardrobe) : []) : undefined };
+      return { rep: Number(d.rep) || 0, best: d.best && typeof d.best === "object" ? d.best : {}, crew: Array.isArray(d.crew) ? d.crew.slice(0, 4).map(String) : [], xp: Number(d.xp) || 0, avatar: typeof d.avatar === "string" ? d.avatar : undefined, bathroom: typeof d.bathroom === "string" ? d.bathroom : undefined, wardrobe: Array.isArray(d.wardrobe) ? cleanWardrobe(d.wardrobe) : undefined, posters: Array.isArray(d.posters) ? cleanPosters(d.posters) : undefined, belt: Array.isArray(d.belt) ? cleanBelt(d.belt) : undefined, career: d.career ? cleanCareer(d.career) : undefined, outfit: d.outfit && typeof d.outfit === "object" ? cleanOutfit(d.outfit, Array.isArray(d.wardrobe) ? cleanWardrobe(d.wardrobe) : []) : undefined };
     }
   } catch (e) { /* storage unavailable or corrupt */ }
   return { rep: 0, best: {}, crew: [], xp: 0 };
@@ -1042,6 +1044,10 @@ export default function FestivalSurvivor() {
   // The belt: three quick slots for the stuff you reach for (keys 1-2-3, or tap). New safe items pin themselves until you set it up yourself.
   const [belt, setBelt] = useState<string[]>(()=>cleanBelt(INITIAL_SAVE.belt));
   const beltRef = useRef(belt); beltRef.current=belt;
+  // Career: what you've done over all your shows. Badges are worked out from this plus what you own right now.
+  const [career, setCareer] = useState<Career>(()=>INITIAL_SAVE.career||emptyCareer());
+  const careerRef = useRef(career); careerRef.current=career;
+  const [newBadges, setNewBadges] = useState<{emoji:string;name:string;tier:number}[]>([]);
   const beltCustomRef = useRef(!!INITIAL_SAVE.belt&&INITIAL_SAVE.belt.some(x=>x!==""));
   const [slotCursor, setSlotCursor] = useState(0);
   // Picking a different character puts you in their starter outfit (what you already own stays yours).
@@ -1076,14 +1082,14 @@ export default function FestivalSurvivor() {
   const wonRef = useRef(false);
   useEffect(()=>{
     try {
-      const str=JSON.stringify({rep, best:bestHeady, crew, xp, avatar:avatar?.id, bathroom, outfit, wardrobe, posters, belt});
+      const str=JSON.stringify({rep, best:bestHeady, crew, xp, avatar:avatar?.id, bathroom, outfit, wardrobe, posters, belt, career});
       if(localStorage.getItem(SAVE_KEY)!==str){ localStorage.setItem(SAVE_KEY,str); localStorage.setItem(SAVE_TS_KEY,String(Date.now())); }
     } catch(e) { /* storage unavailable */ }
-  },[rep,bestHeady,crew,xp,avatar,bathroom,outfit,wardrobe,posters,belt]);
+  },[rep,bestHeady,crew,xp,avatar,bathroom,outfit,wardrobe,posters,belt,career]);
   const avatarIdRef = useRef(avatar?.id||"");
   if(avatar) avatarIdRef.current=avatar.id;
-  const saveRef = useRef<CloudSave["save"]>({rep,best:bestHeady,crew,xp,avatar:avatar?.id,bathroom,outfit,wardrobe,posters,belt});
-  saveRef.current={rep,best:bestHeady,crew,xp,avatar:avatar?.id,bathroom,outfit,wardrobe,posters,belt};
+  const saveRef = useRef<CloudSave["save"]>({rep,best:bestHeady,crew,xp,avatar:avatar?.id,bathroom,outfit,wardrobe,posters,belt,career});
+  saveRef.current={rep,best:bestHeady,crew,xp,avatar:avatar?.id,bathroom,outfit,wardrobe,posters,belt,career};
 
   // ── Online: run checkpoint, cloud sync and the leaderboard ──
   const [cp, setCp] = useState<RunCheckpoint | null>(readCheckpoint);
@@ -1101,6 +1107,7 @@ export default function FestivalSurvivor() {
     if(JSON.stringify(n.crew)!==JSON.stringify(cur.crew)){ setCrew(n.crew); setCrewInput([0,1,2,3].map(i=>n.crew[i]??"")); }
     if(n.bathroom&&n.bathroom!==cur.bathroom&&BATHROOM_STYLES.some(b=>b.id===n.bathroom)) setBathroom(n.bathroom as BathroomStyle);
     if(n.belt){ const nb=cleanBelt(n.belt); if(JSON.stringify(nb)!==JSON.stringify(cur.belt||[])){ setBelt(nb); if(nb.some(x=>x!=="")) beltCustomRef.current=true; } }
+    if(n.career&&JSON.stringify(cleanCareer(n.career))!==JSON.stringify(cur.career)) setCareer(cleanCareer(n.career));
     const np=cleanPosters(n.posters);
     if(JSON.stringify(np)!==JSON.stringify(cur.posters||[])) setPosters(np);
     const nw=cleanWardrobe(n.wardrobe);
@@ -1601,6 +1608,7 @@ export default function FestivalSurvivor() {
         else if(e.key==="ArrowLeft"||e.key==="a"){ e.preventDefault(); setCursor(c=>{ const t=allVenues[c][1].tier; for(let i=c-1;i>=0;i--){ if(allVenues[i][1].tier===t) return i; } return Math.max(0,c-1); }); }
         else if(e.key==="Enter"||e.key===" "){ e.preventDefault(); const[key,v]=allVenues[cursor]; if(rep>=TIER_REQ[v.tier]) startTravelRef.current(key); }
         else if(e.key==="o"||e.key==="O"){ e.preventDefault(); go("outfit"); }
+        else if(e.key==="b"||e.key==="B"){ e.preventDefault(); go("badges"); }
         else if(e.key==="Escape") go("crew");
       } else if(screen==="outfit"){
         const slot=SLOTS[slotCursor].id;
@@ -3081,6 +3089,7 @@ export default function FestivalSurvivor() {
     later(()=>handleWinRef.current(),1200);
   };
 
+  const badgeCtx = (c: Career) => ({ career: c, gear: wardrobeRef.current.filter(id=>id.indexOf("-none")<0).length, posters: postersRef.current.length });
   const handleWin = () => {
     if(wonRef.current||screen!=="game") return;
     wonRef.current=true;
@@ -3096,6 +3105,20 @@ export default function FestivalSurvivor() {
       planBonus=ratio>=1?30:ratio>=0.75?20:ratio>=0.5?10:0;
       setPlanResult({rows:res,caught,total:mine.length,bonus});
     }
+    if(venue&&!isAftersKey(venue.key)){
+      const before=careerRef.current;
+      const next:Career={...before,venues:{...before.venues},bands:{...before.bands}};
+      next.nights+=1;
+      next.venues[venue.key]=(next.venues[venue.key]||0)+1;
+      next.peakCash=Math.max(next.peakCash,Math.round(statsRef.current.cash));
+      if(strikes===0) next.cleanNights+=1;
+      if(runRef.current&&runRef.current.venue===venue.key&&runRef.current.night>=RUN_NIGHTS) next.runs+=1;
+      if(isFestDay(venue.key)){
+        planRows(venue.key).forEach(r=>{ if(Math.min(1,(watchedRef.current[r.key]||0)/(r.set.end-r.set.start))>=CAUGHT) next.bands[r.set.band]=(next.bands[r.set.band]||0)+1; });
+      } else if((venue.key as string)==="dicks") next.bands["Fysh"]=(next.bands["Fysh"]||0)+1;
+      careerRef.current=next; setCareer(next);
+      setNewBadges(newTiers(badgeCtx(before),badgeCtx(next)).map(x=>({emoji:x.badge.emoji,name:x.badge.name,tier:x.tier})));
+    } else setNewBadges([]);
     if(venue){
       const h=Math.round(headyPoints);
       setFinalHeady(h);
@@ -3379,7 +3402,8 @@ export default function FestivalSurvivor() {
     </div>
   );
 
-  if(screen==="travel"&&travelKey){ const tv=VENUES[travelKey]; return <Travel venueKey={travelKey} venueName={tv.name} venueEmoji={tv.emoji} cash={120+(levelRef.current>=2?20:0)} onDone={(fx)=>{ tripRef.current=fx; goToVenue(travelKey); }} onBack={()=>goTo("select")}/>; }
+  if(screen==="travel"&&travelKey){ const tv=VENUES[travelKey]; return <Travel venueKey={travelKey} venueName={tv.name} venueEmoji={tv.emoji} cash={120+(levelRef.current>=2?20:0)} onDone={(fx,mode)=>{ tripRef.current=fx; const c0=careerRef.current; const c1={...c0,trips:c0.trips+1,flights:c0.flights+(mode.indexOf("fly")>=0?1:0)}; careerRef.current=c1; setCareer(c1); goToVenue(travelKey); }} onBack={()=>goTo("select")}/>; }
+  if(screen==="badges") return <BadgesScreen views={badgeViews(badgeCtx(career))} title={(()=>{ const t=topBadge(badgeCtx(career)); return t?`${t.badge.name} (${BADGE_TIERS[t.tier]})`:""; })()} onBack={()=>goTo("select")}/>;
   if(screen==="leaderboard") return <LeaderboardScreen venues={(Object.entries(VENUES) as [VenueKey,typeof VENUES[VenueKey]][]).filter(([,v])=>v.tier<=4).map(([key,v])=>({key,name:v.name,emoji:v.emoji}))} startKey={boardKey} onBack={()=>{setBoardKey(undefined);goTo("title");}}/>;
   if(screen==="sync") return <SyncScreen on={syncEnabled} busy={syncBusy} message={syncMsg} onTurnOn={turnOnSync} onAdopt={adoptCode} onBack={()=>{setSyncMsg("");goTo("title");}}/>;
 
@@ -3534,6 +3558,7 @@ export default function FestivalSurvivor() {
         );
       }); })()}
       <button data-action="outfit" onClick={()=>goTo("outfit")} style={{marginTop:8,marginBottom:8,background:"#1a0d1a",border:"2px solid #ff40d0",color:"#ff40d0",padding:"10px 22px",fontSize:9,fontFamily:"'Press Start 2P',monospace",cursor:"pointer"}}>👕 YOUR LOOK{IS_TOUCH?"":" (O)"}</button>
+      <button data-action="badges" onClick={()=>goTo("badges")} style={{marginBottom:8,background:"#1a1608",border:"2px solid #ffd84a",color:"#ffd84a",padding:"10px 22px",fontSize:9,fontFamily:"'Press Start 2P',monospace",cursor:"pointer"}}>🏅 BADGES{IS_TOUCH?"":" (B)"}</button>
       <button onClick={()=>goTo("crew")} style={{marginTop:8,background:"transparent",border:"1px solid #333",color:"#555",padding:"8px 20px",fontSize:8,fontFamily:"'Press Start 2P',monospace",cursor:"pointer"}}>← BACK</button>
       {(rep>0||xp>0)&&<button onClick={()=>{
         if(!window.confirm("Reset all progress? Rep, levels, perks and best scores will be erased.")) return;
@@ -3640,6 +3665,10 @@ export default function FestivalSurvivor() {
       <p style={{color:"#00ff88",fontSize:9,marginBottom:8}}>{venue?.name} — {inRun?`${runUnit.toUpperCase()} ${run!.night} OF ${RUN_NIGHTS}`:"COMPLETE"}</p>
       <p style={{color:"#666",fontSize:8,marginBottom:4}}>Vibe: {Math.round(stats.vibe)}% | Cash: ${stats.cash} | Strikes: {strikes}</p>
       <p style={{color:"#ff6b35",fontSize:9,marginBottom:16}}>REP: {rep} pts</p>
+      {newBadges.length>0&&<div data-newbadges style={{marginBottom:16,padding:"10px 18px",border:"2px solid #ffd84a",background:"#1a1608"}}>
+        <div style={{color:"#ffd84a",fontSize:7,marginBottom:8,letterSpacing:2}}>🏅 NEW BADGE{newBadges.length>1?"S":""}!</div>
+        {newBadges.map(b=><div key={b.name} style={{color:BADGE_COLORS[b.tier],fontSize:8,marginBottom:4}}>{b.emoji} {b.name} · {BADGE_TIERS[b.tier]}</div>)}
+      </div>}
       {finalHeady>0&&(()=>{
         const rating=finalHeady>=90?"All-time show 🌟":finalHeady>=70?"Rail life 🤘":finalHeady>=50?"Front 20 🎵":finalHeady>=30?"Mid-crowd vibes 😐":"Were you really there? 🤷";
         const col=finalHeady>=90?"#aa44ff":finalHeady>=70?"#9933ff":finalHeady>=50?"#7722cc":finalHeady>=30?"#555":"#333";
