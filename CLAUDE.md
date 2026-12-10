@@ -1,5 +1,8 @@
 # Festival Survivor — Claude Session Context
 
+## Always update the guides
+**Every new feature or player-visible change must also update the player guide (`public/guide.html`) in the same PR**, and `README.md`'s "What's in it" list when it's a headline feature, plus the matching section in this file. Treat a feature as unfinished until the guide mentions it. Say in the PR body which guide sections changed.
+
 ## What This Is
 Top-down survival game set at music festivals. Player navigates venues, manages four stats (vibe, energy, hydration, bladder), avoids security guards, interacts with wooks and dealers, and tries to survive to the headliner. Built in React + TypeScript with a Canvas 2D pixel-art renderer.
 
@@ -153,7 +156,6 @@ Four far venues start with a trip: Low Sierra, Bananaroo, Rick's and Rockskilde 
 - Ideas: a minigame for the security line and the gate dash, car ownership and a garage, a "travel budget" saved between nights, hotel stays that last a whole run, a rental-car damage check, flight delays that change the arrival time (start late like `Carry.lateStart`)
 
 ## Your look (outfits)
-_Guides to keep in sync when features change: `public/guide.html` (player guide) and `README.md`._
 `src/outfit.ts` (pure data, shared by App and the renderer) defines four slots (head, top, feet, trinket) of `OUTFIT_ITEMS`, each with a `style` (hippie, rave, country, chill, dressy), a `price` and how it looks (`hat`, `hatColor`, `shirt`, `shoes`; trinkets have no sprite). There are **no dress codes at festivals**:
 - **Fancy venue:** only The Tantamount (`DRESS_CODE`) rewards dressing up: each dressy piece adds `MATCH_BONUS` (+6%) Heady through `outfitMult()`
 - **Themes (`DRESS_THEME`)** are loose moods at Bananaroo, Low Sierra, Rockskilde and Rick's: each matching piece is +4 vibe at the start (`THEME_VIBE`), never Heady
