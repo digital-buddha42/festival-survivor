@@ -808,17 +808,27 @@ function getLayout(): Layout {
   return w > h ? "landscape" : "portrait";
 }
 // Progress survives reloads: rep (which unlocks venues), best Heady per venue, and crew names.
-interface SaveData { rep: number; best: Record<string, number>; crew: string[]; xp: number; avatar?: string; bathroom?: string; outfit?: Outfit; wardrobe?: string[]; posters?: string[]; }
+interface SaveData { rep: number; best: Record<string, number>; crew: string[]; xp: number; avatar?: string; bathroom?: string; outfit?: Outfit; wardrobe?: string[]; posters?: string[]; belt?: string[]; }
 const SAVE_KEY = "fs-save-v1";
 function loadSave(): SaveData {
   try {
     const raw = localStorage.getItem(SAVE_KEY);
     if (raw) {
       const d = JSON.parse(raw);
-      return { rep: Number(d.rep) || 0, best: d.best && typeof d.best === "object" ? d.best : {}, crew: Array.isArray(d.crew) ? d.crew.slice(0, 4).map(String) : [], xp: Number(d.xp) || 0, avatar: typeof d.avatar === "string" ? d.avatar : undefined, bathroom: typeof d.bathroom === "string" ? d.bathroom : undefined, wardrobe: Array.isArray(d.wardrobe) ? cleanWardrobe(d.wardrobe) : undefined, posters: Array.isArray(d.posters) ? cleanPosters(d.posters) : undefined, outfit: d.outfit && typeof d.outfit === "object" ? cleanOutfit(d.outfit, Array.isArray(d.wardrobe) ? cleanWardrobe(d.wardrobe) : []) : undefined };
+      return { rep: Number(d.rep) || 0, best: d.best && typeof d.best === "object" ? d.best : {}, crew: Array.isArray(d.crew) ? d.crew.slice(0, 4).map(String) : [], xp: Number(d.xp) || 0, avatar: typeof d.avatar === "string" ? d.avatar : undefined, bathroom: typeof d.bathroom === "string" ? d.bathroom : undefined, wardrobe: Array.isArray(d.wardrobe) ? cleanWardrobe(d.wardrobe) : undefined, posters: Array.isArray(d.posters) ? cleanPosters(d.posters) : undefined, belt: Array.isArray(d.belt) ? cleanBelt(d.belt) : undefined, outfit: d.outfit && typeof d.outfit === "object" ? cleanOutfit(d.outfit, Array.isArray(d.wardrobe) ? cleanWardrobe(d.wardrobe) : []) : undefined };
     }
   } catch (e) { /* storage unavailable or corrupt */ }
   return { rep: 0, best: {}, crew: [], xp: 0 };
+}
+const BELT_SLOTS = 3;
+/** The belt keeps three item kinds (ids) for one-key use. "" is an empty slot. */
+function cleanBelt(raw: unknown): string[] {
+  const out: string[] = [];
+  for (let i = 0; i < BELT_SLOTS; i++) {
+    const id = Array.isArray(raw) ? String(raw[i] ?? "") : "";
+    out.push(ITEMS.some(it => it.id === id) ? id : "");
+  }
+  return out;
 }
 const INITIAL_SAVE = loadSave();
 
@@ -1024,6 +1034,10 @@ export default function FestivalSurvivor() {
   // Poster collection (bought and sold at merch booths).
   const [posters, setPosters] = useState<string[]>(()=>INITIAL_SAVE.posters||[]);
   const postersRef = useRef(posters); postersRef.current=posters;
+  // The belt: three quick slots for the stuff you reach for (keys 1-2-3, or tap). New safe items pin themselves until you set it up yourself.
+  const [belt, setBelt] = useState<string[]>(()=>cleanBelt(INITIAL_SAVE.belt));
+  const beltRef = useRef(belt); beltRef.current=belt;
+  const beltCustomRef = useRef(!!INITIAL_SAVE.belt&&INITIAL_SAVE.belt.some(x=>x!==""));
   const [slotCursor, setSlotCursor] = useState(0);
   // Picking a different character puts you in their starter outfit (what you already own stays yours).
   const chooseAvatar = (av: typeof AVATARS[number]) => {
@@ -1057,14 +1071,14 @@ export default function FestivalSurvivor() {
   const wonRef = useRef(false);
   useEffect(()=>{
     try {
-      const str=JSON.stringify({rep, best:bestHeady, crew, xp, avatar:avatar?.id, bathroom, outfit, wardrobe, posters});
+      const str=JSON.stringify({rep, best:bestHeady, crew, xp, avatar:avatar?.id, bathroom, outfit, wardrobe, posters, belt});
       if(localStorage.getItem(SAVE_KEY)!==str){ localStorage.setItem(SAVE_KEY,str); localStorage.setItem(SAVE_TS_KEY,String(Date.now())); }
     } catch(e) { /* storage unavailable */ }
-  },[rep,bestHeady,crew,xp,avatar,bathroom,outfit,wardrobe,posters]);
+  },[rep,bestHeady,crew,xp,avatar,bathroom,outfit,wardrobe,posters,belt]);
   const avatarIdRef = useRef(avatar?.id||"");
   if(avatar) avatarIdRef.current=avatar.id;
-  const saveRef = useRef<CloudSave["save"]>({rep,best:bestHeady,crew,xp,avatar:avatar?.id,bathroom,outfit,wardrobe,posters});
-  saveRef.current={rep,best:bestHeady,crew,xp,avatar:avatar?.id,bathroom,outfit,wardrobe,posters};
+  const saveRef = useRef<CloudSave["save"]>({rep,best:bestHeady,crew,xp,avatar:avatar?.id,bathroom,outfit,wardrobe,posters,belt});
+  saveRef.current={rep,best:bestHeady,crew,xp,avatar:avatar?.id,bathroom,outfit,wardrobe,posters,belt};
 
   // ── Online: run checkpoint, cloud sync and the leaderboard ──
   const [cp, setCp] = useState<RunCheckpoint | null>(readCheckpoint);
@@ -1081,6 +1095,7 @@ export default function FestivalSurvivor() {
     if(JSON.stringify(n.best)!==JSON.stringify(cur.best)) setBestHeady(n.best);
     if(JSON.stringify(n.crew)!==JSON.stringify(cur.crew)){ setCrew(n.crew); setCrewInput([0,1,2,3].map(i=>n.crew[i]??"")); }
     if(n.bathroom&&n.bathroom!==cur.bathroom&&BATHROOM_STYLES.some(b=>b.id===n.bathroom)) setBathroom(n.bathroom as BathroomStyle);
+    if(n.belt){ const nb=cleanBelt(n.belt); if(JSON.stringify(nb)!==JSON.stringify(cur.belt||[])){ setBelt(nb); if(nb.some(x=>x!=="")) beltCustomRef.current=true; } }
     const np=cleanPosters(n.posters);
     if(JSON.stringify(np)!==JSON.stringify(cur.posters||[])) setPosters(np);
     const nw=cleanWardrobe(n.wardrobe);
@@ -1106,7 +1121,7 @@ export default function FestivalSurvivor() {
     const t=setTimeout(()=>{ (screen==="game"?pushSave(localCloud()):syncNowRef.current()).catch(()=>{}); },1500);
     return ()=>clearTimeout(t);
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  },[rep,bestHeady,crew,xp,avatar,bathroom,outfit,wardrobe,posters,screen,syncEnabled]);
+  },[rep,bestHeady,crew,xp,avatar,bathroom,outfit,wardrobe,posters,belt,screen,syncEnabled]);
   const turnOnSync = async () => {
     setSyncBusy(true); setSyncMsg("");
     try { await syncNow(false); setSyncOn(true); setSyncEnabled(true); setSyncMsg("✅ Sync is on. Your progress is saved online."); }
@@ -1309,7 +1324,34 @@ export default function FestivalSurvivor() {
     if(item.bunk){ bunkOutcome(item); return; }
     const f=ITEM_FX[item.id]; if(f) dose(f[0],f[1]);
   };
+  // Belt: use the first matching item from the bag without opening it.
+  const beltUse = (slot: number) => {
+    const id=beltRef.current[slot];
+    if(!id) { toast(`🎒 Belt slot ${slot+1} is empty. Open the bag (I) and press ${slot+1} on an item.`); return; }
+    const item=inventoryRef.current.filter(i=>i.id===id)[0];
+    if(!item){ sfx("bump"); toast(`🎒 Out of ${ITEMS.filter(i=>i.id===id)[0]?.name??"that"}.`); return; }
+    takeItem(item);
+    setInventory(p=>{ const ix=p.findIndex(x=>x.uid===item.uid); return ix<0?p:p.slice(0,ix).concat(p.slice(ix+1)); });
+  };
+  // Pin (or unpin) the bag's selected kind to a belt slot.
+  const beltPin = (slot: number, itemId: string) => {
+    beltCustomRef.current=true;
+    sfx("select");
+    setBelt(b=>{
+      const n=b.slice();
+      if(n[slot]===itemId) n[slot]="";
+      else { const other=n.indexOf(itemId); if(other>=0) n[other]=""; n[slot]=itemId; }
+      return n;
+    });
+  };
+  useEffect(()=>{
+    if(beltCustomRef.current) return;
+    const n=beltRef.current.slice(); let ch=false;
+    inventory.forEach(it=>{ if(it.risk===0&&n.indexOf(it.id)<0){ const e=n.indexOf(""); if(e>=0){ n[e]=it.id; ch=true; } } });
+    if(ch) setBelt(n);
+  },[inventory]);
   if(process.env.NODE_ENV!=="production") (window as unknown as Record<string,unknown>).__fsToast = toast;
+  if(process.env.NODE_ENV!=="production") (window as unknown as Record<string,unknown>).__fsGive = (id: string) => { const it=ITEMS.filter(i=>i.id===id)[0]; if(it) setInventory(p=>[...p,{...it,uid:Date.now()+Math.random()}]); };
   if(process.env.NODE_ENV!=="production") (window as unknown as Record<string,unknown>).__fsSet = (o: {stats?: Partial<Stats>; fresh?: number; steps?: number; heady?: number}) => { if(o.steps!==undefined){ stepRef.current=o.steps; setSteps(o.steps); } if(o.heady!==undefined){ headyPointsRef.current=o.heady; setHeadyPoints(o.heady); } if(o.stats){ const v=o.stats; setStats(p=>({...p,...v})); } if(o.fresh!==undefined){ freshRef.current=o.fresh; setFresh(o.fresh); } };
   if(process.env.NODE_ENV!=="production") (window as unknown as Record<string,unknown>).__fsState = () => ({ steps: stepRef.current, plan: planRef.current, watched: watchedRef.current, fresh: freshRef.current, errand: errandRef.current, tent: dayTentRef.current });
   if(process.env.NODE_ENV!=="production") (window as unknown as Record<string,unknown>).__fsFx = (k: FxKind, level: number) => { const e=fxRef.current[k]; e.level=level; e.onset=0; e.peak=level; setFxNow(fxView(fxRef.current)); };
@@ -1995,6 +2037,7 @@ export default function FestivalSurvivor() {
       if(showInventory){ setShowInventory(false); return; }
       return;
     }
+    if(!modal&&!showInventory&&!msgUp()&&(e.key==="1"||e.key==="2"||e.key==="3")){ beltUse(Number(e.key)-1); return; }
     if(!modal&&!showInventory&&msgUp()){
       const blocked=["Enter"," ","ArrowUp","ArrowDown","ArrowLeft","ArrowRight","w","a","s","d"];
       if(blocked.indexOf(e.key)>=0){ e.preventDefault(); if(e.key==="Enter"||e.key===" ") nextMsg(); }
@@ -2080,6 +2123,7 @@ export default function FestivalSurvivor() {
       return;
     }
     if(showInventory){
+      if((e.key==="1"||e.key==="2"||e.key==="3")&&inventory[inventoryCursor]){ e.preventDefault(); beltPin(Number(e.key)-1,inventory[inventoryCursor].id); return; }
       if(e.key==="ArrowUp"||e.key==="w"){ e.preventDefault(); setInventoryCursor(c=>Math.max(0,c-1)); return; }
       if(e.key==="ArrowDown"||e.key==="s"){ e.preventDefault(); setInventoryCursor(c=>Math.min(Math.max(0,inventory.length-1),c+1)); return; }
       if((e.key==="Enter"||e.key===" ")&&inventory.length>0){
@@ -3189,6 +3233,19 @@ export default function FestivalSurvivor() {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   },[modal,showInventory]);
 
+  const beltView = (compact: boolean) => (
+    <div data-belt style={{display:"flex",gap:compact?6:8,alignItems:"stretch"}}>
+      {belt.map((id,i)=>{
+        const it=ITEMS.filter(x=>x.id===id)[0];
+        const n=it?inventory.filter(x=>x.id===id).length:0;
+        return <button key={i} data-belt-slot={i} {...tapProps(()=>beltUse(i))} title={it?`${it.name} (key ${i+1})`:`Empty (key ${i+1})`}
+          style={{flex:1,minWidth:compact?44:0,background:n>0?"#14201a":"#0e0e0e",border:`1px solid ${n>0?"#2a6a4a":"#262626"}`,color:n>0?"#ddd":"#444",padding:compact?"6px 2px":"6px 4px",fontSize:compact?12:13,cursor:"pointer",fontFamily:"'Press Start 2P',monospace",position:"relative",touchAction:"none",userSelect:"none"}}>
+          <span style={{position:"absolute",left:3,top:1,fontSize:6,color:"#666"}}>{i+1}</span>
+          {it?<span>{it.emoji}<span style={{fontSize:7,marginLeft:2,color:n>0?"#8fd8b0":"#553"}}>{n}</span></span>:<span style={{fontSize:8}}>·</span>}
+        </button>;
+      })}
+    </div>
+  );
   const StatBar = ({label,value,color,thick}:{label:string;value:number;color:string;thick?:boolean}) => (
     <div style={{marginBottom:6}}>
       <div style={{display:"flex",justifyContent:"space-between",fontSize:9,color:"#aaa",fontFamily:"'Press Start 2P',monospace",marginBottom:2}}>
@@ -3592,6 +3649,7 @@ export default function FestivalSurvivor() {
           {miniStat("✨",headyPoints,"#aa44ff")}
           {run&&miniStat("🔋",battery,battery<20?"#ff4444":"#80e0a0")}
         </div>
+        {beltView(true)}
         <div style={{display:"flex",gap:10,flexWrap:"wrap",fontSize:6,color:"#888",lineHeight:1.6}}>
           {inStageZone&&<span>{positionQuality>=90?"📍 SWEET SPOT":positionQuality>=55?"📍 RAIL":positionQuality>=40?"📍 GOOD SPOT":"📍 TOO FAR BACK"}</span>}
           {buzz>=15&&<span style={{color:buzz<40?"#f0e080":buzz<70?"#ffa050":"#ff70f0"}}>🍺 {buzzLabel(buzz).toUpperCase()}</span>}
@@ -3727,6 +3785,10 @@ export default function FestivalSurvivor() {
               <StatBar label="✨ HEADY" value={headyPoints} color="#aa44ff"/>
               {run&&<StatBar label="🔋 PHONE" value={battery} color={battery<20?"#ff4444":"#80e0a0"}/>}
               {(isFestDay(venue.key)||isFestAfters(venue.key))&&<StatBar label="🧼 FRESH" value={fresh} color={fresh<35?"#a08050":"#80c0ff"}/>}
+              <div style={{marginTop:8}}>
+                <div style={{color:"#666",fontSize:6,marginBottom:4,letterSpacing:2}}>🎒 BELT · KEYS 1 2 3</div>
+                {beltView(false)}
+              </div>
               <div style={{marginTop:6,display:"flex",flexDirection:"column",gap:3}}>
                 {isAfters
                   ? <><div style={{color:"#d0a0ff",fontSize:7}}>🕐 {aftersClock(steps)} · sunrise 6:15</div>
@@ -3834,13 +3896,16 @@ export default function FestivalSurvivor() {
                     {itemDoes(item.id)&&<div style={{color:FX_INFO[ITEM_FX[item.id][0]].color,fontSize:6,marginTop:4,lineHeight:1.6}}>{itemDoes(item.id)}</div>}
                   </div>
                   <span style={{fontSize:12}}>{item.riskLabel}</span>
+                  <div style={{display:"flex",gap:3}}>
+                    {[0,1,2].map(sl=><button key={sl} data-pin={sl} title={`Pin to belt slot ${sl+1}`} onClick={()=>beltPin(sl,item.id)} style={{background:belt[sl]===item.id?"#1a3a2a":"transparent",border:`1px solid ${belt[sl]===item.id?"#2a8a5a":"#333"}`,color:belt[sl]===item.id?"#8fd8b0":"#666",padding:"4px 5px",fontSize:7,fontFamily:"'Press Start 2P',monospace",cursor:"pointer"}}>{sl+1}</button>)}
+                  </div>
                   <button onClick={()=>{
                     takeItem(item);
                     setInventory(p=>p.filter((_,j)=>j!==i));
                   }} style={{background:"transparent",border:"1px solid #444",color:"#aaa",padding:"4px 8px",fontSize:7,fontFamily:"'Press Start 2P',monospace",cursor:"pointer"}}>USE</button>
                 </div>
               ))}
-              <div style={{color:"#333",fontSize:6,fontFamily:"'Press Start 2P',monospace",textAlign:"center",marginTop:8,marginBottom:4}}>↑↓ SELECT · ENTER USE</div>
+              <div style={{color:"#333",fontSize:6,fontFamily:"'Press Start 2P',monospace",textAlign:"center",marginTop:8,marginBottom:4}}>↑↓ SELECT · ENTER USE · 1 2 3 PIN TO BELT</div>
               <button onClick={()=>setShowInventory(false)} style={{marginTop:4,background:"transparent",border:"1px solid #333",color:"#555",padding:"8px 20px",fontSize:8,fontFamily:"'Press Start 2P',monospace",cursor:"pointer",width:"100%"}}>CLOSE [I/ESC]</button>
             </div>
           </div>
