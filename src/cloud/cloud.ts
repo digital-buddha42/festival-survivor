@@ -92,7 +92,7 @@ export const postScore = (venue: string, nickname: string, heady: number, steps:
 // ─── Cloud save ────────────────────────────────────────────
 export interface CloudSave {
   updatedAt: number;
-  save: { rep: number; best: Record<string, number>; crew: string[]; xp: number; avatar?: string; bathroom?: string };
+  save: { rep: number; best: Record<string, number>; crew: string[]; xp: number; avatar?: string; bathroom?: string; outfit?: unknown };
   run: unknown | null; // the run checkpoint (see App.tsx RunCheckpoint), or null
 }
 export const pushSave = (data: CloudSave) => rpc<null>("put_save", { p_code: getPlayerCode(), p_data: data });
@@ -119,6 +119,7 @@ export function mergeSaves(local: CloudSave, cloud: CloudSave | null, preferClou
       crew: (who.crew && who.crew.length ? who.crew : local.save.crew.length ? local.save.crew : cloud.save.crew || []).slice(0, 4),
       avatar: who.avatar || local.save.avatar || cloud.save.avatar,
       bathroom: who.bathroom || local.save.bathroom || cloud.save.bathroom,
+      outfit: who.outfit || local.save.outfit || cloud.save.outfit,
     },
     run: run ?? null,
   };

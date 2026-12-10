@@ -3,7 +3,9 @@ import { TripFx, drawFrame, createAnim, messagesIdle, messageShowing, advanceMes
 import { Music, Sfx } from "./audio/music";
 import PortaPotty, { PortaResult, BathroomStyle } from "./ui/PortaPotty";
 import TitleScene from "./ui/TitleScene";
+import OutfitPreview from "./ui/OutfitPreview";
 import { startGamepad } from "./input/gamepad";
+import { Outfit, Slot, SLOTS, NAKED, DRESS_CODE, STYLE_NAMES, STYLE_EMOJI, MATCH_BONUS, cleanOutfit, itemById, itemsFor, matchCount, outfitMult } from "./outfit";
 import { LeaderboardScreen, ScorePanel, SyncScreen } from "./ui/Online";
 import { cloudEnabled, CloudSave, mergeSaves, pullSave, pushSave, getPlayerCode, setPlayerCode, syncOn, setSyncOn, RUN_KEY } from "./cloud/cloud";
 
@@ -805,14 +807,14 @@ function getLayout(): Layout {
   return w > h ? "landscape" : "portrait";
 }
 // Progress survives reloads: rep (which unlocks venues), best Heady per venue, and crew names.
-interface SaveData { rep: number; best: Record<string, number>; crew: string[]; xp: number; avatar?: string; bathroom?: string; }
+interface SaveData { rep: number; best: Record<string, number>; crew: string[]; xp: number; avatar?: string; bathroom?: string; outfit?: Outfit; }
 const SAVE_KEY = "fs-save-v1";
 function loadSave(): SaveData {
   try {
     const raw = localStorage.getItem(SAVE_KEY);
     if (raw) {
       const d = JSON.parse(raw);
-      return { rep: Number(d.rep) || 0, best: d.best && typeof d.best === "object" ? d.best : {}, crew: Array.isArray(d.crew) ? d.crew.slice(0, 4).map(String) : [], xp: Number(d.xp) || 0, avatar: typeof d.avatar === "string" ? d.avatar : undefined, bathroom: typeof d.bathroom === "string" ? d.bathroom : undefined };
+      return { rep: Number(d.rep) || 0, best: d.best && typeof d.best === "object" ? d.best : {}, crew: Array.isArray(d.crew) ? d.crew.slice(0, 4).map(String) : [], xp: Number(d.xp) || 0, avatar: typeof d.avatar === "string" ? d.avatar : undefined, bathroom: typeof d.bathroom === "string" ? d.bathroom : undefined, outfit: d.outfit && typeof d.outfit === "object" ? cleanOutfit(d.outfit, Number(d.rep) || 0) : undefined };
     }
   } catch (e) { /* storage unavailable or corrupt */ }
   return { rep: 0, best: {}, crew: [], xp: 0 };
@@ -1013,6 +1015,10 @@ export default function FestivalSurvivor() {
   const [crew, setCrew] = useState<string[]>(INITIAL_SAVE.crew);
   // Optional: how your character handles a porta-john (picked on the avatar screen).
   const [bathroom, setBathroom] = useState<BathroomStyle>(()=>BATHROOM_STYLES.some(b=>b.id===INITIAL_SAVE.bathroom)?INITIAL_SAVE.bathroom as BathroomStyle:"mix");
+  // Show outfit (head / top / feet). Items unlock with rep; matching a venue's dress code adds Heady.
+  const [outfit, setOutfit] = useState<Outfit>(()=>INITIAL_SAVE.outfit||NAKED);
+  const [slotCursor, setSlotCursor] = useState(0);
+  const outfitRef = useRef(outfit); outfitRef.current=outfit;
   const [crewInput, setCrewInput] = useState(()=>[0,1,2,3].map(i=>INITIAL_SAVE.crew[i]??""));
   const [homieCooldown, setHomieCooldown] = useState(0);
   const [crewShield, setCrewShield] = useState(false);
@@ -1036,14 +1042,14 @@ export default function FestivalSurvivor() {
   const wonRef = useRef(false);
   useEffect(()=>{
     try {
-      const str=JSON.stringify({rep, best:bestHeady, crew, xp, avatar:avatar?.id, bathroom});
+      const str=JSON.stringify({rep, best:bestHeady, crew, xp, avatar:avatar?.id, bathroom, outfit});
       if(localStorage.getItem(SAVE_KEY)!==str){ localStorage.setItem(SAVE_KEY,str); localStorage.setItem(SAVE_TS_KEY,String(Date.now())); }
     } catch(e) { /* storage unavailable */ }
-  },[rep,bestHeady,crew,xp,avatar,bathroom]);
+  },[rep,bestHeady,crew,xp,avatar,bathroom,outfit]);
   const avatarIdRef = useRef(avatar?.id||"");
   if(avatar) avatarIdRef.current=avatar.id;
-  const saveRef = useRef<CloudSave["save"]>({rep,best:bestHeady,crew,xp,avatar:avatar?.id,bathroom});
-  saveRef.current={rep,best:bestHeady,crew,xp,avatar:avatar?.id,bathroom};
+  const saveRef = useRef<CloudSave["save"]>({rep,best:bestHeady,crew,xp,avatar:avatar?.id,bathroom,outfit});
+  saveRef.current={rep,best:bestHeady,crew,xp,avatar:avatar?.id,bathroom,outfit};
 
   // ── Online: run checkpoint, cloud sync and the leaderboard ──
   const [cp, setCp] = useState<RunCheckpoint | null>(readCheckpoint);
@@ -1060,6 +1066,7 @@ export default function FestivalSurvivor() {
     if(JSON.stringify(n.best)!==JSON.stringify(cur.best)) setBestHeady(n.best);
     if(JSON.stringify(n.crew)!==JSON.stringify(cur.crew)){ setCrew(n.crew); setCrewInput([0,1,2,3].map(i=>n.crew[i]??"")); }
     if(n.bathroom&&n.bathroom!==cur.bathroom&&BATHROOM_STYLES.some(b=>b.id===n.bathroom)) setBathroom(n.bathroom as BathroomStyle);
+    if(n.outfit&&JSON.stringify(n.outfit)!==JSON.stringify(cur.outfit)) setOutfit(cleanOutfit(n.outfit,n.rep));
     if(n.avatar&&n.avatar!==cur.avatar){ const a=AVATARS.find(x=>x.id===n.avatar); if(a){ avatarIdRef.current=a.id; setAvatar(a); } }
     const rawNow=readRawRun();
     if(m.run&&JSON.stringify(m.run)!==JSON.stringify(rawNow)){ writeRawRun(m.run); setCp(readCheckpoint()); }
@@ -1080,7 +1087,7 @@ export default function FestivalSurvivor() {
     const t=setTimeout(()=>{ (screen==="game"?pushSave(localCloud()):syncNowRef.current()).catch(()=>{}); },1500);
     return ()=>clearTimeout(t);
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  },[rep,bestHeady,crew,xp,avatar,bathroom,screen,syncEnabled]);
+  },[rep,bestHeady,crew,xp,avatar,bathroom,outfit,screen,syncEnabled]);
   const turnOnSync = async () => {
     setSyncBusy(true); setSyncMsg("");
     try { await syncNow(false); setSyncOn(true); setSyncEnabled(true); setSyncMsg("✅ Sync is on. Your progress is saved online."); }
@@ -1468,7 +1475,7 @@ export default function FestivalSurvivor() {
     renderDataRef.current={
       stages:venue?stageShows(venue.key,venue.map,steps):undefined,
       venueKey:venue?.key??null, map:venue?.map??null, playerPos, guards, wooks, dealers,
-      avatarId:avatar?.id??"dreads", coneSet:cs, phase:currentPhase,
+      avatarId:avatar?.id??"dreads", outfit, coneSet:cs, phase:currentPhase,
       phaseProgress:currentPhase?Math.max(0,Math.min(1,(steps-currentPhase.startStep)/span)):0,
       messages:log, messageSeq:logSeqRef.current, paused:modal?.type==="pause", targets, mentor:mentorPos, bubbles, playerDancing:Date.now()<dancingUntilRef.current,
       spots:spotsFor(venue?.key),
@@ -1479,7 +1486,7 @@ export default function FestivalSurvivor() {
       nextHint:touchUiRef.current?"TAP A":"SPACE",
       fx:fxNow,
     };
-  },[venue,playerPos,guards,wooks,dealers,avatar,currentPhase,steps,log,modal,tut,mentorPos,bubbles,tentPin,fxNow,errandOn,toasts,zoneGrid,inStageZone]);
+  },[venue,playerPos,guards,wooks,dealers,avatar,currentPhase,steps,log,modal,tut,mentorPos,bubbles,tentPin,fxNow,errandOn,toasts,zoneGrid,inStageZone,outfit]);
 
   useEffect(()=>{
     if(screen!=="game"){ cancelAnimationFrame(rafRef.current); return; }
@@ -1522,7 +1529,21 @@ export default function FestivalSurvivor() {
         else if(e.key==="ArrowRight"||e.key==="d"){ e.preventDefault(); setCursor(c=>{ const t=allVenues[c][1].tier; const nx=allVenues.findIndex((v,i)=>i>c&&v[1].tier===t); return nx>=0?nx:Math.min(n-1,c+1); }); }
         else if(e.key==="ArrowLeft"||e.key==="a"){ e.preventDefault(); setCursor(c=>{ const t=allVenues[c][1].tier; for(let i=c-1;i>=0;i--){ if(allVenues[i][1].tier===t) return i; } return Math.max(0,c-1); }); }
         else if(e.key==="Enter"||e.key===" "){ e.preventDefault(); const[key,v]=allVenues[cursor]; if(rep>=TIER_REQ[v.tier]) goVenue(key); }
+        else if(e.key==="o"||e.key==="O"){ e.preventDefault(); go("outfit"); }
         else if(e.key==="Escape") go("crew");
+      } else if(screen==="outfit"){
+        const slot=SLOTS[slotCursor].id;
+        if(e.key==="ArrowDown"||e.key==="s"){ e.preventDefault(); setSlotCursor(c=>Math.min(SLOTS.length-1,c+1)); }
+        else if(e.key==="ArrowUp"||e.key==="w"){ e.preventDefault(); setSlotCursor(c=>Math.max(0,c-1)); }
+        else if(e.key==="ArrowRight"||e.key==="d"||e.key==="ArrowLeft"||e.key==="a"){
+          e.preventDefault();
+          const dir=(e.key==="ArrowRight"||e.key==="d")?1:-1;
+          const list=itemsFor(slot).filter(i=>i.minRep<=rep);
+          const at=Math.max(0,list.findIndex(i=>i.id===outfit[slot]));
+          const nx=list[(at+dir+list.length)%list.length];
+          sfx("select"); setOutfit(o=>({...o,[slot]:nx.id}));
+        }
+        else if(e.key==="Enter"||e.key===" "||e.key==="Escape"){ e.preventDefault(); go("select"); }
       } else if(screen==="busted"||screen==="gameover"){
         if(e.key==="ArrowLeft"||e.key==="ArrowRight"){ e.preventDefault(); setCursor(c=>c===0?1:0); }
         else if(e.key==="Enter"||e.key===" "){ e.preventDefault(); if(cursor===0){ if(venue) goVenue((isAftersKey(venue.key)?runOfAfters(venue.key):venue.key) as VenueKey); } else go("select"); }
@@ -1540,7 +1561,7 @@ export default function FestivalSurvivor() {
     window.addEventListener("keydown",handleMenuKey);
     return ()=>window.removeEventListener("keydown",handleMenuKey);
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  },[screen,cursor,rep,venue,morning,cp]);
+  },[screen,cursor,rep,venue,morning,cp,slotCursor,outfit,avatar]);
 
   const addLog = (msg: string) => { logSeqRef.current++; setLog(p=>[msg,...p].slice(0,5)); };
   const setTutStep = (n: number | null) => {
@@ -1734,6 +1755,7 @@ export default function FestivalSurvivor() {
       if(lineupFor(key)) say.push(`🗓️ The clock runs in real time today, 2 PM to close. Catch at least half of a set to count it. Your plan is in the ${getLayout()==="desktop"?"LINEUP panel":"strip under the screen"}.`);
       if(late>0) say.push(isFestDay(key)?`😴 You overslept. It's already ${festClock(late)}.`:"😴 You overslept and showed up late.");
       if(isFestDay(key)&&dayTentRef.current) say.push("⛺ Your tent is in the campground. Your crew might need something from it later.");
+      { const dc=DRESS_CODE[key], mc=matchCount(outfitRef.current,key); if(dc&&!isAftersKey(key)) say.push(mc>0?`${STYLE_EMOJI[dc]} Dress code: ${STYLE_NAMES[dc]}. Your outfit fits ${mc}/3: +${Math.round(MATCH_BONUS*mc*100)}% Heady.`:`${STYLE_EMOJI[dc]} Dress code tonight: ${STYLE_NAMES[dc]}. Dress for it from the venue screen to earn bonus Heady.`); }
       if(key==="dicks") say.push(ctlText("🛍️ You're in the lot on Shakedown Alley. Out here, press Space to hustle for cash before you head in."));
       if(carry&&carry.headyBonus>0) say.push(`🎟️ That trade paid off: you start with +${carry.headyBonus} Heady.`);
       logSeqRef.current+=say.length;
@@ -2932,7 +2954,7 @@ export default function FestivalSurvivor() {
     // Heady accrual
     if(inZone&&phase&&phase.headyMult>0){
       const fv=fxView(fxRef.current);
-      const gain=(pq/100)*phase.headyMult*(crewShieldRef.current?1.3:1.0)*0.5*(levelRef.current>=7?1.2:levelRef.current>=4?1.1:1)*(1+0.15*fv.chill+0.5*fv.trip+0.3*fv.roll);
+      const gain=(pq/100)*phase.headyMult*(crewShieldRef.current?1.3:1.0)*0.5*(levelRef.current>=7?1.2:levelRef.current>=4?1.1:1)*(1+0.15*fv.chill+0.5*fv.trip+0.3*fv.roll)*outfitMult(outfitRef.current,venue?.key);
       setHeadyPoints(p=>{
         const nv=Math.min(100,p+gain);
         headyPointsRef.current=nv;
@@ -3150,6 +3172,52 @@ export default function FestivalSurvivor() {
     </div>
   );
 
+  if(screen==="outfit") return (
+    <div style={{width:"100%",minHeight:"100vh",background:"#0a0a0a",display:"flex",flexDirection:"column",alignItems:"center",justifyContent:"center",fontFamily:"'Press Start 2P',monospace",padding:20,animation:"fadeIn 0.3s ease"}}>
+      <style>{`${pf} @keyframes fadeIn{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:translateY(0)}}`}</style>
+      <h2 style={{color:"#ff40d0",fontSize:13,marginBottom:6,textShadow:"0 0 10px #ff40d0"}}>SHOW OUTFIT</h2>
+      <p style={{color:"#555",fontSize:7,marginBottom:18,lineHeight:1.9,textAlign:"center",maxWidth:520}}>EVERY VENUE HAS A DRESS CODE. EACH PIECE THAT MATCHES IT IS +{Math.round(MATCH_BONUS*100)}% HEADY. MORE GEAR UNLOCKS AS YOUR REP GROWS.</p>
+      <div style={{display:"flex",gap:24,flexWrap:"wrap",justifyContent:"center",alignItems:"flex-start",maxWidth:820}}>
+        <div style={{textAlign:"center"}}>
+          <OutfitPreview avatarId={avatar?.id??"dreads"} outfit={outfit}/>
+          <div style={{color:"#888",fontSize:7,marginTop:8}}>{avatar?.name}</div>
+        </div>
+        <div style={{display:"flex",flexDirection:"column",gap:10,minWidth:260,flex:"1 1 280px",maxWidth:380}}>
+          {SLOTS.map((sl,si)=>{
+            const sel=slotCursor===si;
+            const items=itemsFor(sl.id);
+            const cur=itemById(outfit[sl.id]);
+            return (
+              <div key={sl.id} data-slot={sl.id} onClick={()=>setSlotCursor(si)} style={{background:sel?"#1a0d1a":"#111",border:`2px solid ${sel?"#ff40d0":"#333"}`,padding:10}}>
+                <div style={{color:sel?"#ff40d0":"#888",fontSize:8,marginBottom:8}}>{sel?"▶ ":""}{sl.emoji} {sl.label}: {cur?.name}{cur?.style?` · ${STYLE_NAMES[cur.style]}`:""}</div>
+                <div style={{display:"flex",gap:6,flexWrap:"wrap"}}>
+                  {items.map(it=>{
+                    const locked=it.minRep>rep, on=outfit[sl.id]===it.id;
+                    return <button key={it.id} data-item={it.id} disabled={locked} title={locked?`Unlocks at ${it.minRep} rep`:it.desc}
+                      onClick={()=>{ setSlotCursor(si); sfx("select"); setOutfit(o=>({...o,[sl.id]:it.id})); }}
+                      style={{background:on?"#2a102a":"#0a0a0a",border:`2px solid ${on?"#ff40d0":"#2a2a2a"}`,color:locked?"#444":on?"#ff40d0":"#aaa",padding:"6px 7px",fontSize:12,cursor:locked?"not-allowed":"pointer",fontFamily:"'Press Start 2P',monospace",minWidth:40}}>
+                      {locked?"🔒":it.emoji}</button>;
+                  })}
+                </div>
+                {cur&&<div style={{color:"#666",fontSize:6,marginTop:8,lineHeight:1.7}}>{cur.desc}</div>}
+                {(()=>{ const nextLock=items.filter(i=>i.minRep>rep)[0]; return nextLock?<div style={{color:"#444",fontSize:6,marginTop:4}}>🔒 NEXT GEAR AT {nextLock.minRep} REP</div>:null; })()}
+              </div>
+            );
+          })}
+        </div>
+        <div style={{minWidth:200,flex:"0 1 220px"}}>
+          <div style={{color:"#ffd84a",fontSize:8,marginBottom:8}}>DRESS CODES</div>
+          {(Object.keys(DRESS_CODE) as string[]).map(k=>{
+            const v=VENUES[k as VenueKey]; const m=matchCount(outfit,k);
+            return <div key={k} data-dress-row={k} style={{color:m>0?"#ff40d0":"#777",fontSize:6,lineHeight:2}}>{STYLE_EMOJI[DRESS_CODE[k]]} {v.name}: {STYLE_NAMES[DRESS_CODE[k]]} {m>0?`${m}/3 +${Math.round(MATCH_BONUS*m*100)}%`:""}</div>;
+          })}
+        </div>
+      </div>
+      <button onClick={()=>goTo("select")} style={{marginTop:24,background:"transparent",border:"2px solid #00ff88",color:"#00ff88",padding:"10px 28px",fontSize:9,fontFamily:"'Press Start 2P',monospace",cursor:"pointer"}}>DONE{IS_TOUCH?"":" (ENTER)"}</button>
+      {!IS_TOUCH&&<div style={{color:"#444",fontSize:6,marginTop:10}}>UP/DOWN: PIECE · LEFT/RIGHT: CHANGE</div>}
+    </div>
+  );
+
   if(screen==="select") return (
     <div style={{width:"100%",minHeight:"100vh",background:"#0a0a0a",display:"flex",flexDirection:"column",alignItems:"center",justifyContent:"center",fontFamily:"'Press Start 2P',monospace",padding:20,animation:"fadeIn 0.3s ease"}}>
       <style>{`${pf} .vc:hover{border-color:#00ff88!important;transform:scale(1.02);} .vc.locked{opacity:0.35;cursor:not-allowed;pointer-events:none;} @keyframes fadeIn{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:translateY(0)}}`}</style>
@@ -3186,6 +3254,7 @@ export default function FestivalSurvivor() {
                     {Array.from({length:4}).map((_,i)=><span key={i} style={{color:i<v.difficulty?"#ff6b35":"#222",fontSize:10}}>⚡</span>)}
                   </div>
                   <div style={{color:"#00ff88",fontSize:6}}>+{v.repReward} rep on win</div>
+                  {DRESS_CODE[key]&&<div data-dress={key} style={{color:matchCount(outfit,key)>0?"#ff40d0":"#666",fontSize:6,marginTop:6}}>{STYLE_EMOJI[DRESS_CODE[key]]} DRESS: {STYLE_NAMES[DRESS_CODE[key]]}{matchCount(outfit,key)>0?` · ${matchCount(outfit,key)}/3 +${Math.round(MATCH_BONUS*matchCount(outfit,key)*100)}%`:""}</div>}
                   {bestHeady[key]!==undefined&&<div style={{color:"#aa44ff",fontSize:6,marginTop:6}}>BEST: {bestHeady[key]} HEADY</div>}
                 </div>
                 );
@@ -3194,6 +3263,7 @@ export default function FestivalSurvivor() {
           </div>
         );
       }); })()}
+      <button data-action="outfit" onClick={()=>goTo("outfit")} style={{marginTop:8,marginBottom:8,background:"#1a0d1a",border:"2px solid #ff40d0",color:"#ff40d0",padding:"10px 22px",fontSize:9,fontFamily:"'Press Start 2P',monospace",cursor:"pointer"}}>👕 SHOW OUTFIT{IS_TOUCH?"":" (O)"}</button>
       <button onClick={()=>goTo("crew")} style={{marginTop:8,background:"transparent",border:"1px solid #333",color:"#555",padding:"8px 20px",fontSize:8,fontFamily:"'Press Start 2P',monospace",cursor:"pointer"}}>← BACK</button>
       {(rep>0||xp>0)&&<button onClick={()=>{
         if(!window.confirm("Reset all progress? Rep, levels, perks and best scores will be erased.")) return;
