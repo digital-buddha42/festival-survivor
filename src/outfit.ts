@@ -1,6 +1,6 @@
 // Show outfits: head, top, feet and a trinket. Items are owned (starter gear per character, then vendors),
 // not unlocked by rep. Only the fancy venue has a dress code (Heady); festivals have loose themes (vibe).
-// Venue merch is cheesy at its own venue. Pure data, shared by App and the renderer.
+// Venue merch is custy at its own venue. Pure data, shared by App and the renderer.
 
 export type Style = "hippie" | "rave" | "country" | "chill" | "dressy";
 export type Slot = "head" | "top" | "feet" | "trinket";
@@ -8,8 +8,10 @@ export type Outfit = Record<Slot, string>;
 
 export interface OutfitItem {
   id: string; slot: Slot; name: string; emoji: string; style?: Style; minRep: number; price: number; desc: string;
-  /** Venue merch (its tee): cheesy to wear at that venue. */
+  /** Venue merch (its tee): custy to wear at that venue. */
   merch?: string;
+  /** Band merch: real fans are heady. A little Heady anywhere, more when that band is on. */
+  band?: string;
   /** How it looks on the sprite. */
   hat?: "bucket" | "beanie" | "headband" | "cowboy" | "flower"; hatColor?: string;
   shirt?: string | string[]; shoes?: string;
@@ -47,13 +49,21 @@ export const OUTFIT_ITEMS: OutfitItem[] = [
   { id: "trk-bandana", slot: "trinket", name: "Bandana", emoji: "🧣", style: "country", minRep: 0, price: 6, desc: "Dust protection." },
   { id: "trk-shades", slot: "trinket", name: "Sunglasses", emoji: "🕶️", style: "chill", minRep: 0, price: 12, desc: "Mirrored. Mysterious." },
   { id: "trk-watch", slot: "trinket", name: "Pocket watch", emoji: "⌚", style: "dressy", minRep: 0, price: 22, desc: "You know exactly when it starts." },
-  // Venue merch: a tee from each venue. Wearing it at its own venue is cheesy.
+  // Venue merch: a tee from each venue. Wearing it at its own venue is custy.
   { id: "tee-theater", slot: "top", name: "Tantamount tee", emoji: "🎭", merch: "theater", minRep: 0, price: 25, desc: "THE TANTAMOUNT. Est. a while ago.", shirt: "#7a2a4a" },
   { id: "tee-amphitheater", slot: "top", name: "Fiddlesticks tee", emoji: "🎻", merch: "amphitheater", minRep: 0, price: 25, desc: "FIDDLESTICKS GREEN. Lawn Seats Club.", shirt: "#2a6a3a" },
   { id: "tee-smallFest", slot: "top", name: "Low Sierra tee", emoji: "🏔️", merch: "smallFest", minRep: 0, price: 25, desc: "LOW SIERRA MUSIC FEST. Survivor, Day 1.", shirt: "#3a5a8a" },
   { id: "tee-bonnaroo", slot: "top", name: "Bananaroo tee", emoji: "🍌", merch: "bonnaroo", minRep: 0, price: 25, desc: "BANANAROO. Yes, a banana.", shirt: "#f0c030" },
   { id: "tee-dicks", slot: "top", name: "Rick's tee", emoji: "🎸", merch: "dicks", minRep: 0, price: 25, desc: "FYSH @ RICK'S. Night 1 of 3.", shirt: "#1a1a2a" },
   { id: "tee-roskilde", slot: "top", name: "Rockskilde tee", emoji: "🛡️", merch: "roskilde", minRep: 0, price: 25, desc: "ROCKSKILDE FESTIVAL. Mud edition.", shirt: "#5a3a2a" },
+  // Band tees: sold at venues where the band plays.
+  { id: "band-fysh", slot: "top", name: "Fysh tour tee", emoji: "🐟", band: "Fysh", minRep: 0, price: 30, desc: "Every city, every year. Fysh.", shirt: ["#2a5a8a", "#2a5a8a", "#f0f0f0"] },
+  { id: "band-mo", slot: "top", name: "mo'. tee", emoji: "🌀", band: "mo'.", minRep: 0, price: 26, desc: "Just the punctuation.", shirt: "#8a3a6a" },
+  { id: "band-mozz", slot: "top", name: "Mozzarella Stick tee", emoji: "🧀", band: "The Mozzarella Stick Situation", minRep: 0, price: 24, desc: "Dipping sauce not included.", shirt: "#e0a020" },
+  { id: "band-panic", slot: "top", name: "Moderate Panic tee", emoji: "😰", band: "Moderate Panic", minRep: 0, price: 24, desc: "Keep calm-ish.", shirt: "#a03030" },
+  { id: "band-sunburn", slot: "top", name: "DJ Sunburn tee", emoji: "🌞", band: "DJ Sunburn", minRep: 0, price: 24, desc: "SPF 0.", shirt: ["#ff7a30", "#ffcf40"] },
+  { id: "band-disco", slot: "top", name: "Sweet Tea Disco tee", emoji: "🧋", band: "Sweet Tea Disco", minRep: 0, price: 24, desc: "Southern, sparkly, sticky.", shirt: ["#f0b040", "#8a4a20"] },
+  { id: "band-radiohat", slot: "top", name: "Radiohat tee", emoji: "🎩", band: "Radiohat", minRep: 0, price: 28, desc: "Existential, with a brim.", shirt: "#2a2a30" },
 ];
 
 export const SLOTS: { id: Slot; label: string; emoji: string }[] = [
@@ -73,7 +83,7 @@ export const DRESS_THEME: Record<string, { style: Style; name: string }> = {
   dicks: { style: "hippie", name: "Jam-band tie-dye" },
 };
 export const THEME_VIBE = 4;
-export const MERCH_VIBE = -5; // cheesy: you bought the tee at the venue and wore it to the venue
+export const MERCH_VIBE = -5; // custy: you bought the tee at the venue and wore it to the venue
 
 /** What each character starts with (and owns). */
 export const START_OUTFIT: Record<string, Outfit> = {
@@ -118,7 +128,16 @@ export function matchCount(o: Outfit, venueKey: string | null | undefined): numb
   const code = venueKey ? DRESS_CODE[venueKey] : undefined;
   return code ? worn(o).filter(it => it.style === code).length : 0;
 }
-export function outfitMult(o: Outfit, venueKey: string | null | undefined): number { return 1 + MATCH_BONUS * matchCount(o, venueKey); }
+export const BAND_BONUS = 0.06;
+/** Band merch you're wearing, if any. */
+export function wornBand(o: Outfit): string | null { const it = worn(o).filter(i => i.band)[0]; return it ? (it.band as string) : null; }
+/** Heady multiplier: dressy pieces at the fancy venue, plus band merch (more when that band is the set). */
+export function outfitMult(o: Outfit, venueKey: string | null | undefined, setName?: string | null): number {
+  const band = wornBand(o);
+  let m = 1 + MATCH_BONUS * matchCount(o, venueKey);
+  if (band) m += BAND_BONUS + (setName && setName.toLowerCase().indexOf(band.toLowerCase()) >= 0 ? BAND_BONUS : 0);
+  return m;
+}
 /** Pieces that fit a festival's loose theme. */
 export function themeCount(o: Outfit, venueKey: string | null | undefined): number {
   const t = venueKey ? DRESS_THEME[venueKey] : undefined;

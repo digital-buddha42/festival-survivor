@@ -5,7 +5,7 @@ import PortaPotty, { PortaResult, BathroomStyle } from "./ui/PortaPotty";
 import TitleScene from "./ui/TitleScene";
 import OutfitPreview from "./ui/OutfitPreview";
 import { startGamepad } from "./input/gamepad";
-import { Outfit, OutfitItem, SLOTS, NAKED, START_OUTFIT, DRESS_CODE, DRESS_THEME, THEME_VIBE, MERCH_VIBE, STYLE_NAMES, STYLE_EMOJI, MATCH_BONUS, OUTFIT_ITEMS, cleanOutfit, cleanWardrobe, itemById, itemsFor, matchCount, themeCount, wearingMerch, owns, startWardrobe, outfitMult } from "./outfit";
+import { Outfit, OutfitItem, SLOTS, NAKED, START_OUTFIT, DRESS_CODE, DRESS_THEME, THEME_VIBE, MERCH_VIBE, STYLE_NAMES, STYLE_EMOJI, MATCH_BONUS, OUTFIT_ITEMS, cleanOutfit, cleanWardrobe, itemById, itemsFor, matchCount, themeCount, wearingMerch, owns, startWardrobe, outfitMult, wornBand, BAND_BONUS } from "./outfit";
 import { LeaderboardScreen, ScorePanel, SyncScreen } from "./ui/Online";
 import { cloudEnabled, CloudSave, mergeSaves, pullSave, pushSave, getPlayerCode, setPlayerCode, syncOn, setSyncOn, RUN_KEY } from "./cloud/cloud";
 
@@ -1777,7 +1777,8 @@ export default function FestivalSurvivor() {
         const ob=outfitRef.current, dc=DRESS_CODE[key], th=DRESS_THEME[key];
         if(dc){ const mc=matchCount(ob,key); say.push(mc>0?`${STYLE_EMOJI[dc]} It's a fancy room. ${mc} dressy piece${mc>1?"s":""} on you: +${Math.round(MATCH_BONUS*mc*100)}% Heady.`:`${STYLE_EMOJI[dc]} It's a fancy room. Dressy pieces (button-up, loafers, beret...) add a little Heady in here.`); }
         if(th){ const tc=themeCount(ob,key); if(tc>0) say.push(`${STYLE_EMOJI[th.style]} The crowd's in a "${th.name}" mood and you fit in: +${tc*THEME_VIBE} vibe.`); }
-        if(wearingMerch(ob,key)) say.push(`🛍️ You're wearing the ${VENUES[key as VenueKey].name} tee to ${VENUES[key as VenueKey].name}. Cheesy. ${MERCH_VIBE} vibe.`);
+        const wb=wornBand(ob); if(wb) say.push(`🎸 Wearing the ${wb} tee. Real fans are heady: +${Math.round(BAND_BONUS*100)}% Heady${(VENUES[key as VenueKey].bands as string[]).indexOf(wb)>=0?`, and double when ${wb} is on`:""}.`);
+        if(wearingMerch(ob,key)) say.push(`🛍️ You're wearing the ${VENUES[key as VenueKey].name} tee to ${VENUES[key as VenueKey].name}. Custy. The regulars clock you. ${MERCH_VIBE} vibe.`);
       }
       if(key==="dicks") say.push(ctlText("🛍️ You're in the lot on Shakedown Alley. Out here, press Space to hustle for cash before you head in."));
       if(carry&&carry.headyBonus>0) say.push(`🎟️ That trade paid off: you start with +${carry.headyBonus} Heady.`);
@@ -2650,12 +2651,13 @@ export default function FestivalSurvivor() {
     if(!key) return;
     // Stock: this venue's tee plus a few pieces that change by venue.
     const tee=OUTFIT_ITEMS.filter(it=>it.merch===key)[0];
-    const pool=OUTFIT_ITEMS.filter(it=>it.price>0&&!it.merch);
+    const pool=OUTFIT_ITEMS.filter(it=>it.price>0&&!it.merch&&!it.band);
     let h=0; for(let k=0;k<key.length;k++) h=(h*31+key.charCodeAt(k))%9973;
     const picks:OutfitItem[]=[];
     for(let k=0;k<pool.length&&picks.length<4;k++){ const it=pool[(h+k*7)%pool.length]; if(picks.indexOf(it)<0) picks.push(it); }
-    const stock=(tee?[tee]:[]).concat(picks).filter(it=>!owns(wardrobeRef.current,it.id));
-    const choices:Choice[]=stock.map(it=>({label:`${it.emoji} ${it.name}`,hint:`$${it.price}${it.merch?" · merch (cheesy here)":it.style?` · ${STYLE_NAMES[it.style].toLowerCase()}`:""}`,cash:it.price,act:()=>{
+    const bandTees=OUTFIT_ITEMS.filter(it=>it.band&&(VENUES[key as VenueKey].bands as string[]).indexOf(it.band)>=0);
+    const stock=(tee?[tee]:[]).concat(bandTees).concat(picks).filter(it=>!owns(wardrobeRef.current,it.id));
+    const choices:Choice[]=stock.map(it=>({label:`${it.emoji} ${it.name}`,hint:`$${it.price}${it.merch?" · venue merch (custy here)":it.band?" · band merch (heady)":it.style?` · ${STYLE_NAMES[it.style].toLowerCase()}`:""}`,cash:it.price,act:()=>{
       setStats(p=>({...p,cash:p.cash-it.price}));
       giveGear(it,true); sfx("coin");
       toast(`🛍️ Bought the ${it.name} (-$${it.price}). You're wearing it.`);
@@ -2673,7 +2675,7 @@ export default function FestivalSurvivor() {
     }
     if(!stock.length&&!choices.length) toast("🛍️ You already own everything this booth has.");
     choices.push(nevermind);
-    ask("🛍️","MERCH & TRINKETS",stock.length?"Tees, hats, bracelets and a guy who says everything is handmade. The tee is the venue's own: wearing it here is on the cheesy side.":"You own all of it. The vendor looks proud and a little hurt.","#ff40d0",choices);
+    ask("🛍️","MERCH & TRINKETS",stock.length?"Tees, hats, bracelets and a guy who says everything is handmade. The venue's own tee is custy to wear here. Band tees are another story.":"You own all of it. The vendor looks proud and a little hurt.","#ff40d0",choices);
   };
   if(process.env.NODE_ENV!=="production") (window as unknown as Record<string,unknown>).__fsMerch = () => openMerch();
   const openSmoke = () => {
@@ -3024,7 +3026,7 @@ export default function FestivalSurvivor() {
     // Heady accrual
     if(inZone&&phase&&phase.headyMult>0){
       const fv=fxView(fxRef.current);
-      const gain=(pq/100)*phase.headyMult*(crewShieldRef.current?1.3:1.0)*0.5*(levelRef.current>=7?1.2:levelRef.current>=4?1.1:1)*(1+0.15*fv.chill+0.5*fv.trip+0.3*fv.roll)*outfitMult(outfitRef.current,venue?.key);
+      const gain=(pq/100)*phase.headyMult*(crewShieldRef.current?1.3:1.0)*0.5*(levelRef.current>=7?1.2:levelRef.current>=4?1.1:1)*(1+0.15*fv.chill+0.5*fv.trip+0.3*fv.roll)*outfitMult(outfitRef.current,venue?.key,phase.name);
       setHeadyPoints(p=>{
         const nv=Math.min(100,p+gain);
         headyPointsRef.current=nv;
@@ -3279,7 +3281,8 @@ export default function FestivalSurvivor() {
           {Object.keys(DRESS_CODE).map(k=>{ const m=matchCount(outfit,k); return <div key={k} data-fancy={k} style={{color:m>0?"#ff40d0":"#888",marginBottom:6}}>{STYLE_EMOJI[DRESS_CODE[k]]} {VENUES[k as VenueKey].name} IS FANCY: {STYLE_NAMES[DRESS_CODE[k]]} PIECES ADD +{Math.round(MATCH_BONUS*100)}% HEADY EACH.{m>0?` YOU HAVE ${m}.`:""}</div>; })}
           {Object.keys(DRESS_THEME).map(k=>{ const t=DRESS_THEME[k]; const m=themeCount(outfit,k); return <div key={k} data-theme={k} style={{color:m>0?"#ff40d0":"#777"}}>{STYLE_EMOJI[t.style]} {VENUES[k as VenueKey].name}: "{t.name}" ({STYLE_NAMES[t.style]}){m>0?` · ${m} FIT +${m*THEME_VIBE} VIBE`:""}</div>; })}
           <div style={{color:"#666",marginTop:8}}>NO RULES AT FESTIVALS, JUST A MOOD. A THEME IS VIBE, NEVER HEADY.</div>
-          <div style={{color:"#666",marginTop:6}}>🛍️ A VENUE'S OWN TEE WORN AT THAT VENUE IS CHEESY ({MERCH_VIBE} VIBE).</div>
+          <div style={{color:"#ff40d0",marginTop:6}}>🎸 BAND MERCH IS HEADY: +{Math.round(BAND_BONUS*100)}% HEADY ANYWHERE, DOUBLE WHEN THAT BAND IS PLAYING.</div>
+          <div style={{color:"#666",marginTop:6}}>🛍️ A VENUE'S OWN TEE WORN AT THAT VENUE IS CUSTY (THE LOCALS SPOT A CUSTOMER) ({MERCH_VIBE} VIBE).</div>
         </div>
       </div>
       <button onClick={()=>goTo("select")} style={{marginTop:24,background:"transparent",border:"2px solid #00ff88",color:"#00ff88",padding:"10px 28px",fontSize:9,fontFamily:"'Press Start 2P',monospace",cursor:"pointer"}}>DONE{IS_TOUCH?"":" (ENTER)"}</button>
