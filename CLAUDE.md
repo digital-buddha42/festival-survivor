@@ -147,6 +147,7 @@ Code lives in `src/cloud/cloud.ts` (config, player code, nickname filter, REST c
 - **Heady zone is painted on the floor:** `zoneGrid` (App, memoized per venue from `zoneAt` + `distToNearestStage`) gives each tile a strength 0-1 (nearer the stage = stronger, same rule as the Heady accrual); the renderer fills those tiles gold with a bright edge line (faint before the band, pulsing on the beat when a set is live). While a set is live a pill next to the phase label reads `HEADY +` inside the zone and `GET IN THE GOLD` outside. The map key lists "Heady zone". In the afters only the club counts, as before
 
 ## Your look (outfits)
+_Guides to keep in sync when features change: `public/guide.html` (player guide) and `README.md`._
 `src/outfit.ts` (pure data, shared by App and the renderer) defines four slots (head, top, feet, trinket) of `OUTFIT_ITEMS`, each with a `style` (hippie, rave, country, chill, dressy), a `price` and how it looks (`hat`, `hatColor`, `shirt`, `shoes`; trinkets have no sprite). There are **no dress codes at festivals**:
 - **Fancy venue:** only The Tantamount (`DRESS_CODE`) rewards dressing up: each dressy piece adds `MATCH_BONUS` (+6%) Heady through `outfitMult()`
 - **Themes (`DRESS_THEME`)** are loose moods at Bananaroo, Low Sierra, Rockskilde and Rick's: each matching piece is +4 vibe at the start (`THEME_VIBE`), never Heady
