@@ -7,6 +7,8 @@ import OutfitPreview from "./ui/OutfitPreview";
 import { startGamepad } from "./input/gamepad";
 import { Outfit, OutfitItem, SLOTS, NAKED, START_OUTFIT, DRESS_CODE, DRESS_THEME, THEME_VIBE, MERCH_VIBE, STYLE_NAMES, STYLE_EMOJI, MATCH_BONUS, OUTFIT_ITEMS, cleanOutfit, cleanWardrobe, itemById, itemsFor, matchCount, themeCount, wearingMerch, owns, startWardrobe, outfitMult, wornBand, BAND_BONUS } from "./outfit";
 import { MAX_POSTERS, POSTER_PRICE, SIGNED_PRICE, Poster, posterId, parsePoster, cleanPosters, posterBands, posterName, sellOffer } from "./posters";
+import Travel from "./ui/Travel";
+import { TRAVEL, JourneyFx } from "./travel";
 import { LeaderboardScreen, ScorePanel, SyncScreen } from "./ui/Online";
 import { cloudEnabled, CloudSave, mergeSaves, pullSave, pushSave, getPlayerCode, setPlayerCode, syncOn, setSyncOn, RUN_KEY } from "./cloud/cloud";
 
@@ -1022,6 +1024,9 @@ function calcPositionQuality(map: number[][], px: number, py: number, guards: Gu
 
 export default function FestivalSurvivor() {
   const [screen, setScreen] = useState("title");
+  const [travelKey, setTravelKey] = useState<VenueKey|null>(null);
+  const tripRef = useRef<JourneyFx|null>(null);
+  const startTravelRef = useRef<(k:VenueKey)=>void>(()=>{});
   const [avatar, setAvatar] = useState<AvatarData | null>(()=>AVATARS.find(a=>a.id===INITIAL_SAVE.avatar)||null);
   const [crew, setCrew] = useState<string[]>(INITIAL_SAVE.crew);
   // Optional: how your character handles a porta-john (picked on the avatar screen).
@@ -1594,7 +1599,7 @@ export default function FestivalSurvivor() {
         else if(e.key==="ArrowUp"||e.key==="w"){ e.preventDefault(); setCursor(c=>Math.max(0,c-1)); }
         else if(e.key==="ArrowRight"||e.key==="d"){ e.preventDefault(); setCursor(c=>{ const t=allVenues[c][1].tier; const nx=allVenues.findIndex((v,i)=>i>c&&v[1].tier===t); return nx>=0?nx:Math.min(n-1,c+1); }); }
         else if(e.key==="ArrowLeft"||e.key==="a"){ e.preventDefault(); setCursor(c=>{ const t=allVenues[c][1].tier; for(let i=c-1;i>=0;i--){ if(allVenues[i][1].tier===t) return i; } return Math.max(0,c-1); }); }
-        else if(e.key==="Enter"||e.key===" "){ e.preventDefault(); const[key,v]=allVenues[cursor]; if(rep>=TIER_REQ[v.tier]) goVenue(key); }
+        else if(e.key==="Enter"||e.key===" "){ e.preventDefault(); const[key,v]=allVenues[cursor]; if(rep>=TIER_REQ[v.tier]) startTravelRef.current(key); }
         else if(e.key==="o"||e.key==="O"){ e.preventDefault(); go("outfit"); }
         else if(e.key==="Escape") go("crew");
       } else if(screen==="outfit"){
@@ -1745,6 +1750,14 @@ export default function FestivalSurvivor() {
       const dv=themeCount(ob,key)*THEME_VIBE+(wearingMerch(ob,key)?MERCH_VIBE:0);
       if(dv) initStats.vibe=Math.max(0,Math.min(100,initStats.vibe+dv));
     }
+    const trip=tripRef.current; tripRef.current=null;
+    if(trip&&!carry&&!isAftersKey(key)){
+      const cl=(n:number)=>Math.max(0,Math.min(100,n));
+      initStats.cash=Math.max(0,initStats.cash+(trip.cash||0));
+      initStats.energy=cl(initStats.energy+(trip.energy||0));
+      initStats.hydration=cl(initStats.hydration+(trip.hydration||0));
+      initStats.vibe=cl(initStats.vibe+(trip.vibe||0));
+    }
     setStats(initStats);
     statsRef.current=initStats;
     const water=ITEMS.find(i=>i.id==="water");
@@ -1757,7 +1770,7 @@ export default function FestivalSurvivor() {
     setSetStreak(0); streakRef.current=0;
     setHomieCooldown(0);
     setCrewShield(false);
-    setBladder(0);
+    setBladder(trip&&!carry?Math.max(0,Math.min(100,trip.bladder||0)):0);
     setBuzz(carry?carry.buzz:0);
     fxRef.current=blankFx(); setFxNow(fxView(fxRef.current)); lastFxLineRef.current=0;
     blackoutRef.current={trip:false,drunk:false};
@@ -3109,6 +3122,11 @@ export default function FestivalSurvivor() {
     setTimeout(()=>{ setScreen(s); document.body.style.opacity="1"; },200);
   };
 
+  // Far venues start with a trip. Local ones (and runs, retries and the afters) go straight in.
+  startTravelRef.current=(key:VenueKey)=>{
+    if(TRAVEL[key]&&(key as string)!==TUTORIAL_VENUE){ setTravelKey(key); goTo("travel"); }
+    else goToVenue(key);
+  };
   const goToVenue = (key: VenueKey, carry?: Carry) => {
     document.body.style.transition="opacity 0.2s linear";
     document.body.style.opacity="0";
@@ -3361,6 +3379,7 @@ export default function FestivalSurvivor() {
     </div>
   );
 
+  if(screen==="travel"&&travelKey){ const tv=VENUES[travelKey]; return <Travel venueKey={travelKey} venueName={tv.name} venueEmoji={tv.emoji} cash={120+(levelRef.current>=2?20:0)} onDone={(fx)=>{ tripRef.current=fx; goToVenue(travelKey); }} onBack={()=>goTo("select")}/>; }
   if(screen==="leaderboard") return <LeaderboardScreen venues={(Object.entries(VENUES) as [VenueKey,typeof VENUES[VenueKey]][]).filter(([,v])=>v.tier<=4).map(([key,v])=>({key,name:v.name,emoji:v.emoji}))} startKey={boardKey} onBack={()=>{setBoardKey(undefined);goTo("title");}}/>;
   if(screen==="sync") return <SyncScreen on={syncEnabled} busy={syncBusy} message={syncMsg} onTurnOn={turnOnSync} onAdopt={adoptCode} onBack={()=>{setSyncMsg("");goTo("title");}}/>;
 
@@ -3494,7 +3513,7 @@ export default function FestivalSurvivor() {
                 const flatIdx=allVenueKeys.indexOf(key as VenueKey);
                 const isSelected=cursor===flatIdx;
                 return (
-                <div key={key} className={`vc${locked?" locked":""}`} onClick={()=>{ if(!locked){ setCursor(flatIdx); goToVenue(key as VenueKey); } }}
+                <div key={key} className={`vc${locked?" locked":""}`} onClick={()=>{ if(!locked){ setCursor(flatIdx); startTravelRef.current(key as VenueKey); } }}
                   style={{background:isSelected?"#0d1a0d":"#111",border:`2px solid ${isSelected?"#00ff88":"#333"}`,padding:16,flex:"1 1 150px",maxWidth:220,boxSizing:"border-box",cursor:"pointer",transition:"all 0.2s"}}>
                   <div style={{fontSize:28,marginBottom:8}}>{v.emoji}</div>
                   <div style={{color:isSelected?"#00ff88":"#fff",fontSize:9,marginBottom:4}}>{isSelected?"▶ ":""}{v.name}{key===TUTORIAL_VENUE&&<span style={{color:"#ffd84a",fontSize:6,marginLeft:6}}>TUTORIAL</span>}</div>
