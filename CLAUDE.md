@@ -156,7 +156,7 @@ Using a PORTA tile opens `src/ui/PortaPotty.tsx` (modal type `porta`) instead of
 ## Mobile
 - `getLayout()` returns `desktop` (window ≥ 900×640), else `portrait` or `landscape`; `layout` state updates on resize/rotation. The RAF effect depends on `[screen, layout]` because each layout mounts its own canvas
 - Phones use a Game Boy shaped 10×9 tile canvas (`MOBILE_CANVAS_W/H`). The renderer derives the viewport from `ctx.canvas` size, and the HUD scales text by `k` (from `clientWidth` vs canvas width) so it stays readable when shrunk. Long messages wrap to 3 lines and shrink to fit
-- Controls: D-pad (`holdProps`: repeats every 170ms while held, thumb can slide between directions), A = Space, B = bag (or back/close when a window is open), plus PAUSE / MUSIC / CREW pills. Compact stat strip replaces the sidebar; map key and event log are desktop-only
+- Controls: D-pad (`holdProps`: repeats every 170ms while held, thumb can slide between directions), A = Space, B = bag (or back/close when a window is open), plus PAUSE / MUSIC / CREW pills. The bag overlay ignores backdrop clicks for 500ms after opening (`bagOpenedAtRef`), because B fires on touch-down and the finger-lift click would otherwise close it at once. Compact stat strip replaces the sidebar; map key and event log are desktop-only
 - Windows (tile, dealer, etc.) cover the controls on phones; players tap the option buttons directly
 - `toTouch()` rewrites keyboard instructions ("arrow keys" → "D-pad", "press Space" → "tap A") for tutorial lines and objectives when on touch or a phone layout
 - Bathroom on touch: finger down = go, drag = aim, tap advances door/report; CUT THE LINE and BAIL are buttons under the canvas. HUD draws in logical units (`CW`/`CH`) scaled by `k`
