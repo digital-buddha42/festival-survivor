@@ -20,6 +20,7 @@ Works in a desktop browser (keyboard or a game controller) and on phones (touch 
 - A porta-potty minigame, Shakedown Alley, substances with their own effects and screen looks
 - Outfits, a merch booth, band tees and a poster stall you can flip for cash, plus odd jobs and a three-slot belt for quick items
 - Side quests with races, deadlines and secret sets
+- Badges for every playstyle: Road Warrior, Hustler, Vet, Best Dressed, Poster Collector and more, each with three tiers
 - An optional online leaderboard and sync code
 - An original chiptune soundtrack synthesized in the browser
 
