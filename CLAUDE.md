@@ -9,7 +9,7 @@ Top-down 2D pixel art in the spirit of Game Boy-era Pokémon (Red/Blue/Yellow). 
 ## Tech Stack & Hard Constraints
 - React 19, TypeScript 4.9.5, react-scripts 5.0.1
 - **tsconfig target is ES5** — no `for...of` on Maps, use `.forEach()` instead
-- Branch: `claude/implement-commands-DbNrH`
+- Branch: `master` (deploys to GitHub Pages on every push)
 
 ## Architecture
 Everything lives in **`src/App.tsx`**:
@@ -39,7 +39,7 @@ Everything lives in **`src/App.tsx`**:
 
 **`src/input/gamepad.ts`** — controller support through the browser Gamepad API. `startGamepad(target, onConnect)` polls pads every frame and dispatches the same `keydown`/`keyup` events the keyboard sends (to the game wrapper while it's mounted, otherwise `document.body`, so window listeners like the menus and the bathroom minigame get them too). D-pad / left stick = arrows (repeat while held: 280ms, then every 150ms; the stronger stick axis wins), A = Space, B = Escape, X = C (cut the bathroom line), Y = I (bag), Start = P, Select = M. A connected pad adds a controller hint line under the desktop key hints (`padConnected`). Test with a fake pad: override `navigator.getGamepads` in `addInitScript` and flip `buttons[i].pressed` / `axes[0]`
 
-**Deploy:** `.github/workflows/deploy.yml` builds and publishes this branch to https://digital-buddha42.github.io/festival-survivor/ on every push (`PUBLIC_URL=/festival-survivor`, `CI=false` so lint warnings don't fail the build). An older, separate version of the game lives on `claude/determined-gauss-ccv4jo`, whose own workflow also deploys to the same URL if that branch is pushed.
+**Deploy:** `.github/workflows/deploy.yml` builds and publishes `master` to https://digital-buddha42.github.io/festival-survivor/ on every push (`PUBLIC_URL=/festival-survivor`, `CI=false` so lint warnings don't fail the build). An older, separate version of the game lives on `claude/determined-gauss-ccv4jo`, whose own workflow also deploys to the same URL if that branch is pushed.
 
 Rendering flow in App.tsx: a `useEffect` builds `renderDataRef` (map, positions, cone tiles, current phase, newest log line), and a `requestAnimationFrame` loop calls `drawFrame(ctx, renderDataRef.current, animRef.current)`. `handleKey` sets `animRef.current.lastDir` so the player sprite faces the pressed direction even when blocked.
 
@@ -189,7 +189,7 @@ Playwright test bots used during development live outside the repo (they were in
 - `securityPaths` are waypoints; `expandPath()` turns them into tile-by-tile routes and guards step every 600ms, bouncing at the ends (they used to teleport between waypoints)
 
 ## Session Startup Checklist
-1. `git checkout claude/implement-commands-DbNrH && git pull`
+1. `git checkout master && git pull`
 2. `npm install` (run after every pull that changes package.json)
 3. `npm start` — say Y if asked about port conflict
 4. Read `src/App.tsx` before making changes
