@@ -1,4 +1,4 @@
--- Festival Survivor: leaderboard + cloud save.
+-- Festival Survivor: leaderboard + cloud save + tester feedback.
 -- Paste this whole file into Supabase > SQL Editor > New query, then press Run. Safe to run again.
 --
 -- Nobody can read or write the tables directly. The game only talks to the functions at the bottom,
@@ -21,6 +21,20 @@ create table if not exists public.saves (
 );
 
 create index if not exists scores_venue_heady on public.scores (venue, heady desc);
+
+-- Tester feedback: bug reports and ideas sent from inside the game. Read them in Table Editor > feedback.
+create table if not exists public.feedback (
+  id         bigint generated always as identity primary key,
+  created_at timestamptz not null default now(),
+  player     text not null,           -- the device's player code (tells two reports from one person apart)
+  kind       text not null,           -- bug / idea / other
+  message    text not null,
+  contact    text,                    -- optional: how to reach them
+  context    jsonb not null default '{}'::jsonb   -- where they were: venue, screen, stats, device, version
+);
+create index if not exists feedback_created on public.feedback (created_at desc);
+alter table public.feedback enable row level security;
+revoke all on public.feedback from anon, authenticated;
 
 -- Lock the tables down: row level security on, and no policies, so the public key can't touch them.
 alter table public.scores enable row level security;
@@ -119,11 +133,37 @@ begin
   return d;
 end $$;
 
+-- Feedback: validated and rate limited (a report every 20s, 8 an hour per player), size capped.
+create or replace function public.submit_feedback(p_player text, p_kind text, p_message text, p_contact text, p_context jsonb)
+returns void
+language plpgsql security definer set search_path = public as $$
+declare
+  recent int;
+  last_at timestamptz;
+begin
+  if p_player is null or p_player !~ '^[A-HJ-NP-Z2-9]{12}$' then raise exception 'Bad player code.'; end if;
+  if p_kind is null or p_kind not in ('bug', 'idea', 'other') then raise exception 'Pick bug, idea or other.'; end if;
+  p_message := trim(coalesce(p_message, ''));
+  if char_length(p_message) < 3 then raise exception 'Write a little more first.'; end if;
+  if char_length(p_message) > 1500 then raise exception 'That message is too long.'; end if;
+  p_contact := left(trim(coalesce(p_contact, '')), 120);
+  if p_context is null or jsonb_typeof(p_context) <> 'object' or octet_length(p_context::text) > 6000 then p_context := '{}'::jsonb; end if;
+
+  select max(created_at), count(*) filter (where created_at > now() - interval '1 hour') into last_at, recent
+    from public.feedback where player = p_player;
+  if last_at is not null and last_at > now() - interval '20 seconds' then raise exception 'Hang on a moment before sending another.'; end if;
+  if recent >= 8 then raise exception 'That is plenty for now. Thanks!'; end if;
+
+  insert into public.feedback (player, kind, message, contact, context) values (p_player, p_kind, p_message, nullif(p_contact, ''), p_context);
+end $$;
+
 revoke all on function public.submit_score(text, text, text, int, int) from public;
 revoke all on function public.top_scores(text, int) from public;
 revoke all on function public.put_save(text, jsonb) from public;
 revoke all on function public.get_save(text) from public;
+revoke all on function public.submit_feedback(text, text, text, text, jsonb) from public;
 grant execute on function public.submit_score(text, text, text, int, int) to anon, authenticated;
 grant execute on function public.top_scores(text, int) to anon, authenticated;
 grant execute on function public.put_save(text, jsonb) to anon, authenticated;
 grant execute on function public.get_save(text) to anon, authenticated;
+grant execute on function public.submit_feedback(text, text, text, text, jsonb) to anon, authenticated;

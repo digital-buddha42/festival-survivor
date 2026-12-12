@@ -90,6 +90,12 @@ export const fetchTop = (venue: string, limit = 20) => rpc<ScoreRow[]>("top_scor
 export const postScore = (venue: string, nickname: string, heady: number, steps: number) =>
   rpc<{ rank: number; best: number }>("submit_score", { p_player: getPlayerCode(), p_venue: venue, p_nick: nickname, p_heady: Math.round(heady), p_steps: Math.round(steps) });
 
+// ─── Feedback ──────────────────────────────────────────────
+export type FeedbackKind = "bug" | "idea" | "other";
+export const FEEDBACK_MAX = 1500;
+export const postFeedback = (kind: FeedbackKind, message: string, contact: string, context: Record<string, unknown>) =>
+  rpc<void>("submit_feedback", { p_player: getPlayerCode(), p_kind: kind, p_message: message.trim().slice(0, FEEDBACK_MAX), p_contact: contact.trim().slice(0, 120), p_context: context });
+
 // ─── Cloud save ────────────────────────────────────────────
 export interface CloudSave {
   updatedAt: number;

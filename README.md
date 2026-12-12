@@ -21,7 +21,7 @@ Works in a desktop browser (keyboard or a game controller) and on phones (touch 
 - Outfits, a merch booth, band tees and a poster stall you can flip for cash, plus odd jobs and a three-slot belt for quick items
 - Side quests with races, deadlines and secret sets
 - Badges for every playstyle: Road Warrior, Hustler, Vet, Best Dressed, Poster Collector and more, each with three tiers
-- An optional online leaderboard and sync code
+- An optional online leaderboard and sync code, plus in-game feedback for testers
 - An original chiptune soundtrack synthesized in the browser
 
 Every band, venue and festival name in the game is a parody.
