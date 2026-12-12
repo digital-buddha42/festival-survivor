@@ -33,6 +33,21 @@ create table if not exists public.feedback (
   context    jsonb not null default '{}'::jsonb   -- where they were: venue, screen, stats, device, version
 );
 create index if not exists feedback_created on public.feedback (created_at desc);
+alter table public.feedback add column if not exists status text not null default 'new';  -- new / done
+
+-- Private owner key for reading the reports. Only a hash is stored; the key itself is made by supabase/make-admin-key.sql
+-- and shown once. Failed attempts are logged so guessing can be locked out.
+create table if not exists public.admin_keys (
+  key_hash   text primary key,
+  created_at timestamptz not null default now()
+);
+create table if not exists public.admin_fails (
+  at timestamptz not null default now()
+);
+alter table public.admin_keys enable row level security;
+alter table public.admin_fails enable row level security;
+revoke all on public.admin_keys from anon, authenticated;
+revoke all on public.admin_fails from anon, authenticated;
 alter table public.feedback enable row level security;
 revoke all on public.feedback from anon, authenticated;
 
@@ -157,13 +172,68 @@ begin
   insert into public.feedback (player, kind, message, contact, context) values (p_player, p_kind, p_message, nullif(p_contact, ''), p_context);
 end $$;
 
+-- Owner-only: does the request carry a valid key? The key travels in the "x-admin-key" request header (never in the
+-- address or the body). Wrong guesses are logged; after 10 in 10 minutes everything is refused for a while.
+create or replace function public.fs_admin_ok() returns boolean
+language plpgsql security definer set search_path = public as $$
+declare
+  hdr  text := coalesce(nullif(current_setting('request.headers', true), '')::json ->> 'x-admin-key', '');
+  ok   boolean;
+begin
+  if (select count(*) from public.admin_fails where at > now() - interval '10 minutes') >= 10 then return false; end if;
+  if char_length(hdr) < 32 then
+    insert into public.admin_fails default values;
+    return false;
+  end if;
+  select exists (select 1 from public.admin_keys where key_hash = encode(sha256(convert_to(hdr, 'utf8')), 'hex')) into ok;
+  if not ok then insert into public.admin_fails default values; end if;
+  return ok;
+end $$;
+
+-- Owner-only: the reports (newest first). status 'new' by default; pass 'all' or 'done' to see others.
+-- player is shown as a short code, never the real player code (which doubles as the sync code for that save).
+create or replace function public.read_feedback(p_status text default 'new', p_limit int default 50)
+returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare out jsonb;
+begin
+  if not public.fs_admin_ok() then return null; end if;
+  p_limit := greatest(1, least(coalesce(p_limit, 50), 200));
+  select coalesce(jsonb_agg(r order by r.id desc), '[]'::jsonb) into out from (
+    select id, created_at, kind, status, message, contact, context,
+           left(encode(sha256(convert_to(player, 'utf8')), 'hex'), 6) as who
+      from public.feedback
+     where p_status = 'all' or status = p_status
+     order by id desc limit p_limit
+  ) r;
+  return out;
+end $$;
+
+-- Owner-only: mark reports handled (or new again).
+create or replace function public.set_feedback_status(p_ids bigint[], p_status text)
+returns int
+language plpgsql security definer set search_path = public as $$
+declare n int;
+begin
+  if not public.fs_admin_ok() then return null; end if;
+  if p_status not in ('new', 'done') then raise exception 'Use new or done.'; end if;
+  update public.feedback set status = p_status where id = any(p_ids);
+  get diagnostics n = row_count;
+  return n;
+end $$;
+
 revoke all on function public.submit_score(text, text, text, int, int) from public;
 revoke all on function public.top_scores(text, int) from public;
 revoke all on function public.put_save(text, jsonb) from public;
 revoke all on function public.get_save(text) from public;
 revoke all on function public.submit_feedback(text, text, text, text, jsonb) from public;
+revoke all on function public.fs_admin_ok() from public, anon, authenticated;
+revoke all on function public.read_feedback(text, int) from public;
+revoke all on function public.set_feedback_status(bigint[], text) from public;
 grant execute on function public.submit_score(text, text, text, int, int) to anon, authenticated;
 grant execute on function public.top_scores(text, int) to anon, authenticated;
 grant execute on function public.put_save(text, jsonb) to anon, authenticated;
 grant execute on function public.get_save(text) to anon, authenticated;
 grant execute on function public.submit_feedback(text, text, text, text, jsonb) to anon, authenticated;
+grant execute on function public.read_feedback(text, int) to anon, authenticated;
+grant execute on function public.set_feedback_status(bigint[], text) to anon, authenticated;
