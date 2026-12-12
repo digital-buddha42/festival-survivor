@@ -9,6 +9,7 @@ import { Outfit, OutfitItem, SLOTS, NAKED, START_OUTFIT, DRESS_CODE, DRESS_THEME
 import { MAX_POSTERS, POSTER_PRICE, SIGNED_PRICE, Poster, posterId, parsePoster, cleanPosters, posterBands, posterName, sellOffer } from "./posters";
 import Travel from "./ui/Travel";
 import BadgesScreen from "./ui/Badges";
+import { setFeedbackContext, openFeedback } from "./feedback";
 import { Career, emptyCareer, cleanCareer, mergeCareer, badgeViews, newTiers, topBadge, TIER_NAMES as BADGE_TIERS, TIER_COLORS as BADGE_COLORS } from "./badges";
 import { TRAVEL, JourneyFx } from "./travel";
 import { LeaderboardScreen, ScorePanel, SyncScreen } from "./ui/Online";
@@ -1047,6 +1048,13 @@ export default function FestivalSurvivor() {
   // Career: what you've done over all your shows. Badges are worked out from this plus what you own right now.
   const [career, setCareer] = useState<Career>(()=>INITIAL_SAVE.career||emptyCareer());
   const careerRef = useRef(career); careerRef.current=career;
+  // Tester feedback gets this attached, so a bug report says where it happened.
+  setFeedbackContext(()=>({
+    version:(process.env.REACT_APP_VERSION||"dev").slice(0,7), screen, venue:venue?.key||null, night:runRef.current?.night||null,
+    steps:stepRef.current, stats:statsRef.current, strikes, level:levelRef.current, rep, avatar:avatarIdRef.current,
+    recent:log.slice(0,5).map(l=>String(l).slice(0,120)),
+    device:{w:window.innerWidth,h:window.innerHeight,layout:getLayout(),touch:IS_TOUCH,ua:navigator.userAgent.slice(0,160)},
+  }));
   const [newBadges, setNewBadges] = useState<{emoji:string;name:string;tier:number}[]>([]);
   const beltCustomRef = useRef(!!INITIAL_SAVE.belt&&INITIAL_SAVE.belt.some(x=>x!==""));
   const [slotCursor, setSlotCursor] = useState(0);
@@ -3396,6 +3404,7 @@ export default function FestivalSurvivor() {
         {cloudEnabled&&<div style={{marginTop:16,display:"flex",gap:10,justifyContent:"center"}}>
           <button data-btn="leaderboard" onClick={()=>goTo("leaderboard")} style={{background:"transparent",border:"2px solid #ffd84a",color:"#ffd84a",padding:"8px 14px",fontSize:7,fontFamily:"'Press Start 2P',monospace",cursor:"pointer"}}>🏆 LEADERBOARD</button>
           <button data-btn="sync" onClick={()=>goTo("sync")} style={{background:"transparent",border:"2px solid #60f0ff",color:"#60f0ff",padding:"8px 14px",fontSize:7,fontFamily:"'Press Start 2P',monospace",cursor:"pointer"}}>☁ SYNC</button>
+          <button data-btn="feedback" onClick={openFeedback} style={{background:"transparent",border:"2px solid #3ee08a",color:"#3ee08a",padding:"8px 14px",fontSize:7,fontFamily:"'Press Start 2P',monospace",cursor:"pointer"}}>💬 FEEDBACK</button>
         </div>}
         <p style={{color:"#555",fontSize:7,marginTop:40,lineHeight:2}}>{IS_TOUCH?"D-pad to move • A to interact • B for your bag":"WASD/arrows • Space/Enter to interact • I = inventory"}</p>
       </div>
@@ -3559,6 +3568,7 @@ export default function FestivalSurvivor() {
       }); })()}
       <button data-action="outfit" onClick={()=>goTo("outfit")} style={{marginTop:8,marginBottom:8,background:"#1a0d1a",border:"2px solid #ff40d0",color:"#ff40d0",padding:"10px 22px",fontSize:9,fontFamily:"'Press Start 2P',monospace",cursor:"pointer"}}>👕 YOUR LOOK{IS_TOUCH?"":" (O)"}</button>
       <button data-action="badges" onClick={()=>goTo("badges")} style={{marginBottom:8,background:"#1a1608",border:"2px solid #ffd84a",color:"#ffd84a",padding:"10px 22px",fontSize:9,fontFamily:"'Press Start 2P',monospace",cursor:"pointer"}}>🏅 BADGES{IS_TOUCH?"":" (B)"}</button>
+      {cloudEnabled&&<button data-action="feedback" onClick={openFeedback} style={{marginBottom:8,background:"#0a1a10",border:"2px solid #3ee08a",color:"#3ee08a",padding:"10px 22px",fontSize:9,fontFamily:"'Press Start 2P',monospace",cursor:"pointer"}}>💬 FEEDBACK</button>}
       <button onClick={()=>goTo("crew")} style={{marginTop:8,background:"transparent",border:"1px solid #333",color:"#555",padding:"8px 20px",fontSize:8,fontFamily:"'Press Start 2P',monospace",cursor:"pointer"}}>← BACK</button>
       {(rep>0||xp>0)&&<button onClick={()=>{
         if(!window.confirm("Reset all progress? Rep, levels, perks and best scores will be erased.")) return;
@@ -4269,6 +4279,7 @@ export default function FestivalSurvivor() {
               <div style={{color:"#555",fontSize:7,lineHeight:2,marginBottom:20}}>P or ESC to resume</div>
               <div style={{display:"flex",flexDirection:"column",gap:10}}>
                 <button onClick={()=>setModal(null)} style={btnStyle("#555","#999")}>▶ RESUME</button>
+                {cloudEnabled&&<button data-btn="feedback" onClick={openFeedback} style={{...btnStyle("#2a6a4a","#3ee08a"),fontSize:7}}>💬 SEND FEEDBACK</button>}
                 <button onClick={()=>{ setModal(null); goTo("select"); }} style={{...btnStyle("#333","#777"),fontSize:7}}>QUIT TO VENUES</button>
               </div>
             </div>
